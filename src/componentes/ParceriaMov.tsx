@@ -202,6 +202,13 @@ export type Parceria = {
   kg_arroba: number;
   perc_fazenda: number | null;
   perc_parceiro: number | null;
+  /** V213: divisão do custo da dieta e medicamentos */
+  perc_dieta_fazenda?: number | null;
+  perc_dieta_parceiro?: number | null;
+  /** V217: quem vai pagando os custos e imposto (%) da liquidação, informados na entrada */
+  custos_pagos_por?: 'fazenda' | 'parceiro' | null;
+  tem_imposto?: boolean | null;
+  imposto_perc?: number | null;
   pessoa_id: string | null;
   pessoa?: { nome: string } | null;
   cab_abertas?: number;
@@ -268,9 +275,23 @@ export const AcertoParceria = forwardRef<AcertoParceriaRef, PropsSaida>(function
             {r.peso_entrada_kg ? ` · entrada ${formatarNumero(Number(r.peso_entrada_kg) / r.cabecas_entrada, 2)} kg por cabeça` : ''}
           </Text>
         ) : (
-          <Text style={estilos.nota}>
-            {formatarMoeda(Number(r.preco_cab_mes))} por cabeça por mês. O contas a receber é refeito sozinho: com saída parcial, os meses seguintes ficam com as cabeças que restam; com a saída de todas, o último mês fecha proporcional aos dias.
-          </Text>
+          <>
+            <Text style={estilos.nota}>
+              {formatarMoeda(Number(r.preco_cab_mes))} por cabeça por mês. O contas a receber é refeito sozinho: com saída parcial, os meses seguintes ficam com as cabeças que restam; com a saída de todas, o último mês fecha proporcional aos dias.
+            </Text>
+            {/* V213: acerto final do apascentamento */}
+            {(() => {
+              const ate = paraBanco(data);
+              if (!ate || ate <= r.data_entrada || !cabecas) return null;
+              const ms = mesesApascentamento(r.data_entrada, ate, cabecas, Number(r.preco_cab_mes) || 0);
+              const meses = ms.reduce((s, x) => s + (x.proporcional ? dias(x.de, x.ate) / dias(x.de, somarMesesIso(x.de, 1)) : 1), 0);
+              return (
+                <Text style={estilos.total}>
+                  Acerto final: {formatarNumero(meses, 2)} meses de pastagem · {formatarNumero(cabecas)} cab. · Total {formatarMoeda(ms.reduce((s, x) => s + x.valor, 0))}
+                </Text>
+              );
+            })()}
+          </>
         )}
       </View>
 

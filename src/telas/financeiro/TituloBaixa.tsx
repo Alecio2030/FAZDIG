@@ -263,6 +263,11 @@ export default function TituloBaixa() {
             📷 Ver a foto do documento
           </Text>
         ) : null}
+        {aberto && t.cartao_id ? (
+          <Text style={estilos.link} onPress={() => navegacao.navigate('PagamentoBanco', { id: t.id })}>
+            💳 Este título está no cartão de crédito (fatura de {doBanco(t.data_vencimento)}): dê a baixa pagando a fatura
+          </Text>
+        ) : null}
         {aberto && (
           <Text style={estilos.link} onPress={() => navegacao.push('TituloForm', { tipo: tx.receber ? 'receber' : 'pagar', aba: 'lancar', numero: t.numero })}>
             {tx.receber ? 'Alterar vencimento, valor ou encargos' : 'Alterar vencimento, valor, boleto ou agendamento'}

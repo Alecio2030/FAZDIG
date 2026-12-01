@@ -8,6 +8,8 @@ import { mesesEntre } from './rebanho';
 export type ItemEntradaParceria = {
   movId: string;
   lote: number | null;
+  /** V212: letras do lote (do parceiro ou da fazenda) */
+  lotePrefixo: string | null;
   cabecas: number;
   semLote: number; // animais ainda ativos e sem lote
   pesoKg: number | null;
@@ -81,17 +83,23 @@ function pesoPorSexo(its: { peso_kg: number | null; animal: any }[]): string[] {
 }
 
 export function textoCondicoes(p: any): string {
+  // V213: Engorda (no banco, "rendimento") e % da dieta e medicamentos
+  const fim = p.data_prevista ? `, acerto final em ${doBanco(p.data_prevista)}` : '';
+  const dieta =
+    p.perc_dieta_fazenda != null || p.perc_dieta_parceiro != null
+      ? `; dieta e medicamentos: fazenda ${formatarNumero(Number(p.perc_dieta_fazenda ?? 0), 2)}% e parceiro ${formatarNumero(Number(p.perc_dieta_parceiro ?? 0), 2)}%`
+      : '';
   if (p.modalidade === 'apascentamento') {
-    return `Apascentamento: ${formatarMoeda(Number(p.preco_cab_mes ?? 0))} por cabeça por mês${p.data_prevista ? `, saída prevista em ${doBanco(p.data_prevista)}` : ''}`;
+    return `Apascentamento: ${formatarMoeda(Number(p.preco_cab_mes ?? 0))} por cabeça por mês${fim}${dieta}`;
   }
-  return `Por rendimento: fazenda ${formatarNumero(Number(p.perc_fazenda ?? 0), 2)}% e parceiro ${formatarNumero(Number(p.perc_parceiro ?? 0), 2)}% do ganho, arroba de ${formatarNumero(Number(p.kg_arroba ?? 30), 2)} kg${p.data_prevista ? `, saída prevista em ${doBanco(p.data_prevista)}` : ''}`;
+  return `Engorda: ganho de peso fazenda ${formatarNumero(Number(p.perc_fazenda ?? 0), 2)}% e parceiro ${formatarNumero(Number(p.perc_parceiro ?? 0), 2)}%${fim}${dieta}`;
 }
 
 /** Lê as parcerias (de uma fazenda, ou só uma pelo id) com o que entrou em cada item. */
 export async function lerParcerias(fid: string, filtro: { id?: string; situacao?: 'aberta' | 'encerrada' } = {}): Promise<ResumoParceria[]> {
   let q = supabase
     .from('parcerias')
-    .select('id, numero, situacao, pessoa_id, data_entrada, data_prevista, data_saida, cabecas_entrada, peso_entrada_kg, modalidade, preco_cab_mes, perc_fazenda, perc_parceiro, kg_arroba, mov_entrada_id, pessoa:pessoas ( nome ), venda:vendas ( numero )')
+    .select('*, pessoa:pessoas ( nome ), venda:vendas ( numero )') // V213: com os % da dieta e a identificação individual
     .eq('fazenda_id', fid)
     .order('numero', { ascending: false })
     .limit(200);
@@ -103,7 +111,7 @@ export async function lerParcerias(fid: string, filtro: { id?: string; situacao?
   const movs = await consulta<any[]>(
     supabase
       .from('movimentacoes')
-      .select('id, parceria_id, data, created_at, lote:lotes!movimentacoes_lote_destino_id_fkey ( numero ),' +
+      .select('id, parceria_id, data, created_at, lote:lotes!movimentacoes_lote_destino_id_fkey ( numero, prefixo ),' +
         ' itens:movimentacao_itens ( peso_kg, animal:animais ( sexo, data_nascimento, lote_id, situacao, raca:racas ( nome ), ferro:ferros ( descricao ) ) )')
       .eq('tipo', 'entrada_parceria')
       .in('parceria_id', ids)
@@ -115,7 +123,7 @@ export async function lerParcerias(fid: string, filtro: { id?: string; situacao?
     const extra = await consulta<any[]>(
       supabase
         .from('movimentacoes')
-        .select('id, parceria_id, data, created_at, lote:lotes!movimentacoes_lote_destino_id_fkey ( numero ),' +
+        .select('id, parceria_id, data, created_at, lote:lotes!movimentacoes_lote_destino_id_fkey ( numero, prefixo ),' +
           ' itens:movimentacao_itens ( peso_kg, animal:animais ( sexo, data_nascimento, lote_id, situacao, raca:racas ( nome ), ferro:ferros ( descricao ) ) )')
         .in('id', faltam),
     );
@@ -132,6 +140,7 @@ export async function lerParcerias(fid: string, filtro: { id?: string; situacao?
       return {
         movId: m.id,
         lote: um<any>(m.lote)?.numero ?? null,
+        lotePrefixo: um<any>(m.lote)?.prefixo ?? null,
         cabecas: its.length,
         semLote: an.filter((a) => a.situacao === 'ativo' && !a.lote_id).length,
         pesoKg: pesos.length === its.length && pesos.length ? Math.round(pesos.reduce((s, x) => s + x, 0) * 100) / 100 : null,

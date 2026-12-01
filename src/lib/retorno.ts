@@ -15,3 +15,18 @@ export function entregarPessoaNova(id: string): boolean {
   cb(id);
   return true;
 }
+
+// V212: o mesmo para a manga cadastrada na hora (ex.: no Lote), que volta já escolhida.
+let esperandoArea: ((id: string) => void) | null = null;
+
+export function aguardarAreaNova(aoReceber: (id: string) => void) {
+  esperandoArea = aoReceber;
+}
+
+export function entregarAreaNova(id: string): boolean {
+  const cb = esperandoArea;
+  esperandoArea = null;
+  if (!cb) return false;
+  cb(id);
+  return true;
+}

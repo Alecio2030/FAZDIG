@@ -6,6 +6,8 @@ import Botao from './Botao';
 import Secao from './Secao';
 import { formatarMoeda, formatarNumero } from '../lib/formatos';
 import { alertas, balanco, eficiencia, textoFicha, type Aptidao, type Item, type Metas } from '../lib/dietas';
+import { NUTRIENTES, textoValor, textoCientifico } from '../lib/nutrientes';
+import type { MetasNutri } from '../lib/exigencias';
 import { cores, tam } from '../tema';
 
 const VERDE = '#2F7D3A';
@@ -25,12 +27,16 @@ type Props = {
   data: string;
   /** V175: tratos por dia (a ficha mostra quanto vai em cada trato) */
   tratos?: number;
+  /** V221: metas de EE e minerais (mínimo e máximo na MS) */
+  metasNutri?: MetasNutri | null;
+  /** V222: a dieta tem plano de adaptação? (null = não se aplica) */
+  adaptacao?: boolean | null;
 };
 
 /** Balanço da dieta (exigido x fornecido), custos, alertas e a ficha do trato. Só mostra; não altera nada. */
 export default function PainelDieta(p: Props) {
   const b = balanco(p.itens);
-  const lista = alertas(b, { metas: p.metas, cms: p.cms, pv: p.pv, aptidao: p.aptidao });
+  const lista = alertas(b, { metas: p.metas, cms: p.cms, pv: p.pv, aptidao: p.aptidao, metasNutri: p.metasNutri, adaptacao: p.adaptacao });
   const efic = eficiencia(b, { aptidao: p.aptidao, gmd: p.gmd, leite: p.leite });
   const cab = Math.max(p.cabecas, 0);
 
@@ -63,6 +69,79 @@ export default function PainelDieta(p: Props) {
         <Barra rotulo="Fibra (FDN) mínima" fornecido={b.fdn} meta={p.metas.fdnMin} modo="minimo" />
         {p.cms ? <Barra rotulo="Consumo de MS (kg)" fornecido={b.kgMs} meta={p.cms} modo="alvo" casas={2} sufixo=" kg" /> : null}
       </View>
+
+      {/* V221: gordura e minerais */}
+      <View style={estilos.caixa}>
+        <Text style={estilos.caixaTitulo}>Gordura e minerais (na MS)</Text>
+        <View style={estilos.linhaFicha}>
+          <Text style={[estilos.th, { flex: 1 }]}>Nutriente</Text>
+          <Text style={[estilos.th, estilos.num]}>Fornecido</Text>
+          <Text style={[estilos.th, estilos.num]}>Mín.</Text>
+          <Text style={[estilos.th, estilos.num]}>Máx.</Text>
+        </View>
+        {NUTRIENTES.filter((n) => n.chave === 'ee' || n.grupo === 'macro' || n.grupo === 'micro')
+          .filter((n) => !['cr', 'fe', 'fluor'].includes(n.chave) || b.nut[n.chave] != null)
+          .map((n) => {
+          const v = b.nut[n.chave];
+          const m = p.metasNutri?.[n.chave];
+          const baixo = v != null && m?.min != null && v < m.min * 0.97;
+          const alto = v != null && m?.max != null && v > m.max;
+          const cor = v == null ? cores.textoSuave : alto || (baixo && n.grupo !== 'micro') ? VERMELHO : baixo ? AMARELO : VERDE;
+          const un = n.unidade === '%' ? '%' : '';
+          return (
+            <View key={n.chave} style={estilos.linhaFicha}>
+              <Text style={[estilos.td, { flex: 1 }]}>
+                {n.nome} ({n.rotulo}){n.unidade === 'mg/kg' ? ' mg/kg' : ''}
+              </Text>
+              <Text style={[estilos.td, estilos.num, { color: cor, fontWeight: '700' }]}>{v == null ? 'sem dado' : `${formatarNumero(v, n.casas)}${un}`}</Text>
+              <Text style={[estilos.td, estilos.num]}>{m?.min != null ? formatarNumero(m.min, n.casas) : '–'}</Text>
+              <Text style={[estilos.td, estilos.num]}>{m?.max != null ? formatarNumero(m.max, n.casas) : '–'}</Text>
+            </View>
+          );
+        })}
+        {b.nut.ca != null && b.nut.p != null && b.nut.p > 0 && (
+          <Text style={estilos.nota}>Relação cálcio:fósforo: {formatarNumero(b.nut.ca / b.nut.p, 1)}:1 (o usual é de 1,5:1 a 2,5:1)</Text>
+        )}
+      </View>
+
+      {/* V222: fibras, cinzas, NNP, vitaminas e aditivos — só o que algum alimento da dieta traz */}
+      {(() => {
+        const lin = NUTRIENTES.filter((n) => (n.grupo === 'composicao' || n.grupo === 'vitamina' || n.grupo === 'aditivo') && b.nut[n.chave] != null && (b.nut[n.chave] ?? 0) > 0);
+        if (!lin.length) return null;
+        return (
+          <View style={estilos.caixa}>
+            <Text style={estilos.caixaTitulo}>Fibras, NNP, vitaminas e aditivos</Text>
+            <View style={estilos.linhaFicha}>
+              <Text style={[estilos.th, { flex: 1 }]}>Item</Text>
+              <Text style={[estilos.th, estilos.num]}>Na MS</Text>
+              <Text style={[estilos.th, estilos.num]}>Por cab./dia</Text>
+              <Text style={[estilos.th, estilos.num]}>Limite</Text>
+            </View>
+            {lin.map((n) => {
+              const v = b.nut[n.chave]!;
+              const m = p.metasNutri?.[n.chave];
+              const alto = m?.max != null && v > m.max;
+              const baixo = m?.min != null && v < m.min * 0.97;
+              const cor = alto ? VERMELHO : baixo ? AMARELO : m ? VERDE : cores.texto;
+              // por cabeça: % → g; mg/kg → mg; UI/kg → UI; UFC/kg → UFC
+              const dia = n.unidade === '%' ? `${formatarNumero(v * b.kgMs * 10, 0)} g` : n.unidade === 'UFC/kg' ? textoCientifico(v * b.kgMs) : `${formatarNumero(v * b.kgMs, n.unidade === 'UI/kg' ? 0 : 1)} ${n.unidade === 'UI/kg' ? 'UI' : 'mg'}`;
+              const lim = m?.max != null ? `máx. ${textoValor(n, m.max)}` : m?.min != null ? `mín. ${textoValor(n, m.min)}` : '–';
+              return (
+                <View key={n.chave} style={estilos.linhaFicha}>
+                  <Text style={[estilos.td, { flex: 1 }]}>
+                    {n.nome}
+                    {n.unidade !== '%' ? ` (${n.unidade})` : ''}
+                  </Text>
+                  <Text style={[estilos.td, estilos.num, { color: cor, fontWeight: '700' }]}>{`${textoValor(n, v)}${n.unidade === '%' ? '%' : ''}`}</Text>
+                  <Text style={[estilos.td, estilos.num]}>{dia}</Text>
+                  <Text style={[estilos.td, estilos.num]}>{lim}</Text>
+                </View>
+              );
+            })}
+            <Text style={estilos.nota}>Só aparecem os itens que algum alimento da dieta traz no cadastro (rótulo ou análise). NNP = proteína equivalente vinda da ureia.</Text>
+          </View>
+        );
+      })()}
 
       {lista.length === 0 ? (
         <View style={[estilos.alerta, { borderLeftColor: VERDE }]}>

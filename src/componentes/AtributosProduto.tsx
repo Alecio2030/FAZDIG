@@ -120,6 +120,23 @@ export const DEFS: Record<string, { titulo: string; campos: Def[] }> = {
       { chave: 'consumo', rotulo: 'Consumo (g/cab/dia)', teclado: 'decimal-pad', largura: 'meia' },
     ],
   },
+  nucleo_mineral: {
+    titulo: 'Níveis de garantia',
+    campos: [
+      { chave: 'fosforo', rotulo: 'Fósforo (g/kg)', teclado: 'decimal-pad', largura: 'meia' },
+      { chave: 'diluicao', rotulo: 'Mistura (kg de núcleo por saco de 100 kg)', teclado: 'decimal-pad', largura: 'meia' },
+      { chave: 'consumo', rotulo: 'Consumo (g/cab/dia)', teclado: 'decimal-pad', largura: 'meia' },
+    ],
+  },
+  volumoso: {
+    titulo: 'Dados do volumoso',
+    campos: [
+      { chave: 'tipo', rotulo: 'Tipo', opcoes: ['Silagem de milho', 'Silagem de sorgo', 'Silagem de capim', 'Feno', 'Pré-secado', 'Capim picado', 'Cana', 'Outro'] },
+      { chave: 'ms', rotulo: 'Matéria seca %', teclado: 'decimal-pad', largura: 'meia' },
+      { chave: 'pb', rotulo: 'Proteína bruta %', teclado: 'decimal-pad', largura: 'meia' },
+      { chave: 'ndt', rotulo: 'NDT %', teclado: 'decimal-pad', largura: 'meia' },
+    ],
+  },
   racao: {
     titulo: 'Níveis de garantia',
     campos: [

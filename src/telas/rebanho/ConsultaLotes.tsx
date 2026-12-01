@@ -11,15 +11,17 @@ import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { formatarNumero } from '../../lib/formatos';
 import { limparBusca, useBusca } from '../../lib/useBusca';
-import { nomeLote, resumoComposicao } from '../../lib/rebanho';
+import { resumoComposicao } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
-import { textoFinalidade } from '../../lib/lotes';
+import { nomeDoLote, textoFinalidade, textoOrigem } from '../../lib/lotes';
+import { doBanco } from '../../lib/datas';
+import { textoUltimaPesagem, ultimasPesagens } from './PesosLote';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
 const MAXIMO = 20;
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
-const CAMPOS = 'id, numero, descricao, situacao, finalidade, finalidade_outra, controle_individual, sexo, categoria, nascimento_ref, nascimento_aproximado, raca:racas!lotes_raca_id_fkey ( nome )';
+const CAMPOS = 'id, numero, prefixo, origem, data_extincao, motivo_extincao, descricao, situacao, finalidade, manga:areas!lotes_manga_id_fkey ( nome ), finalidade_outra, controle_individual, sexo, categoria, nascimento_ref, nascimento_aproximado, raca:racas!lotes_raca_id_fkey ( nome )';
 
 /** Conta os animais ativos de cada lote e junta ao lote. */
 async function comCabecas(lotes: any[]) {
@@ -27,7 +29,18 @@ async function comCabecas(lotes: any[]) {
   const animais = await consulta<any[]>(supabase.from('animais').select('lote_id').eq('situacao', 'ativo').in('lote_id', lotes.map((l) => l.id)));
   const cont: Record<string, number> = {};
   for (const a of animais) cont[a.lote_id] = (cont[a.lote_id] ?? 0) + 1;
-  return lotes.map((l) => ({ ...l, raca: um(l.raca), cabecas: cont[l.id] ?? 0 }));
+  // V219: peso total da última pesagem de cada lote
+  const ult = await ultimasPesagens(lotes.map((l) => l.id)).catch(() => ({}) as Record<string, any>);
+  // V221: nº da dieta com trato automático (a mais recente de cada lote)
+  const dts = await consulta<any[]>(
+    supabase.from('dietas').select('lote_id, numero, data, fornecer_desde').eq('fornecimento_auto', true).in('lote_id', lotes.map((l) => l.id)),
+  ).catch(() => [] as any[]);
+  const dieta: Record<string, { numero: number; desde: string }> = {};
+  for (const d of dts) {
+    const desde = d.fornecer_desde ?? d.data;
+    if (!dieta[d.lote_id] || desde > dieta[d.lote_id].desde) dieta[d.lote_id] = { numero: d.numero, desde };
+  }
+  return lotes.map((l) => ({ ...l, raca: um(l.raca), manga: um(l.manga), cabecas: cont[l.id] ?? 0, ultima: ult[l.id] ?? null, dieta: dieta[l.id]?.numero ?? null }));
 }
 
 /** Consultar lotes: pelo número do lote ou pela relação dos lotes com animais ativos. */
@@ -78,10 +91,13 @@ export default function ConsultaLotes() {
   const linha = (l: any) => (
     <Linha
       key={l.id}
-      titulo={nomeLote(l, sigla) + (l.situacao === 'encerrado' ? '  (encerrado)' : '')}
+      titulo={nomeDoLote(l, sigla) + (l.situacao === 'encerrado' ? '  (extinto)' : '')}
       linhas={[
         resumoComposicao({ sexo: l.sexo, categoria: l.categoria, raca: l.raca?.nome, nascimento: l.nascimento_ref, aproximado: l.nascimento_aproximado }) || null,
-        [textoFinalidade(l.finalidade, l.finalidade_outra), l.controle_individual ? 'Controle individual' : null].filter(Boolean).join(' · ') || null,
+        [textoOrigem(l.origem), textoFinalidade(l.finalidade, l.finalidade_outra), l.controle_individual ? 'Controle individual' : null].filter(Boolean).join(' · ') || null,
+        [l.manga?.nome ? `Manga/Curral: ${l.manga.nome}` : null, l.dieta ? `Dieta nº ${l.dieta}` : null].filter(Boolean).join(' · ') || null,
+        textoUltimaPesagem(l.ultima) ? `Última pesagem: ${textoUltimaPesagem(l.ultima)}` : 'Sem pesagem',
+        l.situacao === 'encerrado' ? `Extinto${l.data_extincao ? ` em ${doBanco(l.data_extincao)}` : ''}${l.motivo_extincao ? ` · ${l.motivo_extincao}` : ''}` : null,
       ]}
       direita={`${formatarNumero(l.cabecas)} cab.`}
       onPress={() => navegacao.navigate('LoteDetalhe', { id: l.id })}

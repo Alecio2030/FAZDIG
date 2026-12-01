@@ -48,7 +48,8 @@ export type PilhaParams = {
   /** nova: veio de outra tela (ex.: Financiamentos) com a conta digitada; cadastra e volta para ela */
   ContaBancariaForm: { id?: string; nova?: { banco?: string; agencia?: string; conta?: string } } & Abertura;
   CentroForm: { id?: string } & Abertura;
-  AreaForm: { tipo: TipoArea; id?: string } & Abertura;
+  /** V212: novo = veio de outra tela (ex.: Lote) para cadastrar e voltar */
+  AreaForm: { tipo: TipoArea; id?: string; novo?: { nome: string } } & Abertura;
   MangaDetalhe: { id: string };
   Capins: undefined;
   VisaoPasto: undefined;
@@ -154,10 +155,12 @@ export type PilhaParams = {
   Animais: { loteId?: string; semLote?: boolean } | undefined;
   ConsultaAnimal: undefined;
   AnimalForm: { id?: string; loteId?: string; aba?: 'cadastrar' | 'consultar' };
-  LoteForm: { id?: string } & Abertura;
+  /** V213: identificar = já abre a grade para o brinco de cada animal */
+  LoteForm: { id?: string; identificar?: boolean } & Abertura;
   LoteDetalhe: { id: string };
   /** V208: Pecuário › Parcerias */
-  Parcerias: undefined;
+  /** V212: o registro da parceria (entrada e saída) saiu de Movimentações e veio para cá */
+  Parcerias: (Abertura & { parceriaVenda?: ParceriaDaVenda; saida?: boolean }) | undefined;
   ParceriaDetalhe: { id: string };
   /** V205: parceriaVenda = abre a Entrada por parceria preenchida com o gado da venda que ficou na fazenda */
   MovimentacaoForm: (Abertura & { parceriaVenda?: ParceriaDaVenda }) | undefined;

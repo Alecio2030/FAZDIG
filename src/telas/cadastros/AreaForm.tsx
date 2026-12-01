@@ -21,6 +21,7 @@ import { CATEGORIAS, ORDEM_CATEGORIAS, TOPOGRAFIAS, sugestoesUso, type Categoria
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { NOMES_AREA } from '../../lib/areas';
+import { entregarAreaNova } from '../../lib/retorno';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
 import ConsultaAreas from './ConsultaAreas';
 import ItemMenu from '../../componentes/ItemMenu';
@@ -41,7 +42,7 @@ export default function AreaForm() {
   const { fazendaAtiva } = useSessao();
 
   const [aba, setAba] = useState<Aba>(params.aba ?? 'cadastrar');
-  const [nome, setNome] = useState('');
+  const [nome, setNome] = useState(params.novo?.nome ?? ''); // V212: veio do Lote com o nome digitado
   const [areaHa, setAreaHa] = useState('');
   const [perimetro, setPerimetro] = useState('');
   const [cultura, setCultura] = useState('');
@@ -60,12 +61,12 @@ export default function AreaForm() {
   const [descanso, setDescanso] = useState('');
   const [topografia, setTopografia] = useState('');
   // V198: risco de inundação (nenhum, total ou parcial com %) e grau (baixo, médio, alto)
-  const [inundTipo, setInundTipo] = useState('nenhum');
+  const [inundTipo, setInundTipo] = useState(''); // V217: começa sem marcar (currais de adaptação e confinamento)
   const [inundPerc, setInundPerc] = useState('');
   const [inundRisco, setInundRisco] = useState('');
   // V195: capim da tabela (para a estimativa das águas e da seca) e fertilidade do solo
   const [capimId, setCapimId] = useState<string | null>(null);
-  const [fertilidade, setFertilidade] = useState('media');
+  const [fertilidade, setFertilidade] = useState(''); // V217: começa sem marcar
   const [capins, setCapins] = useState<any[]>([]);
   const [parPasto, setParPasto] = useState<any>(null);
   useEffect(() => {
@@ -82,7 +83,7 @@ export default function AreaForm() {
   /** cálculo da manga nas águas e na seca, refeito enquanto se digita */
   const calc = (() => {
     const area = lerNumero(areaHa);
-    if (!capimCalc || !parPasto || !area || area <= 0) return null;
+    if (!capimCalc || !parPasto || !area || area <= 0 || !fertilidade) return null;
     const ini = Number(parPasto.mes_aguas_ini), fim = Number(parPasto.mes_aguas_fim);
     const nasAguas = (m: number) => (ini <= fim ? m >= ini && m <= fim : m >= ini || m <= fim);
     let diasAguas = 0;
@@ -161,11 +162,11 @@ export default function AreaForm() {
         setAltSaida(numeroParaCampo(data.altura_saida_cm));
         setDescanso(data.descanso_dias != null ? String(data.descanso_dias) : '');
         setTopografia(data.topografia ?? '');
-        setInundTipo(data.inundacao_tipo ?? 'nenhum');
+        setInundTipo(data.inundacao_tipo ?? '');
         setInundPerc(data.inundacao_perc != null ? numeroParaCampo(data.inundacao_perc) : '');
         setInundRisco(data.inundacao_risco ?? '');
         setCapimId(data.capim_id ?? null);
-        setFertilidade(data.fertilidade ?? 'media');
+        setFertilidade(data.fertilidade ?? '');
         if (data.tipo === 'manga') {
           const est = await consulta<any[]>(supabase.from('manga_estruturas').select('*').eq('area_id', id).order('created_at'));
           const man = est.length
@@ -250,7 +251,7 @@ export default function AreaForm() {
       if (vInundPerc === null && !erros.inundPerc) falha('inundPerc', 'Área sujeita a inundação', 'informe o percentual da área');
       else if (vInundPerc !== null && (vInundPerc <= 0 || vInundPerc >= 100)) falha('inundPerc', 'Área sujeita a inundação', 'entre 1 e 99% (100% é Total)');
     }
-    if (manga && inundTipo !== 'nenhum' && !inundRisco) falha('inundRisco', 'Risco de inundação', 'escolha Baixo, Médio ou Alto');
+    if (manga && (inundTipo === 'total' || inundTipo === 'parcial') && !inundRisco) falha('inundRisco', 'Risco de inundação', 'escolha Baixo, Médio ou Alto');
     if (manga && vEnt !== null && vSai !== null && vSai >= vEnt) falha('saida', 'Altura de saída', 'deve ser menor que a de entrada');
     const errosEst: Record<string, string> = {};
     if (manga) {
@@ -272,6 +273,7 @@ export default function AreaForm() {
     if (lista.length || !fazendaAtiva) return;
 
     setSalvando(true);
+    let gravadaId: string | null = null; // V212
     try {
       // Evita dois nomes iguais na mesma fazenda.
       let q = supabase.from('areas').select('id').eq('fazenda_id', fazendaAtiva.id).eq('tipo', tipo).ilike('nome', nome.trim());
@@ -304,16 +306,17 @@ export default function AreaForm() {
         ...(manga
           ? {
               capim_id: capimId,
-              fertilidade,
-              inundacao_tipo: inundTipo,
+              fertilidade: fertilidade || null,
+              inundacao_tipo: inundTipo || null,
               inundacao_perc: inundTipo === 'total' ? 100 : inundTipo === 'parcial' ? vInundPerc : null,
-              inundacao_risco: inundTipo === 'nenhum' ? null : inundRisco || null,
+              inundacao_risco: inundTipo === 'total' || inundTipo === 'parcial' ? inundRisco || null : null,
             }
           : {}),
       };
       const areaId = id
         ? (await consulta<any>(supabase.from('areas').update(registro).eq('id', id).select('id').single())).id
         : (await consulta<any>(supabase.from('areas').insert({ ...registro, fazenda_id: fazendaAtiva.id, tipo }).select('id').single())).id;
+      gravadaId = areaId;
 
       if (manga) {
         if (removidas.current.length) {
@@ -345,6 +348,8 @@ export default function AreaForm() {
     }
     setSalvando(false);
     if (id) navegacao.goBack();
+    // V212: veio de outra tela (ex.: Lote): volta para ela já com a manga escolhida
+    else if (params.novo && gravadaId && entregarAreaNova(gravadaId)) navegacao.goBack();
     else
       navegacao.replace('AreaForm', {
         tipo,
@@ -412,7 +417,7 @@ export default function AreaForm() {
     ['F0', 'Fêmeas 0 a 2 meses'], ['F3', 'Fêmeas 3 a 8'], ['F9', 'Fêmeas 9 a 12'], ['F13', 'Fêmeas 13 a 24'], ['F25', 'Fêmeas 25 a 36'], ['F37', 'Fêmeas + 36'],
   ];
   function calculo() {
-    if (!calc) return <Text style={{ fontSize: tam.pequeno + 1, color: cores.textoSuave }}>Informe a área e o capim para o sistema calcular a capacidade nas águas e na seca.</Text>;
+    if (!calc) return <Text style={{ fontSize: tam.pequeno + 1, color: cores.textoSuave }}>Informe a área, o capim e a fertilidade para o sistema calcular a capacidade nas águas e na seca (curral não precisa).</Text>;
     const n = (v: any, c = 0) => (v != null && v !== '' ? formatarNumero(Number(v), c) : '–');
     const linha = (rot: string, a: string, b: string, cab = false) => (
       <View key={rot} style={{ flexDirection: 'row', paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: cores.borda }}>
@@ -480,8 +485,8 @@ export default function AreaForm() {
             { valor: 'media', rotulo: 'Média' },
             { valor: 'boa', rotulo: 'Boa' },
           ]}
-          valor={[fertilidade]}
-          aoMudar={(v) => v.length && setFertilidade(v[0])}
+          valor={fertilidade ? [fertilidade] : []}
+          aoMudar={(v) => setFertilidade(v[0] === fertilidade ? '' : v[0] ?? '')}
         />
       )}
       {manga && calculo()}
@@ -529,8 +534,8 @@ export default function AreaForm() {
               { valor: 'total', rotulo: 'Total' },
               { valor: 'parcial', rotulo: 'Parcial' },
             ]}
-            valor={[inundTipo]}
-            aoMudar={(v) => v.length && setInundTipo(v[0])}
+            valor={inundTipo ? [inundTipo] : []}
+            aoMudar={(v) => setInundTipo(v[0] === inundTipo ? '' : v[0] ?? '')}
           />
           {inundTipo === 'parcial' && (
             <Campo
@@ -546,7 +551,7 @@ export default function AreaForm() {
               })()}
             />
           )}
-          {inundTipo !== 'nenhum' && (
+          {(inundTipo === 'total' || inundTipo === 'parcial') && (
             <>
               <Escolha
                 rotulo="Grau do risco *"

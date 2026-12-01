@@ -14,7 +14,7 @@ export const CATEGORIAS_DO_TIPO: Record<string, string[]> = {
   vacina: ['vacina'],
   vermifugo: ['medicamento'],
   tratamento: ['medicamento'],
-  outro: ['vacina', 'medicamento', 'sal_mineral', 'racao', 'outro'],
+  outro: ['vacina', 'medicamento', 'sal_mineral', 'nucleo_mineral', 'racao', 'outro'],
 };
 
 /** Produto cadastrado na hora: categoria e unidade conforme o tipo. */

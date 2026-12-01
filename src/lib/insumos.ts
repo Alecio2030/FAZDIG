@@ -10,7 +10,9 @@ export const CATEGORIAS_INSUMO = [
   { valor: 'vacina', rotulo: 'Vacina', unidade: 'frasco', consumo: 'dose' },
   { valor: 'medicamento', rotulo: 'Medicamento', unidade: 'frasco', consumo: 'mL' },
   { valor: 'sal_mineral', rotulo: 'Sal mineral', unidade: 'sc', consumo: 'kg' },
+  { valor: 'nucleo_mineral', rotulo: 'Núcleo mineral', unidade: 'sc', consumo: 'kg' },
   { valor: 'racao', rotulo: 'Ração', unidade: 'sc', consumo: 'kg' },
+  { valor: 'volumoso', rotulo: 'Volumoso', unidade: 't', consumo: 'kg' },
   { valor: 'semen', rotulo: 'Sêmen', unidade: 'palheta', consumo: 'palheta' },
   { valor: 'peca', rotulo: 'Peça / manutenção', unidade: 'un', consumo: 'un' },
   { valor: 'combustivel', rotulo: 'Combustível', unidade: 'L', consumo: 'L' },
@@ -39,7 +41,7 @@ export const UNIDADES = [
 /** Grupo do produto (como no arquivo de produtos): Sanidade, Nutrição, Genética, Agricultura, Manutenção. */
 export const GRUPO_CATEGORIA: Record<string, string> = {
   vacina: 'Sanidade', medicamento: 'Sanidade',
-  sal_mineral: 'Nutrição', racao: 'Nutrição',
+  sal_mineral: 'Nutrição', nucleo_mineral: 'Nutrição', racao: 'Nutrição', volumoso: 'Nutrição',
   semen: 'Genética',
   fertilizante: 'Agricultura', adubo: 'Agricultura', defensivo: 'Agricultura', semente: 'Agricultura',
   peca: 'Manutenção', combustivel: 'Manutenção', outro: 'Outros',

@@ -7,7 +7,8 @@ import type { LinhaIndividual } from '../../lib/lotes';
 import { cores, tam } from '../../tema';
 
 export type Dica = { texto: string; tipo: 'ok' | 'aviso' | 'erro' };
-export type LinhaGrade = { chave: string; rotulo: string; valor: LinhaIndividual; dica?: Dica | null };
+/** V218: gmd = texto miúdo ao lado do peso digitado (GMD desde a última pesagem do animal) */
+export type LinhaGrade = { chave: string; rotulo: string; valor: LinhaIndividual; dica?: Dica | null; gmd?: string | null };
 export type GrupoGrade = { chave: string; titulo?: string | null; linhas: LinhaGrade[] };
 
 type Props = {
@@ -17,10 +18,16 @@ type Props = {
   ferroPadrao: string;
   aoMudar: (chave: string, valor: LinhaIndividual) => void;
   aoSairBrinco?: (chave: string, brinco: string) => void;
+  /** V212: ferro de todo o lote (sem a coluna Ferro) */
+  semFerro?: boolean;
+  /** V212: título da coluna do peso (ex.: "Peso inicial") */
+  rotuloPeso?: string;
+  /** V218: mostra a coluna GMD (kg/dia) ao lado do peso */
+  comGmd?: boolean;
 };
 
 /** V200 · Grade do controle individual: uma linha por animal com Brinco, Ferro e Peso (kg). */
-export default function GradeIndividual({ grupos, ferros, ferroPadrao, aoMudar, aoSairBrinco }: Props) {
+export default function GradeIndividual({ grupos, ferros, ferroPadrao, aoMudar, aoSairBrinco, semFerro, rotuloPeso = 'Peso kg', comGmd }: Props) {
   const [ferroDe, setFerroDe] = useState<string | null>(null); // linha com a lista de ferros aberta
   const [busca, setBusca] = useState('');
   const linhaAberta = ferroDe ? grupos.flatMap((g) => g.linhas).find((l) => l.chave === ferroDe) : undefined;
@@ -32,8 +39,9 @@ export default function GradeIndividual({ grupos, ferros, ferroPadrao, aoMudar, 
       <View style={[estilos.linha, estilos.cabecalho]}>
         <Text style={[estilos.ord, estilos.cabTexto]}>Ord.</Text>
         <Text style={[estilos.brinco, estilos.cabTexto]}>Brinco</Text>
-        <Text style={[estilos.ferro, estilos.cabTexto]}>Ferro</Text>
-        <Text style={[estilos.peso, estilos.cabTexto]}>Peso kg</Text>
+        {!semFerro && <Text style={[estilos.ferro, estilos.cabTexto]}>Ferro</Text>}
+        <Text style={[estilos.peso, estilos.cabTexto]}>{rotuloPeso}</Text>
+        {comGmd && <Text style={[estilos.gmd, estilos.cabTexto]}>GMD</Text>}
       </View>
       {grupos.map((g) => (
         <View key={g.chave} style={{ gap: 4 }}>
@@ -45,9 +53,11 @@ export default function GradeIndividual({ grupos, ferros, ferroPadrao, aoMudar, 
               rotulo={l.rotulo}
               valor={l.valor}
               dica={l.dica}
+              gmd={comGmd ? l.gmd ?? '' : undefined}
               nomeFerro={l.valor.ferroId ? ferros.find((f) => f.id === l.valor.ferroId)?.titulo ?? '…' : ferroPadrao}
               aoMudar={aoMudar}
               aoSairBrinco={aoSairBrinco}
+              semFerro={semFerro}
               abrirFerro={(c) => {
                 setBusca('');
                 setFerroDe(c);
@@ -102,19 +112,23 @@ const Linha = memo(function Linha({
   rotulo,
   valor: v,
   dica,
+  gmd,
   nomeFerro,
   aoMudar,
   aoSairBrinco,
   abrirFerro,
+  semFerro,
 }: {
   chave: string;
   rotulo: string;
   valor: LinhaIndividual;
   dica?: Dica | null;
+  gmd?: string;
   nomeFerro: string;
   aoMudar: (chave: string, valor: LinhaIndividual) => void;
   aoSairBrinco?: (chave: string, brinco: string) => void;
   abrirFerro: (chave: string) => void;
+  semFerro?: boolean;
 }) {
   const corDica = dica?.tipo === 'erro' ? cores.erro : dica?.tipo === 'aviso' ? cores.cafe : cores.primaria;
   return (
@@ -130,11 +144,13 @@ const Linha = memo(function Linha({
           autoCorrect={false}
           placeholder="Brinco"
         />
-        <Pressable style={[estilos.entrada, estilos.ferro, { justifyContent: 'center' }]} onPress={() => abrirFerro(chave)} accessibilityRole="button">
-          <Text numberOfLines={1} style={{ fontSize: tam.pequeno + 1, color: v.ferroId ? cores.texto : cores.textoSuave }}>
-            {nomeFerro}
-          </Text>
-        </Pressable>
+        {!semFerro && (
+          <Pressable style={[estilos.entrada, estilos.ferro, { justifyContent: 'center' }]} onPress={() => abrirFerro(chave)} accessibilityRole="button">
+            <Text numberOfLines={1} style={{ fontSize: tam.pequeno + 1, color: v.ferroId ? cores.texto : cores.textoSuave }}>
+              {nomeFerro}
+            </Text>
+          </Pressable>
+        )}
         <TextInput
           style={[estilos.entrada, estilos.peso]}
           value={v.peso}
@@ -142,6 +158,7 @@ const Linha = memo(function Linha({
           keyboardType="decimal-pad"
           placeholder="kg"
         />
+        {gmd !== undefined && <Text style={[estilos.gmd, estilos.gmdTexto, gmd.startsWith('-') && { color: cores.erro }]}>{gmd}</Text>}
       </View>
       {dica ? <Text style={[estilos.dicaLinha, { color: corDica }]}>{dica.texto}</Text> : null}
     </View>
@@ -166,7 +183,9 @@ const estilos = StyleSheet.create({
   ordTexto: { fontSize: tam.pequeno, color: cores.textoSuave, fontWeight: '600' },
   brinco: { flex: 1.1 },
   ferro: { flex: 1 },
-  peso: { width: 78 },
+  peso: { width: 92 },
+  gmd: { width: 62 },
+  gmdTexto: { fontSize: tam.pequeno - 2, color: cores.primaria, fontWeight: '600' },
   entrada: {
     minHeight: 44,
     borderWidth: 1,

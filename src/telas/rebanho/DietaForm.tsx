@@ -14,11 +14,16 @@ import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
 import PainelDieta from '../../componentes/PainelDieta';
+import PlanoAdaptacao from '../../componentes/PlanoAdaptacao';
+import { PLANO_VAZIO, conferirPlano, lerPlano, textoModoUso, type ModoUso, type PlanoAdaptacao as Plano } from '../../lib/adaptacao';
 import ConsultaDietas from './ConsultaDietas';
 import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBR, paraBanco } from '../../lib/datas';
-import { formatarMoeda, formatarNumero, lerNumero, numeroParaCampo } from '../../lib/formatos';
+import { formatarMoeda, formatarNumero, lerNumero, moedaParaCampo, numeroParaCampo } from '../../lib/formatos';
+import CampoMoeda from '../../componentes/CampoMoeda';
+import { GRUPOS_GENETICOS, SEXOS, exigencias, metasMinerais, type GrupoGenetico, type MetasNutri, type Sexo } from '../../lib/exigencias';
+import { CHAVES_EXTRAS, MACROS, MICROS, NUTRI, VITAMINAS, type ChaveNutriente, type Composicao } from '../../lib/nutrientes';
 import { nomeLote } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import {
@@ -80,7 +85,23 @@ export default function DietaForm() {
   const [desde, setDesde] = useState('');
   const [avisoForm, setAvisoForm] = useState<{ tipo: 'info' | 'erro'; texto: string } | null>(null);
   const [semEstoque, setSemEstoque] = useState<Record<string, boolean>>({});
+  // V221: formular pelo animal (exigências) ou pelos % desejados
+  const [modoForm, setModoForm] = useState<string[]>(['animal']);
+  const [sexo, setSexo] = useState<string[]>(['inteiro']);
+  const [grupo, setGrupo] = useState<string[]>(['zebu']);
+  const [idade, setIdade] = useState('');
+  const [metasN, setMetasN] = useState<MetasNutri>({});
+  const [metasNEditadas, setMetasNEditadas] = useState(false);
+  const [verMinerais, setVerMinerais] = useState(false);
+  // V221: o trato acompanha o peso do lote; preço da dieta para cobrar do parceiro
+  const [acompanhar, setAcompanhar] = useState<string[]>(['sim']);
+  const [precoTipo, setPrecoTipo] = useState<string[]>(['medio']);
+  const [precoInf, setPrecoInf] = useState('');
   const [paramsOk, setParamsOk] = useState(false);
+  // V222: adaptação (entrada na dieta) e modo de uso de cada insumo
+  const [plano, setPlano] = useState<Plano>({ ...PLANO_VAZIO });
+  const [usos, setUsos] = useState<Record<string, { nome: string; uso: ModoUso; receita: string[] }>>({});
+  const [msVolAd, setMsVolAd] = useState<number | null>(null);
   /** o técnico mudou algum %: o sistema não reformula sozinho */
   const [ajustado, setAjustado] = useState(false);
 
@@ -146,6 +167,19 @@ export default function DietaForm() {
         setTratos(d.tratos_dia != null ? String(d.tratos_dia) : '');
         setAuto(d.fornecimento_auto ? ['sim'] : []);
         setDesde(d.fornecer_desde ? doBanco(d.fornecer_desde) : '');
+        // V221
+        setModoForm([d.modo_formulacao ?? 'percentuais']);
+        if (d.sexo) setSexo([d.sexo]);
+        if (d.grupo_genetico) setGrupo([d.grupo_genetico]);
+        setIdade(d.idade_meses != null ? String(d.idade_meses) : '');
+        if (d.metas_nutri && Object.keys(d.metas_nutri).length) {
+          setMetasN(d.metas_nutri);
+          setMetasNEditadas(true);
+        }
+        setAcompanhar(d.acompanhar_peso === false ? [] : ['sim']);
+        setPrecoTipo([d.preco_tipo ?? 'medio']);
+        setPrecoInf(moedaParaCampo(d.preco_kg_informado));
+        setPlano(lerPlano(d.adaptacao));
         const its = ((d.itens as any[]) ?? []).sort((a, b) => a.ordem - b.ordem);
         setItens(
           its.map((i) => ({
@@ -160,6 +194,7 @@ export default function DietaForm() {
             ndt: Number(i.ndt),
             fdn: Number(i.fdn),
             preco_kg_mn: i.preco_kg_mn != null ? Number(i.preco_kg_mn) : null,
+            nutri: (i.nutri as Composicao) ?? null,
           })),
         );
         // % de cada insumo na MS, a partir dos kg gravados
@@ -170,6 +205,7 @@ export default function DietaForm() {
         if (ids.length) {
           const { data: al } = await supabase.from('alimentos').select('id, insumo_id').in('id', ids);
           setSemEstoque(Object.fromEntries(((al as any[]) ?? []).map((x) => [x.id, !x.insumo_id])));
+          await carregarUsos(ids as string[]);
         }
       } catch (e) {
         setErro(traduzirErro(e));
@@ -178,8 +214,19 @@ export default function DietaForm() {
     })();
   }, [id]);
 
+  // V221: exigências pelo animal (corte): consumo, NDT, PB e minerais
+  const pelaExig = apt === 'corte' && modoForm[0] === 'animal';
+  const exig = pelaExig
+    ? exigencias({ pv: n(pv) ?? 0, gmd: n(gmd) ?? 0, sexo: (sexo[0] ?? 'inteiro') as Sexo, grupo: (grupo[0] ?? 'zebu') as GrupoGenetico, ecc: ecc[0] ? Number(ecc[0]) : null, idadeMeses: n(idade) })
+    : null;
   // Metas de referência acompanham a aptidão e o desempenho, até a pessoa mexer nelas.
-  const metasRef = metasPadrao({ aptidao: apt, gmd: n(gmd), leite: n(leite), genetica: genTipo[0] });
+  const metasRef = exig ? { pb: exig.pb, ndt: exig.ndt, fdnMin: exig.metas.fdn?.min ?? 20 } : metasPadrao({ aptidao: apt, gmd: n(gmd), leite: n(leite), genetica: genTipo[0] });
+  const metasNRef: MetasNutri = exig ? exig.metas : metasMinerais();
+  const metasNutri: MetasNutri = metasNEditadas ? { ...metasNRef, ...metasN } : metasNRef;
+  const mudarMetaN = (k: ChaveNutriente, lado: 'min' | 'max', t: string) => {
+    setMetasNEditadas(true);
+    setMetasN((m) => ({ ...metasNRef, ...m, [k]: { ...(m[k] ?? metasNRef[k] ?? {}), [lado]: t.trim() ? lerNumero(t) : null } }));
+  };
   useEffect(() => {
     if (metasEditadas) return;
     setMetaPb(numeroParaCampo(metasRef.pb));
@@ -188,7 +235,7 @@ export default function DietaForm() {
   }, [metasEditadas, metasRef.pb, metasRef.ndt, metasRef.fdnMin]);
 
   const usaPerc = !(apt === 'leite' && (n(leite) ?? 0) > 0);
-  const cms = cmsEstimado({ aptidao: apt, pv: n(pv), leite: n(leite), gordura: n(gordura), del: n(del), percPv: n(cmsPerc) ?? cmsPad(apt) });
+  const cms = exig && !cmsPerc.trim() ? exig.cms : cmsEstimado({ aptidao: apt, pv: n(pv), leite: n(leite), gordura: n(gordura), del: n(del), percPv: n(cmsPerc) ?? cmsPad(apt) });
   const metas = { pb: n(metaPb) ?? metasRef.pb, ndt: n(metaNdt) ?? metasRef.ndt, fdnMin: n(metaFdn) ?? metasRef.fdnMin };
   // kg por cabeça de cada insumo = consumo de MS × % na MS ÷ MS do insumo
   const itensCalc: Item[] = useMemo(
@@ -209,9 +256,25 @@ export default function DietaForm() {
     return d.map((a) => ({
       id: a.id,
       titulo: a.nome,
-      detalhe: `${textoComposicao(a)}${a.preco_kg_mn != null ? ` · ${formatarMoeda(Number(a.preco_kg_mn))}/kg` : ' · sem preço'}`,
+      detalhe: `${textoComposicao(a)}${a.ee != null ? ` · EE ${formatarNumero(Number(a.ee), 1)}%` : ''}${a.preco_kg_mn != null ? ` · ${formatarMoeda(Number(a.preco_kg_mn))}/kg` : ' · sem preço'}`,
     }));
   }, []);
+
+  /** V222: modo de uso dos insumos (e dos componentes das misturas) */
+  async function carregarUsos(ids: string[]) {
+    if (!ids.length) return;
+    const { data: al } = await supabase.from('alimentos').select('id, nome, uso').in('id', ids);
+    const { data: rc } = await supabase.from('alimento_receita').select('alimento_id, comp:alimentos!alimento_receita_componente_id_fkey ( id, nome, uso )').in('alimento_id', ids);
+    const novo: Record<string, { nome: string; uso: ModoUso; receita: string[] }> = {};
+    for (const a of (al as any[]) ?? []) novo[a.id] = { nome: a.nome, uso: (a.uso as ModoUso) ?? {}, receita: [] };
+    for (const r of (rc as any[]) ?? []) {
+      const c = Array.isArray(r.comp) ? r.comp[0] : r.comp;
+      if (!c) continue;
+      novo[r.alimento_id]?.receita.push(c.id);
+      if (c.uso && !novo[c.id]) novo[c.id] = { nome: c.nome, uso: c.uso as ModoUso, receita: [] };
+    }
+    setUsos((u) => ({ ...u, ...novo }));
+  }
 
   async function escolherLote(lid: string | null) {
     setLoteId(lid);
@@ -240,6 +303,7 @@ export default function DietaForm() {
       if (pe != null && Number(pe) > 0) preco = Number(pe);
     }
     setSemEstoque((x) => ({ ...x, [a.id]: !a.insumo_id }));
+    carregarUsos([a.id]);
     setItens((v) => [
       ...v,
       {
@@ -254,6 +318,8 @@ export default function DietaForm() {
         ndt: Number(a.ndt),
         fdn: Number(a.fdn),
         preco_kg_mn: preco,
+        // V221: EE e minerais do cadastro
+        nutri: Object.fromEntries(CHAVES_EXTRAS.map((k) => [k, a[k] != null ? Number(a[k]) : null])) as Composicao,
       },
     ]);
   }
@@ -263,11 +329,12 @@ export default function DietaForm() {
   function formularDieta(avisar = true) {
     if (!itens.length) return avisar && setAvisoForm({ tipo: 'erro', texto: 'Escolha os insumos que quer usar.' });
     if (!cms) return avisar && setAvisoForm({ tipo: 'erro', texto: 'Informe o peso vivo médio para calcular o consumo de matéria seca.' });
-    const r = formular(itensCalc.map((i) => ({ ...i, kg_mn: 0 })), cms, metas, (valorParam('mineral_g_cab') ?? 100) / 1000);
+    const r = formular(itensCalc.map((i) => ({ ...i, kg_mn: 0 })), cms, metas, (valorParam('mineral_g_cab') ?? 100) / 1000, metasNutri);
     if (r.erro) return setAvisoForm({ tipo: 'erro', texto: r.erro });
     setItens((v) => v.map((i, k) => ({ ...i, pctTexto: numeroParaCampo(Math.round(((r.kgMn[k] * i.ms) / 100 / cms) * 10000) / 100) })));
     setAjustado(false);
     const partes = ['Formulado pelo menor custo para atingir as metas do ganho desejado.'];
+    if (r.semFonte.length) partes.push(`Nenhum insumo com dado de ${r.semFonte.join(', ')}: acrescente um sal mineral com o rótulo cadastrado.`);
     if (r.faltou.length) partes.push(`Com estes insumos não deu para chegar em: ${r.faltou.join('; ')}. Acrescente um insumo mais forte nesse ponto.`);
     if (r.semPreco.length) partes.push(`Sem preço (entraram como caros): ${r.semPreco.join(', ')}.`);
     if (r.suspeitos.length) partes.push(`Confira o cadastro (Pecuário › Alimentos), os valores não parecem certos: ${r.suspeitos.join(' | ')}.`);
@@ -280,13 +347,19 @@ export default function DietaForm() {
     if (ajustado || carregando || !itens.length || !cms) return;
     formularDieta(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chavesItens, cms, metas.pb, metas.ndt, metas.fdnMin, ajustado, carregando]);
+  }, [chavesItens, cms, metas.pb, metas.ndt, metas.fdnMin, JSON.stringify(metasNutri), ajustado, carregando]);
   // GMD em branco no corte: o usual dos Parâmetros
   useEffect(() => {
     if (id || !paramsOk || apt !== 'corte' || gmd.trim()) return;
     setGmd(numeroParaCampo(valorParam('gmd_confinamento') ?? 1.4));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramsOk, apt, id]);
+
+  // V222: MS do volumoso da adaptação (para a prévia em kg)
+  useEffect(() => {
+    if (!plano.volumosoId) return setMsVolAd(null);
+    supabase.from('alimentos').select('ms').eq('id', plano.volumosoId).single().then(({ data: a }) => setMsVolAd(a?.ms != null ? Number(a.ms) : null));
+  }, [plano.volumosoId]);
 
   const mudarPct = (chave: string, t: string) => {
     setAjustado(true);
@@ -321,7 +394,11 @@ export default function DietaForm() {
     if (apt === 'genetica' && !genTipo[0]) e.genTipo = 'Escolha: Receptoras, Doadoras ou Touros.';
     if (usaPerc && cmsPerc.trim() && (n(cmsPerc) == null || (n(cmsPerc) ?? 0) <= 0)) e.cmsPerc = 'Valor inválido.';
     if (auto.length && !loteId) e.auto = 'Para o trato sair sozinho todo dia, escolha o lote.';
+    if (precoTipo[0] === 'informado' && !(n(precoInf) && (n(precoInf) ?? 0) > 0)) e.precoInf = 'Informe o preço por kg da dieta.';
+    if (pelaExig && idade.trim() && (n(idade) == null || (n(idade) ?? 0) <= 0)) e.idade = 'Idade inválida.';
     if (auto.length && desde.trim() && !dataValida(desde)) e.desde = 'Data inválida.';
+    const ePlano = conferirPlano(plano);
+    if (ePlano) e.plano = ePlano;
     if (itens.length === 0) e.itens = 'Adicione pelo menos um alimento.';
     else if (!cms) e.pv = 'Informe o peso vivo médio para calcular a dieta.';
     else if (itens.some((i) => n(i.pctTexto) == null || (n(i.pctTexto) ?? 0) < 0)) e.itens = 'Confira o % de cada insumo no formulado.';
@@ -355,7 +432,19 @@ export default function DietaForm() {
       tratos_dia: tratosN,
       fornecimento_auto: auto.length > 0 && !!loteId,
       fornecer_desde: auto.length > 0 && loteId ? paraBanco(desde && dataValida(desde) ? desde : data) : null,
-      itens: itensCalc.filter((i) => i.kg_mn > 0).map((i) => ({ alimento_id: i.alimento_id, nome: i.nome, tipo: i.tipo, kg_mn: i.kg_mn, ms: i.ms, pb: i.pb, ndt: i.ndt, fdn: i.fdn, preco_kg_mn: i.preco_kg_mn })),
+      // V221
+      modo_formulacao: apt === 'corte' ? modoForm[0] : 'percentuais',
+      sexo: apt === 'corte' ? sexo[0] ?? null : null,
+      grupo_genetico: apt === 'corte' ? grupo[0] ?? null : null,
+      idade_meses: idade.trim() ? Math.round(n(idade) ?? 0) : null,
+      metas_nutri: metasNutri,
+      acompanhar_peso: acompanhar.length > 0,
+      preco_tipo: precoTipo[0],
+      preco_kg_informado: precoTipo[0] === 'informado' ? n(precoInf) : null,
+      adaptacao: plano.ativo ? plano : { ativo: false },
+      itens: itensCalc
+        .filter((i) => i.kg_mn > 0)
+        .map((i) => ({ alimento_id: i.alimento_id, nome: i.nome, tipo: i.tipo, kg_mn: i.kg_mn, ms: i.ms, pb: i.pb, ndt: i.ndt, fdn: i.fdn, preco_kg_mn: i.preco_kg_mn, nutri: i.nutri ?? {} })),
     };
 
     setSalvando(true);
@@ -405,6 +494,55 @@ export default function DietaForm() {
 
   const cabN = cabecas.trim() ? Number(cabecas) || 0 : 0;
 
+  // ---- V222: adaptação e orientação dos fabricantes ----
+  const pvN = n(pv);
+  const ativos = itensCalc.filter((i) => i.kg_mn > 0);
+  const temVol = ativos.some((i) => i.tipo === 'volumoso');
+  const msDe = (f: (i: Item) => boolean) => {
+    const g = ativos.filter(f);
+    const mn = g.reduce((t, i) => t + i.kg_mn, 0);
+    return mn > 0 ? (g.reduce((t, i) => t + (i.kg_mn * i.ms) / 100, 0) / mn) * 100 : null;
+  };
+  const kgConc = ativos.filter((i) => i.tipo !== 'volumoso').reduce((t, i) => t + i.kg_mn, 0);
+  const idsDieta = new Set(ativos.map((i) => i.alimento_id).filter(Boolean) as string[]);
+  const naDieta = (aid: string) => idsDieta.has(aid) || [...idsDieta].some((x) => usos[x]?.receita.includes(aid));
+  const doFabricante = Object.entries(usos)
+    .filter(([aid, u]) => u.uso?.adaptacao?.ativo && naDieta(aid))
+    .map(([, u]) => ({ rotulo: `Do fabricante: ${u.nome}`, plano: lerPlano(u.uso.adaptacao) }));
+  const orientacoes = Object.entries(usos)
+    .filter(([aid, u]) => naDieta(aid) && (textoModoUso(u.uso).length > 0 || !!u.uso?.texto))
+    .map(([aid, u]) => {
+      const x = u.uso;
+      const avisos: string[] = [];
+      const item = ativos.find((i) => i.alimento_id === aid);
+      if (pvN && (x.consumoPvMin || x.consumoPvMax) && kgConc > 0) {
+        const pc = (kgConc / pvN) * 100;
+        if ((x.consumoPvMin && pc < x.consumoPvMin * 0.97) || (x.consumoPvMax && pc > x.consumoPvMax * 1.03))
+          avisos.push(`O concentrado desta dieta dá ${formatarNumero(pc, 2)}% do peso vivo; o fabricante indica ${formatarNumero(x.consumoPvMin ?? 0, 2)}% a ${formatarNumero(x.consumoPvMax ?? 0, 2)}% depois da adaptação.`);
+      }
+      if (item && (x.doseMinG || x.doseMaxG)) {
+        const g = item.kg_mn * 1000;
+        if ((x.doseMinG && g < x.doseMinG) || (x.doseMaxG && g > x.doseMaxG)) avisos.push(`Vão ${formatarNumero(g, 0)} g/cab/dia; o fabricante indica ${formatarNumero(x.doseMinG ?? 0, 0)} a ${formatarNumero(x.doseMaxG ?? 0, 0)} g.`);
+      }
+      if (item && pvN && (x.dosePvMin || x.dosePvMax)) {
+        const pc = (item.kg_mn / pvN) * 100;
+        if ((x.dosePvMin && pc < x.dosePvMin * 0.97) || (x.dosePvMax && pc > x.dosePvMax * 1.03))
+          avisos.push(`Vão ${formatarNumero(pc, 3)}% do peso vivo; o fabricante indica ${formatarNumero(x.dosePvMin ?? 0, 3)}% a ${formatarNumero(x.dosePvMax ?? 0, 3)}%.`);
+      }
+      if (item && x.misturaPerc && x.misturaComId) {
+        const com = ativos.find((i) => i.alimento_id === x.misturaComId);
+        if (com) {
+          const pr = (item.kg_mn / (item.kg_mn + com.kg_mn)) * 100;
+          if (Math.abs(pr - x.misturaPerc) > 2) avisos.push(`Na dieta, ${u.nome} está em ${formatarNumero(pr, 1)}% da mistura com ${com.nome}; o fabricante indica ${formatarNumero(x.misturaPerc, 1)}%.`);
+        } else avisos.push(`O fabricante indica misturar com ${x.misturaComNome ?? 'outro alimento'} (${formatarNumero(100 - x.misturaPerc, 1)}%). Se a mistura já está cadastrada, use ela no lugar.`);
+      }
+      return { aid, nome: u.nome, linhas: textoModoUso(x), texto: x.texto ?? null, avisos };
+    });
+  const carregarVolumosos = async (): Promise<ItemLista[]> => {
+    const d = await consulta<any[]>(supabase.from('alimentos').select('id, nome, ms, pb, ndt, fdn').eq('ativo', true).eq('tipo', 'volumoso').order('nome'));
+    return d.map((a) => ({ id: a.id, titulo: a.nome, detalhe: textoComposicao(a) }));
+  };
+
   return (
     <Tela>
       {abas}
@@ -452,6 +590,30 @@ export default function DietaForm() {
       </View>
       <Escolha rotulo="Escore de Condição Corporal" opcoes={ESCORES} valor={ecc} aoMudar={(v) => setEcc(ecc[0] === v[0] ? [] : v)} />
 
+      {apt === 'corte' && (
+        <>
+          <Escolha
+            rotulo="Como formular"
+            opcoes={[
+              { valor: 'animal', rotulo: 'Pelo animal (exigências)' },
+              { valor: 'percentuais', rotulo: 'Pelos % que eu quero' },
+            ]}
+            valor={modoForm}
+            aoMudar={(v) => {
+              if (!v[0]) return;
+              setModoForm(v);
+              setMetasEditadas(false);
+            }}
+          />
+          {pelaExig && (
+            <>
+              <Escolha rotulo="Sexo" opcoes={SEXOS} valor={sexo} aoMudar={(v) => v[0] && setSexo(v)} />
+              <Escolha rotulo="Grupo genético" opcoes={GRUPOS_GENETICOS} valor={grupo} aoMudar={(v) => v[0] && setGrupo(v)} />
+              <Campo rotulo="Idade média (meses)" value={idade} onChangeText={(t) => setIdade(t.replace(/\D/g, '').slice(0, 3))} keyboardType="number-pad" placeholder="Ex.: 24" erro={erros.idade} />
+            </>
+          )}
+        </>
+      )}
       {apt === 'corte' && <Campo rotulo="Ganho de peso desejado (GMD, kg/dia)" value={gmd} onChangeText={setGmd} keyboardType="decimal-pad" placeholder={`Ex.: ${numeroParaCampo((paramsOk ? valorParam('gmd_confinamento') : null) ?? 1.4)}`} erro={erros.gmd} />}
       {apt === 'leite' && (
         <>
@@ -470,14 +632,32 @@ export default function DietaForm() {
 
       {/* ----- consumo e metas ----- */}
       <Secao titulo="Consumo e metas" />
+      {exig && (
+        <View style={estilos.item}>
+          <Text style={estilos.itemNome}>Exigências do animal</Text>
+          <Text style={estilos.itemCalc}>
+            Consumo: {formatarNumero(exig.cms, 2)} kg de MS ({formatarNumero(exig.cmsPercPv, 2)}% do peso vivo) · NDT {formatarNumero(exig.ndt, 1)}% · PB {formatarNumero(exig.pb, 1)}%
+          </Text>
+          <Text style={estilos.itemComp}>
+            Por dia: {formatarNumero(exig.detalhe.ndtKg, 2)} kg de NDT · {formatarNumero(exig.detalhe.pbKg, 3)} kg de PB · cálcio {formatarNumero(exig.detalhe.caG, 0)} g · fósforo {formatarNumero(exig.detalhe.pG, 0)} g · energia
+            líquida {formatarNumero(exig.detalhe.elm, 1)} Mcal (mantença) + {formatarNumero(exig.detalhe.elg, 1)} Mcal (ganho)
+          </Text>
+          {exig.avisos.map((a, i) => (
+            <Text key={i} style={[estilos.itemComp, { color: cores.erro }]}>
+              {a}
+            </Text>
+          ))}
+          <Text style={estilos.nota}>Consumo pelo BR-CORTE; energia, proteína e minerais pelo NRC Gado de Corte com o peso adulto do sexo e do grupo genético. Referência: não substitui o nutricionista.</Text>
+        </View>
+      )}
       {usaPerc ? (
         <Campo
           rotulo="Consumo de MS (% do peso vivo)"
           value={cmsPerc}
           onChangeText={setCmsPerc}
           keyboardType="decimal-pad"
-          placeholder={numeroParaCampo(cmsPad(apt))}
-          ajuda={cms != null ? `Consumo estimado: ${formatarNumero(cms, 2)} kg de MS/cab/dia` : 'Informe o peso vivo para estimar.'}
+          placeholder={numeroParaCampo(exig ? exig.cmsPercPv : cmsPad(apt))}
+          ajuda={cms != null ? `Consumo estimado: ${formatarNumero(cms, 2)} kg de MS/cab/dia${exig && !cmsPerc.trim() ? ' (das exigências; para outro, digite o %)' : ''}` : 'Informe o peso vivo para estimar.'}
           erro={erros.cmsPerc}
         />
       ) : (
@@ -497,6 +677,39 @@ export default function DietaForm() {
           <Campo rotulo="FDN mín. %" value={metaFdn} onChangeText={(t) => { setMetaFdn(t); setMetasEditadas(true); }} keyboardType="decimal-pad" />
         </View>
       </View>
+      {/* V221: metas de gordura e minerais */}
+      <Pressable onPress={() => setVerMinerais(!verMinerais)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} accessibilityRole="button">
+        <Ionicons name={verMinerais ? 'chevron-up' : 'chevron-down'} size={18} color={cores.primaria} />
+        <Text style={estilos.link}>Metas de gordura, ureia, minerais, vitaminas e aditivos (mín. e máx. na MS)</Text>
+      </Pressable>
+      {verMinerais && (
+        <View style={estilos.item}>
+          {(['ee', 'nnp', ...MACROS, ...MICROS, ...VITAMINAS, 'monensina', 'lasalocida', 'virginiamicina'] as ChaveNutriente[]).map((k) => (
+            <View key={k} style={estilos.tabLinha}>
+              <Text style={estilos.tabNome}>
+                {NUTRI[k].nome} ({NUTRI[k].rotulo}) {NUTRI[k].unidade}
+              </Text>
+              <View style={estilos.tabCol}>
+                <Campo rotulo="" placeholder="mín." value={metasNutri[k]?.min != null ? numeroParaCampo(metasNutri[k]!.min!) : ''} onChangeText={(t) => mudarMetaN(k, 'min', t)} keyboardType="decimal-pad" />
+              </View>
+              <View style={estilos.tabCol}>
+                <Campo rotulo="" placeholder="máx." value={metasNutri[k]?.max != null ? numeroParaCampo(metasNutri[k]!.max!) : ''} onChangeText={(t) => mudarMetaN(k, 'max', t)} keyboardType="decimal-pad" />
+              </View>
+            </View>
+          ))}
+          {metasNEditadas && (
+            <Text
+              style={estilos.link}
+              onPress={() => {
+                setMetasNEditadas(false);
+                setMetasN({});
+              }}
+            >
+              Voltar às metas de referência
+            </Text>
+          )}
+        </View>
+      )}
       {metasEditadas && (
         <Text style={estilos.link} onPress={() => setMetasEditadas(false)}>
           Voltar às metas de referência ({numeroParaCampo(metasRef.pb)} / {numeroParaCampo(metasRef.ndt)} / {numeroParaCampo(metasRef.fdnMin)})
@@ -584,6 +797,29 @@ export default function DietaForm() {
               </View>
             </View>
           ) : null}
+
+          {/* ----- V222: orientação dos fabricantes ----- */}
+          {orientacoes.length > 0 && (
+            <>
+              <Secao titulo="Orientação dos fabricantes" />
+              {orientacoes.map((o) => (
+                <View key={o.aid} style={estilos.item}>
+                  <Text style={estilos.itemNome}>{o.nome}</Text>
+                  {o.linhas.map((l, k) => (
+                    <Text key={k} style={estilos.itemCalc}>
+                      • {l}
+                    </Text>
+                  ))}
+                  {o.texto ? <Text style={estilos.itemComp}>{o.texto}</Text> : null}
+                  {o.avisos.map((a, k) => (
+                    <Text key={`a${k}`} style={[estilos.itemCalc, { color: cores.erro, fontWeight: '600' }]}>
+                      ⚠️ {a}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+            </>
+          )}
         </>
       )}
 
@@ -606,6 +842,17 @@ export default function DietaForm() {
             No dia: {formatarNumero(itensCalc.reduce((t, i) => t + i.kg_mn, 0) * (cabN || 1), cabN ? 1 : 2)} kg de matéria natural{cabN ? ' para o lote' : ' por cabeça'}.
           </Text>
         </View>
+      )}
+      <Escolha
+        opcoes={[{ valor: 'sim', rotulo: 'O trato acompanha o peso do lote (última pesagem + GMD)' }]}
+        valor={acompanhar}
+        aoMudar={setAcompanhar}
+        multiplo
+      />
+      {acompanhar.length > 0 && (
+        <Text style={estilos.nota}>
+          Os kg por cabeça crescem com o peso médio do lote: o da última pesagem mais o GMD desejado por dia até a próxima. A leitura de cocho também ajusta o trato.
+        </Text>
       )}
       <Escolha
         opcoes={[{ valor: 'sim', rotulo: 'Fornecer sozinho todo dia (baixa o estoque para o lote)' }]}
@@ -632,6 +879,43 @@ export default function DietaForm() {
         </>
       )}
 
+      {/* ----- V222: adaptação (entrada na dieta) ----- */}
+      {apt !== 'leite' && (
+        <>
+          <Secao titulo="Adaptação (entrada do lote na dieta)" />
+          <PlanoAdaptacao
+            plano={plano}
+            aoMudar={setPlano}
+            temVolumoso={ativos.length ? temVol : null}
+            doFabricante={doFabricante}
+            carregarVolumosos={carregarVolumosos}
+            previa={{ peso: pvN, msConc: msDe((i) => i.tipo !== 'volumoso'), msVol: temVol ? msDe((i) => i.tipo === 'volumoso') : msVolAd, kgFinal: mnTotal || null }}
+            erro={erros.plano}
+          />
+          {plano.ativo && !auto.length && <Text style={estilos.nota}>A adaptação sai sozinha no trato quando a dieta fornece sozinha todo dia (marque acima). Sem isso, siga a tabela à mão.</Text>}
+        </>
+      )}
+
+      {/* ----- V221: preço para cobrar do parceiro ----- */}
+      <Secao titulo="Preço da dieta (para cobrar do parceiro)" />
+      <Escolha
+        opcoes={[
+          { valor: 'medio', rotulo: 'Preço médio do estoque' },
+          { valor: 'informado', rotulo: 'Preço informado' },
+        ]}
+        valor={precoTipo}
+        aoMudar={(v) => v[0] && setPrecoTipo(v)}
+      />
+      {(() => {
+        const kg = itensCalc.reduce((t, i) => t + i.kg_mn, 0);
+        const val = itensCalc.reduce((t, i) => t + i.kg_mn * (i.preco_kg_mn ?? 0), 0);
+        return kg > 0 ? <Text style={estilos.nota}>Preço médio do estoque hoje: {formatarMoeda(val / kg)} por kg da dieta (como vai no cocho). Atualiza sozinho a cada compra.</Text> : null;
+      })()}
+      {precoTipo[0] === 'informado' && <CampoMoeda rotulo="Preço por kg da dieta (como vai no cocho)" valor={precoInf} aoMudar={setPrecoInf} erro={erros.precoInf} />}
+      <Text style={estilos.nota}>
+        O estoque sempre baixa pelo preço médio. Na parceria, o parceiro paga a parte dele pelo preço escolhido aqui; a diferença vai para a Receita de Venda de Materiais e Insumos no acerto.
+      </Text>
+
       {/* ----- 3. balanço, alertas e ficha ----- */}
       <PainelDieta
         itens={itensCalc}
@@ -643,6 +927,8 @@ export default function DietaForm() {
         leite={n(leite)}
         cabecas={cabN}
         tratos={tratosN}
+        metasNutri={metasNutri}
+        adaptacao={apt === 'leite' ? null : plano.ativo}
         tituloFicha={`Dieta nº ${id ? numero : proximo ?? ''}${descricao ? ` – ${descricao}` : ''}`}
         data={data}
       />

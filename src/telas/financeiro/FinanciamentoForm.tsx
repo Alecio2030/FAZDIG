@@ -1308,6 +1308,11 @@ function Detalhe({ id, aoVoltar, aoAlterar }: { id: string; aoVoltar: () => void
             ultimaPaga={r.pagas.length ? (r.pagas.map((p) => (um(p.titulo)?.data_vencimento ?? p.vencimento) as string).sort().pop() ?? null) : null}
             primeiraAberta={r.abertas.length ? (r.abertas.map((p) => (um(p.titulo)?.data_vencimento ?? p.vencimento) as string).sort()[0] ?? null) : null}
             abertas={r.abertas.length}
+            parcelas={r.abertas.map((p) => {
+              const tt = um(p.titulo);
+              const valor = tt ? r2(Number(tt.valor) - Number(tt.valor_pago ?? 0)) : r2(Number(p.principal) + Number(p.juros) + Number(p.vm ?? 0));
+              return { id: p.id as string, numero: p.numero as number, vencimento: (tt?.data_vencimento ?? p.vencimento) as string, valor, principal: Number(p.principal), temPagamento: Number(tt?.valor_pago ?? 0) > 0 };
+            })}
             aoFechar={() => setAtualizar(false)}
             aoGuardar={carregar}
           />

@@ -16,7 +16,9 @@ import FotoAnexo from '../../componentes/FotoAnexo';
 import { CampoFerro, CampoRaca } from '../../componentes/CamposApoio';
 import SeletorAnimais from '../../componentes/SeletorAnimais';
 import ValorCompraAnimais, { type ValorCompraRef } from '../../componentes/ValorCompraAnimais';
-import { AcertoParceria, CondicoesParceria, type AcertoParceriaRef, type CondicoesParceriaRef, type Parceria } from '../../componentes/ParceriaMov';
+import { AcertoParceria, type AcertoParceriaRef, type Parceria } from '../../componentes/ParceriaMov';
+import { AcertoEngorda } from '../../componentes/AcertoEngorda';
+import { COND_VAZIA, CondicoesParceria, TopoParceria, obterCondicoes, type CondParceria } from '../../componentes/ParceriaCondicoes';
 import Interruptor from '../../componentes/Interruptor';
 import ItensParceria, { cabecasParceria, itemParceriaVazio, itensParceriaParaBanco, pesoParceria, validarItensParceria, type ItemParceria } from '../../componentes/ItensParceria';
 import { brincoRegistro, lerCriador, type Criador } from '../../lib/criadores';
@@ -25,19 +27,31 @@ import { useSessao } from '../../contexto/SessaoContext';
 import { useAvisoTemporario } from '../../lib/useAvisoTemporario';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../../lib/datas';
+import { ultimasPesagens } from './PesosLote';
+import type { PesoLote } from '../../lib/lotes';
 import { formatarNumero, lerNumero, numeroParaCampo, formatarMoeda } from '../../lib/formatos';
-import { CATEGORIAS, SEXOS, codigoLote, identAnimal, nomeLote } from '../../lib/rebanho';
+import { CATEGORIAS, SEXOS, codigoLote, identAnimal, mesesEntre, nomeLote } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import { ENTRADAS, GRUPOS_MOV, PESSOA_MOV, ROTULO_MOV, SAIDAS, type TipoMov } from '../../lib/movimentacoes';
 import ConsultaMovimentacoes from './ConsultaMovimentacoes';
+import ConsultaParcerias from './ConsultaParcerias';
+import SeletorLoteParceria, { type LoteDaParceria } from './SeletorLoteParceria';
+import { chaveFaixa, faixaDaIdade } from '../../lib/faixas';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
 type InfoLote = { id: string; numero: number; descricao: string | null; sexo: string | null; manga_id: string | null; cabecas: number };
 
-export default function MovimentacaoForm() {
+/**
+ * V212: o registro da parceria (Entrada e Saída) saiu de Movimentações e fica em Pecuário › Parcerias,
+ * que usa esta mesma tela com modo="parceria" (só os dois tipos da parceria, e a consulta das parcerias).
+ */
+export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }) {
+  const ehPar = modoTela === 'parceria';
   const navegacao = useNavigation<NavPilha>();
-  const { params } = useRoute<RouteProp<PilhaParams, 'MovimentacaoForm'>>();
+  const { params } = useRoute<RouteProp<PilhaParams, 'Parcerias'>>(); // V212: os mesmos dados da MovimentacaoForm, mais "saida"
+  /** volta para esta mesma tela, limpa (com o aviso do que foi lançado) */
+  const recomecar = (p?: { aviso?: string }) => (ehPar ? navegacao.replace('Parcerias', p) : navegacao.replace('MovimentacaoForm', p));
   const { fazendaAtiva } = useSessao();
   const fid = fazendaAtiva?.id;
   const { sigla } = useSigla(fid);
@@ -48,7 +62,9 @@ export default function MovimentacaoForm() {
   /** compra: quadro de valor e pagamento (gera a compra e o contas a pagar) */
   const valorCompra = useRef<ValorCompraRef>(null);
   /** V182: parceria – condições na entrada e acerto na saída */
-  const condParceria = useRef<CondicoesParceriaRef>(null);
+  // V213: condições da parceria (Tipo e Data do acerto final ficam no alto; o resto no fim)
+  const [condPar, setCondPar] = useState<CondParceria>(COND_VAZIA);
+  const [identInd, setIdentInd] = useState<string[]>(['nao']);
   const acertoParceria = useRef<AcertoParceriaRef>(null);
   const [parceria, setParceria] = useState<Parceria | null>(null);
   const [buscandoParceria, setBuscandoParceria] = useState(false);
@@ -66,6 +82,9 @@ export default function MovimentacaoForm() {
   const [nasc, setNasc] = useState<ValorNascimento>(NASCIMENTO_FAIXA);
   const [maeId, setMaeId] = useState<string | null>(null);
   const [peso, setPeso] = useState('');
+  /** V219: na saída da parceria, o peso de saída vem da última pesagem do lote (enquanto não for digitado) */
+  const [pesoAuto, setPesoAuto] = useState<{ texto: string; valor: string } | null>(null);
+  const [ultLote, setUltLote] = useState<PesoLote | null>(null);
   const [pessoaId, setPessoaId] = useState<string | null>(null);
   // V181: documentos separados; o fiscal só conta com NF e/ou GTA
   const [nf, setNf] = useState('');
@@ -94,8 +113,14 @@ export default function MovimentacaoForm() {
   const grupoPv = pv?.grupos[0];
   // V207: a Entrada por parceria tem itens (um por sexo, idade, raça, ferro, lote e peso), como a venda
   const [itensPar, setItensPar] = useState<ItemParceria[]>([itemParceriaVazio()]);
+  // V212: a parceria aberta pela venda vai para Pecuário › Parcerias; lá, já abre na Entrada
   useEffect(() => {
-    if (!pv || !grupoPv) return;
+    if (!ehPar && pv) navegacao.replace('Parcerias', { aviso: params?.aviso, parceriaVenda: pv });
+    else if (ehPar && !pv) escolherTipo(params?.saida ? 'saida_parceria' : 'entrada_parceria');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!ehPar || !pv || !grupoPv) return;
     escolherTipo('entrada_parceria');
     setData(pv.data);
     setPessoaId(pv.pessoaId);
@@ -136,10 +161,13 @@ export default function MovimentacaoForm() {
     setPesagem(null);
     setNumPesagem('');
     setPeso('');
+    setPesoAuto(null);
     setNumDestino('');
     setVerLotes(false);
     setParceria(null);
     setItensPar([itemParceriaVazio()]);
+    setCondPar(COND_VAZIA);
+    setIdentInd(['nao']);
     // V182: nascimento e morte não têm NF nem GTA
     if (t === 'nascimento' || t === 'morte') {
       setNf('');
@@ -235,6 +263,7 @@ export default function MovimentacaoForm() {
     setPesagem(null);
     setQuantidade(tipo === 'nascimento' ? '1' : '');
     setPeso('');
+    setPesoAuto(null);
     setPessoaId(null);
     setOrigem(null);
     setDestino(null);
@@ -344,7 +373,7 @@ export default function MovimentacaoForm() {
         pid
           ? supabase
               .from('parcerias')
-              .select('id, numero, modalidade, data_entrada, data_prevista, preco_cab_mes, cabecas_entrada, peso_entrada_kg, kg_arroba, perc_fazenda, perc_parceiro, pessoa_id, pessoa:pessoas ( nome )')
+              .select('*, pessoa:pessoas ( nome )') // V213: com os % da dieta
               .eq('id', pid as string)
               .limit(1)
           : { data: [] as any[] },
@@ -365,6 +394,41 @@ export default function MovimentacaoForm() {
       vivo = false;
     };
   }, [tipo, origem?.id]);
+
+  // V219: saída da parceria: busca a última pesagem do lote de origem
+  useEffect(() => {
+    if (tipo !== 'saida_parceria' || !origem?.id) {
+      setUltLote(null);
+      return;
+    }
+    let vivo = true;
+    ultimasPesagens([origem.id])
+      .then((u) => vivo && setUltLote(u[origem.id] ?? null))
+      .catch(() => vivo && setUltLote(null));
+    return () => {
+      vivo = false;
+    };
+  }, [tipo, origem?.id]);
+  // ... e preenche o peso total de saída: todo o lote = total da pesagem; parte = médio × cabeças que saem
+  const cabSaida = modo[0] === 'escolher' ? animais.length : Number(quantidade || 0);
+  useEffect(() => {
+    if (tipo !== 'saida_parceria' || !ultLote) return;
+    const autoAtual = pesoAuto?.valor ?? '';
+    if (peso.trim() && peso !== autoAtual) return; // digitado pela pessoa: não mexe
+    let kgSaida: number | null = null;
+    let como = '';
+    if (cabSaida > 0 && ultLote.cabecas && cabSaida === ultLote.cabecas && ultLote.total != null) {
+      kgSaida = ultLote.total;
+      como = `total da última pesagem do lote (${doBanco(ultLote.data)}, ${formatarNumero(ultLote.cabecas)} cab.)`;
+    } else if (cabSaida > 0 && ultLote.medio != null) {
+      kgSaida = ultLote.medio * cabSaida;
+      como = `médio da última pesagem do lote (${doBanco(ultLote.data)}: ${formatarNumero(ultLote.medio, 2)} kg) × ${formatarNumero(cabSaida)} cab.`;
+    }
+    if (kgSaida == null) return;
+    const v = numeroParaCampo(Math.round(kgSaida * 100) / 100);
+    setPeso(v);
+    setPesoAuto({ valor: v, texto: `Veio do ${como}. Pode corrigir.` });
+  }, [tipo, ultLote, cabSaida]);
 
   // ---- outras listas ----
   const carregarMangas = useCallback(async (): Promise<ItemLista[]> => {
@@ -446,7 +510,7 @@ export default function MovimentacaoForm() {
     if (valor?.erro) return setErro(valor.erro);
     if (valor?.dados && !pessoaId) return setErro('Informe o vendedor, para lançar o contas a pagar da compra.');
     // V182: condições da parceria (entrada) e acerto (saída)
-    const cond = tipo === 'entrada_parceria' ? condParceria.current?.obter() : undefined;
+    const cond = tipo === 'entrada_parceria' ? obterCondicoes(condPar, data, pesoParceria(itensPar)) : undefined;
     if (cond?.erro) return setErro(cond.erro);
     if (cond?.dados && !pessoaId) return setErro('Informe o parceiro (dono dos animais).');
     const acerto = tipo === 'saida_parceria' && parceria ? acertoParceria.current?.obter() : undefined;
@@ -526,7 +590,9 @@ export default function MovimentacaoForm() {
       ? await supabase.rpc('lancar_compra_animais', { p: { mov: pedido, compra: valor.dados } })
       : cond?.dados
         ? await supabase.rpc('lancar_entrada_parceria', { p: { mov: pedido, parceria: { ...cond.dados, venda_id: pv?.vendaId ?? '' } } })
-        : acerto && parceria
+        : acerto?.acerto?.tipo_acerto === 'final' && parceria
+          ? await supabase.rpc('acerto_final_parceria', { p: { mov: pedido, parceria: parceria.id, acerto: acerto.acerto } })
+          : acerto && parceria
           ? await supabase.rpc('lancar_saida_parceria', { p: { mov: pedido, parceria: parceria.id, acerto: { ...(acerto.acerto ?? {}), lote_destino: loteAcerto ?? '' } } })
           : await supabase.rpc('lancar_movimentacao', { p: pedido });
     setSalvando(false);
@@ -535,6 +601,7 @@ export default function MovimentacaoForm() {
     const res = r as {
       id?: string; cabecas: number; de?: number; ate?: number; compra?: number; valor?: number;
       parceria?: number; titulos?: number; total?: number; restam?: number; forma?: string; cab_fazenda?: number; diferenca?: number;
+      receber_fazenda?: number; receber_parceiro?: number; quem?: string; lancado?: boolean;
     };
     // V181: documentos e fotos; com NF ou GTA, o estoque fiscal é lançado junto
     let avisoDoc = '';
@@ -565,7 +632,16 @@ export default function MovimentacaoForm() {
       aviso += ` Parceria nº ${res.parceria} gravada.`;
       if (res.titulos) aviso += ` ${res.titulos} ${res.titulos === 1 ? 'título lançado' : 'títulos mensais lançados'} no contas a receber (${formatarMoeda(Number(res.total))}).`;
     }
-    if (tipo === 'saida_parceria' && res.parceria) {
+    if (tipo === 'saida_parceria' && res.parceria && res.quem) {
+      // V213: acerto final da engorda
+      // V216: receber_fazenda / receber_parceiro = o acerto do dinheiro (quem paga a quem)
+      const rf = Number(res.receber_fazenda ?? 0);
+      const rp = Number(res.receber_parceiro ?? 0);
+      aviso = `Acerto final da parceria nº ${res.parceria}: saíram ${cab}. `;
+      aviso += rf > 0 ? `O parceiro paga à fazenda ${formatarMoeda(rf)}.` : rp > 0 ? `A fazenda paga ao parceiro ${formatarMoeda(rp)}.` : 'Ninguém tem nada a pagar.';
+      if (res.lancado) aviso += rf > 0 ? ' Lançado no contas a receber.' : ' Lançado no contas a pagar.';
+      aviso += res.restam ? ` Restam ${formatarNumero(res.restam)} cab. na parceria.` : ` Parceria nº ${res.parceria} encerrada.`;
+    } else if (tipo === 'saida_parceria' && res.parceria) {
       if (res.forma === 'cabecas' && res.cab_fazenda) {
         aviso = `Lançado: saída de ${cab} da parceria nº ${res.parceria}; ${res.cab_fazenda} ${res.cab_fazenda === 1 ? 'cabeça ficou' : 'cabeças ficaram'} para a fazenda pelo rendimento (${formatarMoeda(Number(res.valor))}), no estoque pela compra nº ${res.compra}.`;
         if (Math.abs(Number(res.diferenca)) > 0.009) aviso += ` Diferença de ${formatarMoeda(Math.abs(Number(res.diferenca)))} lançada no contas a ${Number(res.diferenca) > 0 ? 'receber' : 'pagar'}.`;
@@ -576,7 +652,32 @@ export default function MovimentacaoForm() {
     }
     if (loteCriado) aviso += ` Lote nº ${loteCriado} cadastrado (manga e outros dados completam-se em Pecuário › Lotes).`;
     aviso += avisoDoc;
-    navegacao.replace('MovimentacaoForm', { aviso });
+    recomecar({ aviso });
+  }
+
+  /** V215: lote informado na parceria: preenche os itens com os dados dele (só o que estiver em branco). */
+  function puxarDoLote(l: LoteDaParceria) {
+    setItensPar((ant) =>
+      ant.map((x, i) => {
+        const sexoIt = (x.sexo || l.sexo || '') as '' | 'M' | 'F';
+        const usaExistentes = ant.length === 1 && i === 0 && !x.quantidade.trim() && l.livres > 0;
+        const qtd = usaExistentes ? l.livres : Number(x.quantidade || 0);
+        const pesoLote = l.pesoMedio != null && qtd > 0 ? l.pesoMedio * qtd : l.pesoTotal;
+        return {
+          ...x,
+          lote: String(l.numero),
+          sexo: sexoIt,
+          faixa: x.faixa || (sexoIt && l.nascimento ? chaveFaixa(faixaDaIdade(sexoIt, mesesEntre(l.nascimento, baseIso))) : ''),
+          racaId: x.racaId ?? l.racaId,
+          ferroId: x.ferroId ?? l.ferroId,
+          numPesagem: x.numPesagem || (l.pesagemNumero ? String(l.pesagemNumero) : ''),
+          ...(usaExistentes ? { quantidade: String(l.livres), existentes: true } : {}),
+          peso: x.peso || (pesoLote != null && pesoLote > 0 ? numeroParaCampo(Math.round(pesoLote * 100) / 100) : ''),
+        };
+      }),
+    );
+    if (l.individual) setIdentInd(['sim']);
+    if (l.parceiroId && !pessoaId) setPessoaId(l.parceiroId);
   }
 
   /** V207: Entrada por parceria com itens: uma parceria só, cada item no seu lote. */
@@ -585,7 +686,7 @@ export default function MovimentacaoForm() {
     if (!dataValida(data)) e.data = 'Data inválida.';
     else if (baseIso > hojeBanco()) e.data = 'A data não pode ser futura.';
     if (!pessoaId) e.pessoa = 'Informe o parceiro (dono dos animais).';
-    const cond = condParceria.current?.obter();
+    const cond = obterCondicoes(condPar, data, pesoParceria(itensPar));
     Object.assign(e, validarItensParceria(itensPar, (cond?.dados as any)?.modalidade === 'rendimento'));
     setErros(e);
     const lista = Object.values(e);
@@ -625,17 +726,46 @@ export default function MovimentacaoForm() {
     aviso += ` Parceria nº ${res.parceria} gravada.`;
     if (res.titulos) aviso += ` ${res.titulos} ${res.titulos === 1 ? 'título lançado' : 'títulos mensais lançados'} no contas a receber (${formatarMoeda(Number(res.total))}).`;
     if (novos.length) aviso += ` ${novos.length === 1 ? `Lote nº ${novos[0]} cadastrado` : `Lotes nº ${novos.join(', ')} cadastrados`} (manga e outros dados completam-se em Pecuário › Lotes).`;
-    navegacao.replace('MovimentacaoForm', { aviso: aviso + avisoDoc });
+    // V213: % da dieta e medicamentos e identificação individual (gravados na parceria)
+    const { error: eD } = await supabase
+      .from('parcerias')
+      .update({
+        perc_dieta_fazenda: cond.dieta?.faz ?? null,
+        perc_dieta_parceiro: cond.dieta?.par ?? null,
+        identificacao_individual: identInd[0] === 'sim',
+        // V217: quem vai pagando os custos e imposto da liquidação
+        custos_pagos_por: cond.extras?.custos_pagos_por ?? null,
+        tem_imposto: cond.extras?.tem_imposto ?? null,
+        imposto_perc: cond.extras?.imposto_perc ?? null,
+      })
+      .eq('fazenda_id', fid!)
+      .eq('numero', res.parceria);
+    if (eD) avisoDoc += ` ATENÇÃO: as condições de custos e imposto não foram gravadas (${traduzirErro(eD)}).`;
+    // V217: brincos informados nos itens: a identificação já está feita (não precisa abrir o lote)
+    const comBrinco = itensPar.some((x) => !x.existentes && (x.brincos ?? []).some((b) => b.trim()));
+    // Identificação individual: abre o lote (com controle individual) para o brinco de cada animal
+    const numLoteInd = its.find((x) => x.lote)?.lote;
+    if (identInd[0] === 'sim' && numLoteInd && !comBrinco) {
+      const lt = (await supabase.from('lotes').select('id').eq('fazenda_id', fid!).eq('numero', numLoteInd).maybeSingle()).data;
+      if (lt) {
+        await supabase.from('lotes').update({ controle_individual: true }).eq('id', lt.id);
+        navegacao.replace('LoteForm', { id: lt.id, identificar: true, aviso: aviso + avisoDoc + ' Informe agora o brinco de cada animal.' });
+        return;
+      }
+    }
+    if (identInd[0] === 'sim' && comBrinco) aviso += ' Brincos gravados (os que ficaram em branco usam o nº do sistema).';
+    else if (identInd[0] === 'sim') aviso += ' Identificação individual: informe o lote da parceria e faça a identificação em Pecuário › Lotes.';
+    recomecar({ aviso: aviso + avisoDoc });
   }
 
   // ---- tela ----
-  const abas = <AbasCadastro aba={aba} aoMudar={setAba} rotuloCadastrar="Lançar" />;
+  const abas = <AbasCadastro aba={aba} aoMudar={setAba} rotuloCadastrar={ehPar ? 'Registrar' : 'Lançar'} />;
 
   if (aba === 'consultar') {
     return (
       <Tela>
         {abas}
-        <ConsultaMovimentacoes />
+        {ehPar ? <ConsultaParcerias /> : <ConsultaMovimentacoes />}
       </Tela>
     );
   }
@@ -648,7 +778,11 @@ export default function MovimentacaoForm() {
   const comNfGta = tipo !== 'nascimento' && tipo !== 'morte' && !pv;
   const comItens = tipo === 'entrada_parceria';
   // V182: escolhido o tipo, só o grupo dele fica na tela (ex.: no Nascimento e na Compra somem Saídas e Transferências)
-  const grupos = tipo ? GRUPOS_MOV.filter((g) => g.tipos.some((t) => t.valor === tipo)) : GRUPOS_MOV;
+  // V212: em Movimentações não há mais os tipos da parceria; em Parcerias, só eles
+  const gruposTela = ehPar
+    ? [{ titulo: 'Parceria', tipos: [{ valor: 'entrada_parceria' as TipoMov, rotulo: 'Entrada' }, { valor: 'saida_parceria' as TipoMov, rotulo: 'Saída (acerto)' }] }]
+    : GRUPOS_MOV.map((g) => ({ ...g, tipos: g.tipos.filter((t) => t.valor !== 'entrada_parceria' && t.valor !== 'saida_parceria') }));
+  const grupos = tipo && !ehPar ? gruposTela.filter((g) => g.tipos.some((t) => t.valor === tipo)) : gruposTela;
 
   return (
     <Tela
@@ -658,7 +792,7 @@ export default function MovimentacaoForm() {
             titulo={`Lançar ${ROTULO_MOV[tipo].toLowerCase()}`}
             aoConfirmar={salvar}
             carregando={salvando}
-            aoDescartar={() => navegacao.replace('MovimentacaoForm')}
+            aoDescartar={() => recomecar()}
             erro={erro ? `${erro}${Object.values(erros).filter(Boolean).length ? ' ' + Object.values(erros).filter(Boolean)[0] : ''}` : null}
           />
         ) : undefined
@@ -677,12 +811,17 @@ export default function MovimentacaoForm() {
       {grupos.map((g) => (
         <Escolha key={g.titulo} rotulo={g.titulo} opcoes={g.tipos.filter((t) => t.valor !== 'venda')} valor={tipo ? [tipo] : []} aoMudar={(v) => v[0] && escolherTipo(v[0] as TipoMov)} />
       ))}
-      {tipo && (
-        <Text style={estilos.trocar} onPress={() => navegacao.replace('MovimentacaoForm')}>
+      {tipo && !ehPar && (
+        <Text style={estilos.trocar} onPress={() => recomecar()}>
           Outro tipo de movimentação
         </Text>
       )}
-      {!tipo && (
+      {!tipo && !ehPar && (
+        <Text style={estilos.nota} onPress={() => navegacao.navigate('Parcerias')}>
+          Parceria (entrada e saída): é registrada em Pecuário › Parcerias. <Text style={{ color: cores.primaria, fontWeight: '700' }}>Abrir Parcerias</Text>
+        </Text>
+      )}
+      {!tipo && !ehPar && (
         <Text style={estilos.nota} onPress={() => navegacao.navigate('VendaForm')}>
           Venda de animais: é lançada em Mais › Vendas, que tira os animais do rebanho e gera o contas a receber. <Text style={{ color: cores.primaria, fontWeight: '700' }}>Abrir Vendas</Text>
         </Text>
@@ -727,10 +866,28 @@ export default function MovimentacaoForm() {
               )}
             </>
           )}
-          <CampoData rotulo={tipo === 'nascimento' ? 'Data do nascimento *' : 'Data *'} valor={data} aoMudar={setData} erro={erros.data} />
+          <CampoData rotulo={tipo === 'nascimento' ? 'Data do nascimento *' : tipo === 'entrada_parceria' ? 'Data Entrada *' : tipo === 'saida_parceria' ? 'Data do Acerto *' : 'Data *'} valor={data} aoMudar={setData} erro={erros.data} />
+          {tipo === 'entrada_parceria' && <TopoParceria cond={condPar} aoMudar={setCondPar} data={data} />}
           {/* V207: Entrada por parceria em itens (como a venda, sem preço) */}
           {comItens && (
             <>
+              <SeletorLoteParceria
+                fid={fid!}
+                sigla={sigla}
+                valor={itensPar.every((x) => x.lote === itensPar[0]?.lote) ? itensPar[0]?.lote ?? '' : ''}
+                aoMudar={(n) => setItensPar((ant) => ant.map((x) => ({ ...x, lote: n, existentes: false })))}
+                aoAchar={puxarDoLote}
+              />
+              <Escolha
+                rotulo="Identificação Individual"
+                opcoes={[
+                  { valor: 'nao', rotulo: 'Não' },
+                  { valor: 'sim', rotulo: 'Sim' },
+                ]}
+                valor={identInd}
+                aoMudar={(v) => v[0] && setIdentInd(v)}
+              />
+              {identInd[0] === 'sim' && <Text style={estilos.nota}>Informe o brinco de cada animal nos itens abaixo (em branco = nº do sistema). Sem nenhum brinco e com lote, ao registrar abre o lote para a identificação.</Text>}
               <Secao titulo="Itens da entrada" />
               <ItensParceria
                 itens={itensPar}
@@ -738,6 +895,7 @@ export default function MovimentacaoForm() {
                 fid={fid!}
                 dataIso={baseIso}
                 erros={erros}
+                comBrincos={identInd[0] === 'sim'}
                 aoPuxarPesagem={(x) => {
                   if (x.data) setData(x.data);
                   if (x.pessoaId && !pessoaId) setPessoaId(x.pessoaId);
@@ -916,6 +1074,8 @@ export default function MovimentacaoForm() {
               erro={erros.peso}
             />
           )}
+          {tipo === 'saida_parceria' && pesoAuto && peso === pesoAuto.valor && <Text style={estilos.nota}>{pesoAuto.texto}</Text>}
+          {tipo === 'saida_parceria' && origem && !ultLote && <Text style={estilos.nota}>O lote não tem pesagem lançada: informe o peso total de saída.</Text>}
 
           {/* ----- V181: documentos (NF, GTA, outro) com foto; V182: nascimento e morte só com outro documento ----- */}
           {tipo !== 'transferencia_lote' && tipo !== 'transferencia_manga' && (
@@ -961,12 +1121,21 @@ export default function MovimentacaoForm() {
             style={{ minHeight: 80, paddingTop: 12, textAlignVertical: 'top' }}
           />
           {tipo === 'compra' && <ValorCompraAnimais ref={valorCompra} fazendaId={fid} cabecas={Number(quantidade || 0)} pesoBruto={lerNumero(peso) ?? 0} data={data} />}
-          {tipo === 'entrada_parceria' && <CondicoesParceria ref={condParceria} data={data} cabecas={cabecasParceria(itensPar)} pesoBruto={pesoParceria(itensPar)} />}
+          {tipo === 'entrada_parceria' && <CondicoesParceria cond={condPar} aoMudar={setCondPar} data={data} cabecas={cabecasParceria(itensPar)} pesoBruto={pesoParceria(itensPar)} />}
           {tipo === 'saida_parceria' && origem && buscandoParceria && <Text style={estilos.nota}>Procurando a parceria do lote…</Text>}
           {tipo === 'saida_parceria' && origem && !buscandoParceria && !parceria && (
             <Text style={estilos.nota}>Este lote não tem parceria aberta lançada pela Entrada por parceria: a saída é lançada sem acerto financeiro.</Text>
           )}
-          {tipo === 'saida_parceria' && parceria && (
+          {tipo === 'saida_parceria' && parceria?.modalidade === 'rendimento' && (
+            <AcertoEngorda
+              ref={acertoParceria}
+              parceria={parceria}
+              cabecas={modo[0] === 'escolher' ? animais.length : Number(quantidade || 0)}
+              pesoBruto={lerNumero(peso) ?? 0}
+              data={data}
+            />
+          )}
+          {tipo === 'saida_parceria' && parceria && parceria.modalidade !== 'rendimento' && (
             <AcertoParceria
               ref={acertoParceria}
               parceria={parceria}

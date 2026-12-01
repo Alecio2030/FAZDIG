@@ -9,14 +9,17 @@ import Secao from '../../componentes/Secao';
 import { useSessao } from '../../contexto/SessaoContext';
 import { supabase, traduzirErro } from '../../lib/supabase';
 import { doBanco } from '../../lib/datas';
-import { formatarNumero } from '../../lib/formatos';
+import { formatarMoeda, formatarNumero } from '../../lib/formatos';
 import { codigoLote } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import { lerParcerias, type ResumoParceria } from '../../lib/parcerias';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
+import FolhaAcerto from '../../componentes/FolhaAcerto';
+import { calcularAcerto, type EntradaAcerto } from '../../lib/acertoEngorda';
 import { cores, tam } from '../../tema';
 
-/** V208 – ficha da parceria: dados de entrada, condições e os itens (com o lote de cada um; sem lote, informa aqui). */
+/** V216: acerto final da engorda na folha didática (passos 1 a 5).
+ * V208 – ficha da parceria: dados de entrada, condições e os itens (com o lote de cada um; sem lote, informa aqui). */
 export default function ParceriaDetalhe() {
   const navegacao = useNavigation<NavPilha>();
   const { params } = useRoute<RouteProp<PilhaParams, 'ParceriaDetalhe'>>();
@@ -29,6 +32,7 @@ export default function ParceriaDetalhe() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [lotes, setLotes] = useState<Record<string, string>>({});
   const [gravando, setGravando] = useState<string | null>(null);
+  const [acertos, setAcertos] = useState<any[]>([]);
 
   useLayoutEffect(() => {
     navegacao.setOptions({ title: p ? `Parceria nº ${p.numero}` : 'Parceria' });
@@ -42,6 +46,9 @@ export default function ParceriaDetalhe() {
       if (!l[0]) setErro('Parceria não encontrada nesta fazenda.');
       const { data: c } = await supabase.rpc('parceria_cab_em', { p_id: params.id, p_data: new Date().toISOString().slice(0, 10) });
       setAbertas(typeof c === 'number' ? c : null);
+      // V213: acerto final da engorda
+      const { data: af } = await supabase.from('parceria_acertos_finais').select('*').eq('parceria_id', params.id).order('data');
+      setAcertos(af ?? []);
     } catch (e) {
       setErro(traduzirErro(e));
     }
@@ -98,6 +105,72 @@ export default function ParceriaDetalhe() {
         <Dado rotulo="Ferro" valor={p.ferros} />
         <Dado rotulo="Condições" valor={p.condicoes} />
         {p.dataSaida ? <Dado rotulo="Encerrada em" valor={doBanco(p.dataSaida)} /> : null}
+        {acertos.map((a) => {
+          // V216: acerto gravado pela folha nova (com o resultado de cada um): mostra a mesma folha do lançamento
+          if (a.resultado_fazenda != null) {
+            const num = (x: any) => Number(x ?? 0);
+            const e: EntradaAcerto = {
+              cabecas: num(a.cabecas),
+              pesoBrutoInicial: num(a.peso_bruto_inicial),
+              barrigaKgCab: num(a.barriga_kg_cab),
+              percConversao: num(a.perc_conversao) || 50,
+              pesoBrutoFinal: num(a.peso_bruto_final),
+              pesoCarcaca: num(a.peso_carcaca),
+              percLucroFazenda: num(a.perc_fazenda),
+              percCustoFazenda: num(a.perc_dieta_fazenda),
+              valorArroba: num(a.valor_arroba),
+              custoDieta: num(a.custo_dieta),
+              dietaPagaPor: a.dieta_paga_por === 'parceiro' ? 'parceiro' : 'fazenda',
+              temImposto: num(a.imposto_total) > 0,
+              impostoPerc: num(a.imposto_perc),
+              impostoValor: num(a.imposto_total),
+              impostoDivisao: a.imposto_divisao === 'resultado' ? 'resultado' : 'custo',
+              quemRecebeVenda: a.quem_recebe_venda === 'fazenda' ? 'fazenda' : 'parceiro',
+              impostoPagoPor: a.imposto_pago_por === 'fazenda' || a.imposto_pago_por === 'parceiro' ? a.imposto_pago_por : undefined,
+              dias: num(a.dias) || undefined,
+            };
+            return (
+              <View key={a.id} style={{ gap: 8, marginTop: 8 }}>
+                <Text style={estilos.rotulo}>
+                  Acerto final em {doBanco(a.data)} · {formatarNumero(a.cabecas)} cab.{a.vencimento ? ` · vencimento ${doBanco(a.vencimento)}` : ''}
+                </Text>
+                <FolhaAcerto
+                  e={e}
+                  r={calcularAcerto(e)}
+                  parceiro={p.parceiro}
+                  custoEstoque={a.dieta_custo_estoque != null ? Number(a.dieta_custo_estoque) : null}
+                  receitaInsumos={a.receita_insumos != null ? Number(a.receita_insumos) : null}
+                />
+                {a.investimento_parceiro != null && <Dado rotulo="Investimento inicial declarado do parceiro" valor={formatarMoeda(Number(a.investimento_parceiro))} />}
+              </View>
+            );
+          }
+          const k = (x: any) => (x == null ? null : `${formatarNumero(Number(x), 2)} kg`);
+          const r$ = (x: any) => (x == null ? null : formatarMoeda(Number(x)));
+          return (
+            <View key={a.id} style={{ gap: 2, marginTop: 8 }}>
+              <Text style={estilos.rotulo}>Acerto final em {doBanco(a.data)} · {formatarNumero(a.cabecas)} cab.</Text>
+              <Dado rotulo="Peso Bruto Total Inicial" valor={k(a.peso_bruto_inicial)} />
+              <Dado rotulo="Total Desconto de Barriga" valor={k(a.barriga_total)} />
+              <Dado rotulo="Peso Total Líquido Inicial" valor={k(a.peso_liquido_inicial)} />
+              <Dado rotulo="Peso Bruto Total Final" valor={k(a.peso_bruto_final)} />
+              <Dado rotulo="Peso Total de Carcaça" valor={k(a.peso_carcaca)} />
+              <Dado rotulo="Rendimento de Carcaça" valor={k(a.rendimento_carcaca)} />
+              <Dado rotulo={`Fazenda (${formatarNumero(Number(a.perc_fazenda ?? 0), 2)}%)`} valor={k(a.rendimento_fazenda)} />
+              <Dado rotulo={`Parceiro (${formatarNumero(Number(a.perc_parceiro ?? 0), 2)}%)`} valor={k(a.rendimento_parceiro)} />
+              <Dado rotulo="Capital Final do Parceiro" valor={k(a.capital_final_parceiro)} />
+              <Dado rotulo="Valor da Arroba" valor={r$(a.valor_arroba)} />
+              <Dado rotulo="Valor do Kg de Carcaça" valor={r$(a.valor_kg_carcaca)} />
+              <Dado rotulo="Total Apurado" valor={r$(a.total_apurado)} />
+              <Dado rotulo="Custo da Dieta · Fazenda / Parceiro" valor={`${r$(a.dieta_fazenda) ?? '–'} / ${r$(a.dieta_parceiro) ?? '–'}`} />
+              <Dado rotulo="Impostos · Fazenda / Parceiro" valor={`${r$(a.imposto_fazenda) ?? '–'} / ${r$(a.imposto_parceiro) ?? '–'}`} />
+              <Dado rotulo="Valor Líquido Total" valor={r$(a.valor_liquido)} />
+              {a.investimento_parceiro != null && <Dado rotulo="Investimento Inicial Declarado" valor={r$(a.investimento_parceiro)} />}
+              <Dado rotulo="A Receber · Fazenda" valor={r$(a.receber_fazenda)} />
+              <Dado rotulo="A Receber · Parceiro" valor={r$(a.receber_parceiro)} />
+            </View>
+          );
+        })}
         {p.vendaNumero ? <Dado rotulo="Veio da venda" valor={`nº ${p.vendaNumero} (o gado vendido ficou na fazenda)`} /> : null}
       </View>
 
@@ -131,7 +204,9 @@ export default function ParceriaDetalhe() {
           )}
         </View>
       ))}
-      <Text style={estilos.nota}>A saída da parceria (com o acerto) é em Pecuário › Movimentações › Saída da parceria, escolhendo o lote.</Text>
+      <Text style={estilos.nota} onPress={() => navegacao.navigate('Parcerias', { saida: true })}>
+        A saída da parceria (com o acerto) é registrada em Pecuário › Parcerias › Saída, escolhendo o lote. <Text style={{ color: cores.primaria, fontWeight: '700' }}>Registrar a saída</Text>
+      </Text>
     </Tela>
   );
 }

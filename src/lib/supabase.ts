@@ -69,6 +69,16 @@ export function traduzirErro(erro: unknown): string {
     return 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.';
   if (m.includes('network request failed') || m.includes('fetch failed') || m.includes('failed to fetch'))
     return 'Sem conexão com a internet. Confira o sinal e tente de novo.';
+  // V214: o app novo procura no banco algo que ainda não existe (falta rodar o arquivo de banco da versão)
+  const falta =
+    /could not find the '([^']+)' column of '([^']+)'/i.exec(msg) ??
+    /could not find the function (?:public\.)?([a-z0-9_]+)/i.exec(msg) ??
+    /could not find the table '(?:public\.)?([^']+)'/i.exec(msg) ??
+    /column "?([a-z0-9_]+)"? (?:of relation "?[a-z0-9_]+"? )?does not exist/i.exec(msg) ??
+    /relation "?(?:public\.)?([a-z0-9_]+)"? does not exist/i.exec(msg) ??
+    /function (?:public\.)?([a-z0-9_]+)\(.*\) does not exist/i.exec(msg);
+  if (falta)
+    return `O banco de dados ainda não foi atualizado para esta versão do app (falta "${falta[1]}"${falta[2] ? ` em "${falta[2]}"` : ''}). Rode no Supabase › SQL Editor o arquivo de banco desta versão (veja o LEIA-ME) e tente de novo.`;
   if (m.includes('violates foreign key constraint')) {
     // V149: diz ONDE está sendo usado (a última tabela citada na mensagem do banco)
     const tabs = [...msg.matchAll(/on table "([^"]+)"/g)].map((x) => x[1]);

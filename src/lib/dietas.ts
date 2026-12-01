@@ -3,6 +3,8 @@
 // nem a avaliação do técnico.
 
 import { formatarMoeda, formatarNumero } from './formatos';
+import { ADITIVOS, ESSENCIAIS, IONOFOROS, NUTRIENTES, NUTRI, sufixo, textoValor, type ChaveNutriente, type Composicao } from './nutrientes';
+import type { MetasNutri } from './exigencias';
 
 export type Aptidao = 'corte' | 'leite' | 'genetica';
 export type TipoGenetica = 'receptoras' | 'doadoras' | 'touros';
@@ -40,6 +42,10 @@ export type Item = {
   ndt: number; // % da MS
   fdn: number; // % da MS
   preco_kg_mn: number | null;
+  /** V221: EE e minerais (na MS); null = sem dado */
+  nutri?: Composicao | null;
+  /** V221: preço por kg sem a margem/ajuste (custo médio do estoque) */
+  custo_kg_mn?: number | null;
 };
 
 export type Metas = { pb: number; ndt: number; fdnMin: number };
@@ -97,8 +103,17 @@ export type Balanco = {
   semPreco: string[];
   ureiaKg: number;
   temMineral: boolean;
+  /** V221: todos os nutrientes na MS (% ou mg/kg); null = nenhum alimento com dado */
+  nut: Partial<Record<ChaveNutriente, number | null>>;
+  /** V221: nutrientes em que algum alimento da dieta está sem dado (o valor fica por baixo) */
+  incompletos: ChaveNutriente[];
+  /** V222: de quais alimentos vem cada aditivo (para avisar quando vem de dois lugares) */
+  fontes: Partial<Record<ChaveNutriente, string[]>>;
+  /** V222: nomes dos alimentos com quantidade */
+  nomes: string[];
 };
 
+const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const temUreia = (nome: string) => nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('ureia');
 
 export function balanco(itens: Item[]): Balanco {
@@ -116,7 +131,34 @@ export function balanco(itens: Item[]): Balanco {
     else if (i.kg_mn > 0) semPreco.push(i.nome);
     if (temUreia(i.nome)) ureia += i.kg_mn;
   }
+  // V221: todos os nutrientes
+  const nut: Partial<Record<ChaveNutriente, number | null>> = {};
+  const incompletos: ChaveNutriente[] = [];
+  const fontes: Partial<Record<ChaveNutriente, string[]>> = {};
+  for (const n of NUTRIENTES) {
+    let soma = 0;
+    let tem = false;
+    let falta = false;
+    for (const i of itens) {
+      if (!(i.kg_mn > 0)) continue;
+      const v = n.chave === 'pb' || n.chave === 'ndt' || n.chave === 'fdn' ? i[n.chave] : i.nutri?.[n.chave];
+      const ms = (i.kg_mn * i.ms) / 100;
+      if (v == null) {
+        if (i.tipo === 'volumoso' || i.tipo === 'concentrado') falta = true;
+        continue;
+      }
+      tem = true;
+      soma += ms * Number(v);
+    }
+    nut[n.chave] = tem && kgMs ? soma / kgMs : null;
+    if (n.grupo === 'aditivo') fontes[n.chave] = itens.filter((i) => i.kg_mn > 0 && Number(i.nutri?.[n.chave] ?? 0) > 0).map((i) => i.nome);
+    if (tem && falta && n.grupo === 'macro') incompletos.push(n.chave);
+  }
   return {
+    nut,
+    incompletos,
+    fontes,
+    nomes: itens.filter((i) => i.kg_mn > 0).map((i) => i.nome),
     kgMn,
     kgMs,
     pb: kgMs ? pb / kgMs : 0,
@@ -127,18 +169,61 @@ export function balanco(itens: Item[]): Balanco {
     custoKgMs: kgMs ? custo / kgMs : null,
     semPreco,
     ureiaKg: ureia,
-    temMineral: itens.some((i) => i.tipo === 'mineral' && i.kg_mn > 0),
+    // V222: núcleo, ração ou mistura com microminerais no rótulo também contam como mineral
+    temMineral: itens.some((i) => i.kg_mn > 0 && (i.tipo === 'mineral' || (i.nutri?.co ?? 0) > 0 || (i.nutri?.se ?? 0) > 0 || (i.nutri?.iodo ?? 0) > 0)),
   };
 }
 
 export type Alerta = { nivel: 'vermelho' | 'amarelo'; texto: string };
 
-export function alertas(b: Balanco, x: { metas: Metas; cms: number | null; pv: number | null; aptidao: Aptidao }): Alerta[] {
+export function alertas(b: Balanco, x: { metas: Metas; cms: number | null; pv: number | null; aptidao: Aptidao; metasNutri?: MetasNutri | null; adaptacao?: boolean | null }): Alerta[] {
   const a: Alerta[] = [];
   if (b.kgMs <= 0) return a;
-  if (b.fdn < x.metas.fdnMin) a.push({ nivel: 'vermelho', texto: `FDN de ${formatarNumero(b.fdn, 1)}% abaixo do mínimo (${formatarNumero(x.metas.fdnMin, 0)}%). Risco de acidose ruminal.` });
-  const ureiaPercMs = (b.ureiaKg / b.kgMs) * 100;
-  if (ureiaPercMs > 1) a.push({ nivel: 'vermelho', texto: `Ureia com ${formatarNumero(ureiaPercMs, 2)}% da MS: acima de 1%. Risco de intoxicação.` });
+  // V221: gordura, minerais e relação Ca:P
+  const ee = b.nut.ee;
+  if (ee != null && ee > 7) a.push({ nivel: 'vermelho', texto: `Gordura (EE) com ${formatarNumero(ee, 1)}% da MS: acima de 7% atrapalha o rúmen.` });
+  const ca = b.nut.ca;
+  const p = b.nut.p;
+  if (ca != null && p != null && p > 0 && ca / p < 1.2) a.push({ nivel: 'vermelho', texto: `Relação cálcio:fósforo de ${formatarNumero(ca / p, 1)}:1 — abaixo de 1,2:1 (risco de cálculo urinário em machos).` });
+  for (const n of NUTRIENTES) {
+    if (n.grupo === 'principal' || n.chave === 'nnp') continue; // NNP: alerta da ureia, mais abaixo
+    const m = x.metasNutri?.[n.chave];
+    const v = b.nut[n.chave];
+    if (!m) continue;
+    const un = sufixo(n);
+    if (v == null) {
+      // V222: vitaminas e aditivos sem dado não viram alerta (aparecem como "sem dado" na tabela)
+      if (m.min && ESSENCIAIS.includes(n.chave)) a.push({ nivel: 'amarelo', texto: `${n.nome} (${n.rotulo}): nenhum alimento da dieta tem esse dado no cadastro.` });
+      continue;
+    }
+    if (m.min != null && v < m.min * 0.9) a.push({ nivel: n.grupo === 'macro' ? 'vermelho' : 'amarelo', texto: `${n.nome} (${n.rotulo}) com ${textoValor(n, v)}${un}: abaixo do mínimo (${textoValor(n, m.min)}${un}).` });
+    else if (m.max != null && v > m.max) a.push({ nivel: 'vermelho', texto: `${n.nome} (${n.rotulo}) com ${textoValor(n, v)}${un}: acima do máximo tolerado (${textoValor(n, m.max)}${un}).` });
+  }
+  // V222: aditivos — dois ionóforos juntos, o mesmo aditivo vindo de dois produtos, cuidado com equinos
+  const ion = IONOFOROS.filter((k) => (b.nut[k] ?? 0) > 0);
+  if (ion.length > 1) a.push({ nivel: 'vermelho', texto: `Dois ionóforos na mesma dieta (${ion.map((k) => NUTRI[k].nome).join(' e ')}): use só um.` });
+  for (const k of ADITIVOS) {
+    const f = b.fontes[k] ?? [];
+    if (f.length > 1) a.push({ nivel: 'amarelo', texto: `${NUTRI[k].nome} vem de ${f.join(' e de ')}: some as doses e confira o total.` });
+  }
+  if (ion.length) a.push({ nivel: 'amarelo', texto: `Dieta com ${NUTRI[ion[0]].nome.toLowerCase()}: é tóxica para cavalos, burros e mulas. Não deixe que comam do cocho nem da sobra.` });
+  // V222: alto grão e ureia pedem adaptação
+  const conc = 100 - b.volumosoPerc;
+  if (x.adaptacao === false) {
+    if (conc >= 70) a.push({ nivel: 'amarelo', texto: `Dieta com ${formatarNumero(conc, 0)}% de concentrado na MS: faça a adaptação (no mínimo 14 dias) para evitar acidose. Veja "Adaptação" mais abaixo.` });
+    else if ((b.nut.nnp ?? 0) > 0.5 || b.ureiaKg > 0) a.push({ nivel: 'amarelo', texto: 'Dieta com ureia (NNP): o gado precisa de adaptação gradual para não intoxicar. Veja "Adaptação" mais abaixo.' });
+  }
+  if (b.incompletos.length) a.push({ nivel: 'amarelo', texto: `Sem dado em algum alimento: ${b.incompletos.map((k) => NUTRI[k].rotulo).join(', ')}. O valor da dieta pode estar por baixo.` });
+  // V222: dieta de grão inteiro sem volumoso é feita assim de propósito (o grão inteiro faz o papel da fibra)
+  const graoInteiro = b.volumosoPerc < 1 && b.nomes.some((nm) => semAcento(nm).includes('grao inteiro'));
+  if (b.fdn < x.metas.fdnMin) {
+    if (graoInteiro) a.push({ nivel: 'amarelo', texto: `Dieta de grão inteiro sem volumoso (FDN de ${formatarNumero(b.fdn, 1)}%): só funciona com o grão inteiro (não moído), adaptação completa e cocho sempre com comida. Siga o fabricante.` });
+    else a.push({ nivel: 'vermelho', texto: `FDN de ${formatarNumero(b.fdn, 1)}% abaixo do mínimo (${formatarNumero(x.metas.fdnMin, 0)}%). Risco de acidose ruminal.` });
+  }
+  // V222: a ureia pode vir dentro do núcleo/ração (NNP do rótulo): conta pelo equivalente proteico (ureia ≈ NNP ÷ 2,81)
+  const ureiaNnp = b.nut.nnp != null ? b.nut.nnp / 2.81 : 0;
+  const ureiaPercMs = Math.max((b.ureiaKg / b.kgMs) * 100, ureiaNnp);
+  if (ureiaPercMs > 1) a.push({ nivel: 'vermelho', texto: `Ureia com ${formatarNumero(ureiaPercMs, 2)}% da MS${ureiaNnp > (b.ureiaKg / b.kgMs) * 100 ? ' (pelo NNP dos rótulos)' : ''}: acima de 1%. Risco de intoxicação.` });
   if (x.pv && b.ureiaKg > 0) {
     const g100 = (b.ureiaKg * 1000) / (x.pv / 100);
     if (g100 > 40) a.push({ nivel: 'vermelho', texto: `Ureia com ${formatarNumero(g100, 0)} g por 100 kg de peso vivo: acima de 40 g.` });

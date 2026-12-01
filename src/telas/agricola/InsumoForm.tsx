@@ -13,6 +13,8 @@ import UnidadesInsumo from '../../componentes/UnidadesInsumo';
 import DadosUsoVeterinario from '../../componentes/DadosUsoVeterinario';
 import EntradaParcial, { erroParcial, parcialDoCadastro, parcialParaBanco, parcialVazio, type Parcial } from '../../componentes/EntradaParcial';
 import Secao from '../../componentes/Secao';
+import CampoData from '../../componentes/CampoData';
+import { dataValida, doBanco, hojeBanco, paraBanco } from '../../lib/datas';
 import AtributosProduto, { DEFS, type Atributos } from '../../componentes/AtributosProduto';
 import { formatarMoeda, lerNumero, numeroParaCampo } from '../../lib/formatos';
 import ConsultaInsumos from './ConsultaInsumos';
@@ -58,6 +60,8 @@ export default function InsumoForm() {
   const [fabricante, setFabricante] = useState('');
   const [codigoBarras, setCodigoBarras] = useState('');
   const [minimo, setMinimo] = useState('');
+  const [validade, setValidade] = useState(''); // V224: dd/mm/aaaa
+  const [obsCad, setObsCad] = useState(''); // V224: observações do cadastro
   const [atributos, setAtributos] = useState<Atributos>({});
   const [custos, setCustos] = useState<{ ultimo: number | null; medio: number | null }>({ ultimo: null, medio: null });
 
@@ -97,6 +101,8 @@ export default function InsumoForm() {
     setFabricante(data.fabricante ?? '');
     setCodigoBarras(data.codigo_barras ?? '');
     setMinimo(numeroParaCampo(data.estoque_minimo));
+    setValidade(data.validade ? doBanco(data.validade) : '');
+    setObsCad(data.observacoes ?? '');
     setAtributos(data.atributos ?? {});
     setErros({});
     setFalhas([]);
@@ -126,6 +132,8 @@ export default function InsumoForm() {
     setFabricante('');
     setCodigoBarras('');
     setMinimo('');
+    setValidade('');
+    setObsCad('');
     setAtributos({});
     setCustos({ ultimo: null, medio: null });
     setUnidadeMexida(false);
@@ -196,6 +204,7 @@ export default function InsumoForm() {
       if (u) e.unidade = u;
       if (veterinario) Object.assign(e, errosUso(uso, true));
       if (minimo.trim() && (lerNumero(minimo) == null || lerNumero(minimo)! < 0)) e.minimo = 'Estoque mínimo inválido.';
+      if (validade.trim() && !dataValida(validade)) e.validade = 'Validade inválida (dd/mm/aaaa).';
     }
     return { e, lista: Object.values(e) };
   }
@@ -236,6 +245,8 @@ export default function InsumoForm() {
         codigo_barras: codigoBarras.trim() || null,
         estoque_minimo: minimo.trim() ? lerNumero(minimo) : null,
         atributos: attrs,
+        validade: veterinario && validade.trim() ? paraBanco(validade) : null,
+        observacoes: obsCad.trim() || null,
       };
       // .select() devolve o que ficou gravado: confere que o banco gravou mesmo.
       const { data: gravado, error } = id
@@ -364,7 +375,7 @@ export default function InsumoForm() {
           <Campo rotulo="Fabricante / marca" value={fabricante} onChangeText={setFabricante} autoCapitalize="words" />
           <Campo rotulo="Código de barras / GTIN" value={codigoBarras} onChangeText={(t) => setCodigoBarras(t.replace(/[^\dA-Za-z]/g, ''))} keyboardType="number-pad" />
           {DEFS[categoria[0]] && <AtributosProduto categoria={categoria[0]} valor={atributos} aoMudar={setAtributos} />}
-          <Secao titulo="Reposição" />
+          <Secao titulo={veterinario ? "Reposição e validade" : "Reposição"} />
           <Campo
             rotulo={`Estoque mínimo${un.compra[0] ? ` (${nomeUnidade(un.compra[0])})` : ''} – alerta de reposição`}
             value={minimo}
@@ -373,8 +384,20 @@ export default function InsumoForm() {
             placeholder="Opcional"
             erro={erros.minimo}
           />
+          {veterinario && (
+            <>
+              <CampoData rotulo="Validade" valor={validade} aoMudar={setValidade} erro={erros.validade} />
+              {validade.length === 10 && dataValida(validade) && (paraBanco(validade) ?? '') < hojeBanco() ? (
+                <Text style={estilos.erro}>Produto vencido.</Text>
+              ) : (
+                <Text style={estilos.nota}>A validade de cada frasco ou partida vai no estoque inicial e na compra; aqui fica a do produto em uso.</Text>
+              )}
+            </>
+          )}
           {registro && <Interruptor rotulo="Ativo" descricao="Inativos não aparecem para escolher em novas compras e aplicações." valor={ativo} aoMudar={setAtivo} />}
           {registro && <Text style={estilos.nota}>Saldo, custo, entradas, saídas e estoque inicial de cada fazenda: Mais › Estoque.</Text>}
+          <Secao titulo="Observações" />
+          <Campo rotulo="Observações" value={obsCad} onChangeText={setObsCad} autoCapitalize="sentences" multiline placeholder="Opcional" style={{ minHeight: 72, paddingTop: 12, textAlignVertical: 'top' }} />
         </>
       )}
 

@@ -11,9 +11,9 @@ import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../lib/datas'
 import { formatarMoeda, formatarQtd, lerNumero, numeroParaCampo } from '../lib/formatos';
 import { cores, tam } from '../tema';
 
-type Mov = { id: string; data: string; quantidade: number; valor_unitario: number; observacoes: string | null };
-type Form = { id: string | null; data: string; qtd: string; unit: string; obs: string };
-const NOVO: Form = { id: null, data: hojeBR(), qtd: '', unit: '', obs: '' };
+type Mov = { id: string; data: string; quantidade: number; valor_unitario: number; observacoes: string | null; validade: string | null; lote: string | null };
+type Form = { id: string | null; data: string; qtd: string; unit: string; obs: string; validade: string; lote: string };
+const NOVO: Form = { id: null, data: hojeBR(), qtd: '', unit: '', obs: '', validade: '', lote: '' };
 
 /**
  * V149 – Estoque inicial (implantação) de um produto na fazenda em uso.
@@ -36,7 +36,7 @@ export default function EstoqueInicial({ insumoId, fazendaId, fazendaNome, unida
   const carregar = useCallback(async () => {
     const { data, error } = await supabase
       .from('estoque_movimentos')
-      .select('id, data, quantidade, valor_unitario, observacoes, compra_id, compra_item_id, venda_id, atividade_id, sanidade_id, sanidade_item_id, sanidade_reforco_id, frota_abastecimento_id, frota_manutencao_id, transferencia_id')
+      .select('id, data, quantidade, valor_unitario, observacoes, validade, lote_fabricacao, compra_id, compra_item_id, venda_id, atividade_id, sanidade_id, sanidade_item_id, sanidade_reforco_id, frota_abastecimento_id, frota_manutencao_id, transferencia_id')
       .eq('fazenda_id', fazendaId)
       .eq('insumo_id', insumoId)
       .eq('tipo', 'entrada')
@@ -46,7 +46,7 @@ export default function EstoqueInicial({ insumoId, fazendaId, fazendaNome, unida
     const soltas = ((data ?? []) as any[]).filter(
       (m) => !m.compra_id && !m.compra_item_id && !m.venda_id && !m.atividade_id && !m.sanidade_id && !m.sanidade_item_id && !m.sanidade_reforco_id && !m.frota_abastecimento_id && !m.frota_manutencao_id && !m.transferencia_id,
     );
-    setMovs(soltas.map((m) => ({ id: m.id, data: m.data, quantidade: Number(m.quantidade), valor_unitario: Number(m.valor_unitario ?? 0), observacoes: m.observacoes })));
+    setMovs(soltas.map((m) => ({ id: m.id, data: m.data, quantidade: Number(m.quantidade), valor_unitario: Number(m.valor_unitario ?? 0), observacoes: m.observacoes, validade: m.validade ?? null, lote: m.lote_fabricacao ?? null })));
   }, [fazendaId, insumoId]);
 
   useEffect(() => {
@@ -67,9 +67,10 @@ export default function EstoqueInicial({ insumoId, fazendaId, fazendaNome, unida
     if (paraBanco(form.data)! > hojeBanco()) return setErro('A data não pode ser futura.');
     if (q == null || q <= 0) return setErro(`Informe a quantidade em ${unidade}.`);
     if (form.unit.trim() && (u == null || u < 0)) return setErro('Valor unitário inválido.');
+    if (form.validade.trim() && !dataValida(form.validade)) return setErro('Validade inválida (dd/mm/aaaa).');
     setGravando(true);
     const { error } = await supabase.rpc('salvar_estoque_inicial', {
-      p: { id: form.id, fazenda_id: fazendaId, insumo_id: insumoId, data: paraBanco(form.data), quantidade: q, valor_unitario: u ?? 0, observacoes: form.obs.trim() },
+      p: { id: form.id, fazenda_id: fazendaId, insumo_id: insumoId, data: paraBanco(form.data), quantidade: q, valor_unitario: u ?? 0, observacoes: form.obs.trim(), validade: form.validade.trim() ? paraBanco(form.validade) : null, lote_fabricacao: form.lote.trim() },
     });
     setGravando(false);
     if (error) return setErro(traduzirErro(error));
@@ -115,9 +116,14 @@ export default function EstoqueInicial({ insumoId, fazendaId, fazendaNome, unida
                 {m.valor_unitario ? `${formatarMoeda(m.valor_unitario)} por ${unidade} · total ${formatarMoeda(m.valor_unitario * m.quantidade)}` : 'sem valor'}
                 {m.observacoes ? ` · ${m.observacoes}` : ''}
               </Text>
+              {(m.validade || m.lote) && (
+                <Text style={[estilos.nota, m.validade && m.validade < hojeBanco() && { color: cores.erro, fontWeight: '700' }]}>
+                  {[m.validade ? `Validade ${doBanco(m.validade)}${m.validade < hojeBanco() ? ' (VENCIDO)' : ''}` : null, m.lote ? `lote ${m.lote}` : null].filter(Boolean).join(' · ')}
+                </Text>
+              )}
             </View>
             <Pressable
-              onPress={() => setForm({ id: m.id, data: doBanco(m.data), qtd: numeroParaCampo(m.quantidade), unit: m.valor_unitario ? numeroParaCampo(m.valor_unitario) : '', obs: m.observacoes ?? '' })}
+              onPress={() => setForm({ id: m.id, data: doBanco(m.data), qtd: numeroParaCampo(m.quantidade), unit: m.valor_unitario ? numeroParaCampo(m.valor_unitario) : '', obs: m.observacoes ?? '', validade: m.validade ? doBanco(m.validade) : '', lote: m.lote ?? '' })}
               hitSlop={8}
               accessibilityRole="button"
             >
@@ -143,6 +149,14 @@ export default function EstoqueInicial({ insumoId, fazendaId, fazendaNome, unida
             </View>
           </View>
           {q != null && u != null && q > 0 ? <Text style={estilos.nota}>Total {formatarMoeda(q * u)}</Text> : null}
+          <View style={estilos.linha}>
+            <View style={{ flex: 1 }}>
+              <CampoData rotulo="Validade" valor={form.validade} aoMudar={(t) => setForm({ ...form, validade: t })} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Campo rotulo="Lote de fabricação" value={form.lote} onChangeText={(t) => setForm({ ...form, lote: t })} autoCapitalize="characters" placeholder="Opcional" />
+            </View>
+          </View>
           <Campo rotulo="Observação" value={form.obs} onChangeText={(t) => setForm({ ...form, obs: t })} autoCapitalize="sentences" placeholder="Ex.: contagem do depósito" />
           <Botao titulo={form.id ? 'Salvar a correção' : 'Lançar no estoque'} onPress={gravar} carregando={gravando} />
           <Botao titulo="Cancelar" tipo="secundario" onPress={() => setForm(null)} />

@@ -36,6 +36,7 @@ type Med = {
   comReforco: boolean;
   qtdReforcos: string;
   reforcos: Reforco[];
+  prazoEm: 'dias' | 'horas'; // V224: prazo dos reforços em dias ou em horas
   recomendacao: string | null;
   indicacoes: string | null;
   incompleto: boolean;
@@ -46,11 +47,12 @@ type Med = {
   reforcosEditados: boolean;
 };
 
-const MED_VAZIO: Med = { insumoId: null, unidade: '', saldo: 0, dose: '', baixar: true, comReforco: false, qtdReforcos: '', reforcos: [], recomendacao: null, indicacoes: null, incompleto: false, ins: null, unidadeEstoque: '', fator: 1, doseEditada: false, reforcosEditados: false };
+const MED_VAZIO: Med = { insumoId: null, unidade: '', saldo: 0, dose: '', baixar: true, comReforco: false, qtdReforcos: '', reforcos: [], prazoEm: 'dias', recomendacao: null, indicacoes: null, incompleto: false, ins: null, unidadeEstoque: '', fator: 1, doseEditada: false, reforcosEditados: false };
 /** O produto tem dose recomendada completa? (por cabeça: a dose; por peso: a dose e o peso base) */
 const temRecomendacao = (ins: any) => !!ins?.dose_recomendada && (ins.dose_por !== 'kg' || !!ins.dose_cada_kg);
 const campoNum = (n: number | null | undefined) => numeroParaCampo(n);
 const num = (t: string) => t.replace(/[^\d.,]/g, '');
+const PRAZOS_HORAS = [8, 12, 24, 48, 72];
 
 /** Sem acento e em minúsculas, para comparar textos. */
 const normal = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -258,7 +260,9 @@ export default function SanidadeForm() {
       const doseRef = dr ? numeroParaCampo(dr) : '';
       parte.comReforco = true;
       parte.qtdReforcos = String(ins.reforcos_qtd);
-      parte.reforcos = Array.from({ length: ins.reforcos_qtd }, () => ({ dias: ins.reforco_dias ? String(ins.reforco_dias) : '', dose: doseRef }));
+      parte.prazoEm = ins.reforco_horas ? 'horas' : 'dias';
+      const prazo = ins.reforco_horas ?? ins.reforco_dias;
+      parte.reforcos = Array.from({ length: ins.reforcos_qtd }, () => ({ dias: prazo ? String(prazo) : '', dose: doseRef }));
     }
     mudaMed(i, parte);
   }
@@ -307,7 +311,8 @@ export default function SanidadeForm() {
       if (m.comReforco) {
         if (m.reforcos.length === 0) e[`ref${i}`] = `Informe quantos reforços do medicamento ${n}.`;
         m.reforcos.forEach((r, k) => {
-          if (!Number(r.dias) || Number(r.dias) < 1) e[`ref${i}`] = `Informe o prazo em dias do ${k + 1}º reforço (medicamento ${n}).`;
+          if (!Number(r.dias) || Number(r.dias) < 1) e[`ref${i}`] = `Informe o prazo em ${m.prazoEm} do ${k + 1}º reforço (medicamento ${n}).`;
+          else if (m.prazoEm === 'horas' && Number(r.dias) > 720) e[`ref${i}`] = `Prazo do ${k + 1}º reforço: no máximo 720 horas (medicamento ${n}).`;
           const dr = lerNumero(r.dose);
           if (!dr || dr <= 0) e[`ref${i}`] = `Informe a dose do ${k + 1}º reforço (medicamento ${n}).`;
         });
@@ -336,7 +341,7 @@ export default function SanidadeForm() {
           insumo: m.insumoId,
           dose: lerNumero(m.dose),
           baixar: m.baixar,
-          reforcos: m.comReforco ? m.reforcos.map((x) => ({ dias: Number(x.dias), dose: lerNumero(x.dose) })) : [],
+          reforcos: m.comReforco ? m.reforcos.map((x) => (m.prazoEm === 'horas' ? { horas: Number(x.dias), dose: lerNumero(x.dose) } : { dias: Number(x.dias), dose: lerNumero(x.dose) })) : [],
         })),
       },
     });
@@ -470,6 +475,7 @@ export default function SanidadeForm() {
         const doseNum = lerNumero(m.dose);
         const consumo = m.insumoId && doseNum ? doseNum * cabNum : null;
         let dataRef = baseIso;
+        let horasRef = 0;
         return (
           <View key={i} style={estilos.cartao}>
             <View style={estilos.cabCartao}>
@@ -581,9 +587,18 @@ export default function SanidadeForm() {
                   <Campo rotulo="Quantos reforços?" value={m.qtdReforcos} onChangeText={(t) => mudarQtdReforcos(i, t)} keyboardType="number-pad" placeholder={`1 a ${MAX_REFORCOS}`} />
                   {m.reforcos.length > 0 && (
                     <>
+                      <Escolha
+                        rotulo="Prazo em"
+                        opcoes={[
+                          { valor: 'dias', rotulo: 'Dias' },
+                          { valor: 'horas', rotulo: 'Horas' },
+                        ]}
+                        valor={[m.prazoEm]}
+                        aoMudar={(v) => mudaMed(i, { prazoEm: v[0] === 'horas' ? 'horas' : 'dias' })}
+                      />
                       <Text style={estilos.rotuloPequeno}>Prazo entre as doses (preenche todos)</Text>
                       <Escolha
-                        opcoes={PRAZOS_SUGERIDOS.map((d) => ({ valor: String(d), rotulo: `${d} dias` }))}
+                        opcoes={(m.prazoEm === 'horas' ? PRAZOS_HORAS : PRAZOS_SUGERIDOS).map((d) => ({ valor: String(d), rotulo: `${d} ${m.prazoEm}` }))}
                         valor={[]}
                         aoMudar={(v) => prazoParaTodos(i, Number(v[0]))}
                       />
@@ -591,15 +606,19 @@ export default function SanidadeForm() {
                   )}
                   {m.reforcos.map((r, k) => {
                     const dias = Number(r.dias || 0);
-                    if (dias > 0) dataRef = somarDias(dataRef, dias);
+                    // V224: em horas, a data prevista conta as horas somadas desde a aplicação
+                    if (dias > 0) {
+                      horasRef += m.prazoEm === 'horas' ? dias : dias * 24;
+                      dataRef = somarDias(baseIso, Math.floor(horasRef / 24));
+                    }
                     return (
                       <View key={k} style={estilos.reforco}>
                         <Text style={estilos.reforcoTitulo}>
-                          {k + 1}º reforço{dias > 0 ? `: ${doBanco(dataRef)}` : ''}
+                          {k + 1}º reforço{dias > 0 ? `: ${doBanco(dataRef)}${m.prazoEm === 'horas' ? ` (${horasRef} h após a aplicação)` : ''}` : ''}
                         </Text>
                         <View style={estilos.linha}>
                           <View style={{ flex: 1 }}>
-                            <Campo rotulo={k === 0 ? 'Dias depois da aplicação' : 'Dias depois do anterior'} value={r.dias} onChangeText={(t) => mudaReforco(i, k, { dias: t.replace(/\D/g, '').slice(0, 3) })} keyboardType="number-pad" />
+                            <Campo rotulo={`${m.prazoEm === 'horas' ? 'Horas' : 'Dias'} depois ${k === 0 ? 'da aplicação' : 'do anterior'}`} value={r.dias} onChangeText={(t) => mudaReforco(i, k, { dias: t.replace(/\D/g, '').slice(0, 3) })} keyboardType="number-pad" />
                           </View>
                           <View style={{ flex: 1 }}>
                             <Campo rotulo={`Dose${m.unidade ? ` (${m.unidade})` : ''}`} value={r.dose} onChangeText={(t) => mudaReforco(i, k, { dose: num(t) })} keyboardType="decimal-pad" />

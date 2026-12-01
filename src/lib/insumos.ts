@@ -95,7 +95,8 @@ export type UsoVet = {
   cadaKg: string;
   esquema: string[]; // 'unica' | 'reforco'
   reforcosQtd: string;
-  reforcoDias: string;
+  reforcoDias: string; // o número do prazo (em dias ou em horas, conforme reforcoEm)
+  reforcoEm: string[]; // V224: 'dias' | 'horas'
   doseReforco: string;
   carenciaCarne: string;
   carenciaLeite: string;
@@ -103,7 +104,7 @@ export type UsoVet = {
 
 export const USO_VAZIO: UsoVet = {
   principio: '', indicacoes: '', via: [], dose: '', dosePor: ['cabeca'], cadaKg: '', esquema: ['unica'],
-  reforcosQtd: '', reforcoDias: '', doseReforco: '', carenciaCarne: '', carenciaLeite: '',
+  reforcosQtd: '', reforcoDias: '', reforcoEm: ['dias'], doseReforco: '', carenciaCarne: '', carenciaLeite: '',
 };
 
 const txt = (n: number | null | undefined) => numeroParaCampo(n);
@@ -122,7 +123,8 @@ export function usoDoBanco(i: any): UsoVet {
     cadaKg: txt(i.dose_cada_kg),
     esquema: [(i.reforcos_qtd ?? 0) > 0 ? 'reforco' : 'unica'],
     reforcosQtd: i.reforcos_qtd ? String(i.reforcos_qtd) : '',
-    reforcoDias: i.reforco_dias ? String(i.reforco_dias) : '',
+    reforcoDias: i.reforco_horas ? String(i.reforco_horas) : i.reforco_dias ? String(i.reforco_dias) : '',
+    reforcoEm: [i.reforco_horas ? 'horas' : 'dias'],
     doseReforco: txt(i.dose_reforco),
     carenciaCarne: i.carencia_carne_dias !== null && i.carencia_carne_dias !== undefined ? String(i.carencia_carne_dias) : '',
     carenciaLeite: i.carencia_leite_dias !== null && i.carencia_leite_dias !== undefined ? String(i.carencia_leite_dias) : '',
@@ -139,7 +141,8 @@ export function usoParaBanco(u: UsoVet) {
     dose_por: u.dosePor[0] ?? 'cabeca',
     dose_cada_kg: u.dosePor[0] === 'kg' ? numOuNulo(u.cadaKg) : null,
     reforcos_qtd: reforco ? Number(u.reforcosQtd || 0) : 0,
-    reforco_dias: reforco ? Number(u.reforcoDias || 0) || null : null,
+    reforco_dias: reforco && u.reforcoEm[0] !== 'horas' ? Number(u.reforcoDias || 0) || null : null,
+    reforco_horas: reforco && u.reforcoEm[0] === 'horas' ? Number(u.reforcoDias || 0) || null : null,
     dose_reforco: reforco ? numOuNulo(u.doseReforco) : null,
     carencia_carne_dias: u.carenciaCarne.trim() ? Number(u.carenciaCarne) : null,
     carencia_leite_dias: u.carenciaLeite.trim() ? Number(u.carenciaLeite) : null,
@@ -159,7 +162,8 @@ export function errosUso(u: UsoVet, obrigatoria = true): Record<string, string> 
   if (u.esquema[0] === 'reforco') {
     const q = Number(u.reforcosQtd || 0);
     if (q < 1 || q > 10) e.reforco = 'Com reforço: informe quantos reforços (1 a 10), ou marque "Dose única".';
-    else if (!Number(u.reforcoDias)) e.reforco = 'Com reforço: informe a cada quantos dias.';
+    else if (!Number(u.reforcoDias)) e.reforco = `Com reforço: informe a cada quantas ${u.reforcoEm[0] === 'horas' ? 'horas' : 'dias'}.`;
+    else if (u.reforcoEm[0] === 'horas' && Number(u.reforcoDias) > 720) e.reforco = 'Reforço em horas: no máximo 720 horas (30 dias).';
     else if (u.doseReforco.trim() && !numOuNulo(u.doseReforco)) e.reforco = 'Dose do reforço inválida.';
   }
   return e;
@@ -177,6 +181,11 @@ export function erroDoseObrigatoria(u: UsoVet): string | null {
   return null;
 }
 
+/** V224: "a cada 12 horas" ou "a cada 21 dias". */
+export function prazoReforco(i: any): string {
+  return i.reforco_horas ? `a cada ${i.reforco_horas} ${i.reforco_horas === 1 ? 'hora' : 'horas'}` : `a cada ${i.reforco_dias} dias`;
+}
+
 /** Só a dose: "1 mL para cada 100 kg de peso vivo" ou "5 mL por cabeça". */
 export function textoDose(i: any, unidadeEstoque: string): string | null {
   const unidade = i.unidade_dose || unidadeEstoque;
@@ -190,7 +199,7 @@ export function textoDose(i: any, unidadeEstoque: string): string | null {
 export function textoOutrosUso(i: any, unidadeEstoque: string): string | null {
   const unidade = i.unidade_dose || unidadeEstoque;
   const partes: string[] = [];
-  if ((i.reforcos_qtd ?? 0) > 0) partes.push(`${i.reforcos_qtd} ${i.reforcos_qtd === 1 ? 'reforço' : 'reforços'} a cada ${i.reforco_dias} dias${i.dose_reforco ? ` (${txt(i.dose_reforco)} ${unidade})` : ''}`);
+  if ((i.reforcos_qtd ?? 0) > 0) partes.push(`${i.reforcos_qtd} ${i.reforcos_qtd === 1 ? 'reforço' : 'reforços'} ${prazoReforco(i)}${i.dose_reforco ? ` (${txt(i.dose_reforco)} ${unidade})` : ''}`);
   else partes.push('dose única');
   if (i.via_aplicacao) partes.push(textoVias(i.via_aplicacao)!);
   if (i.carencia_carne_dias != null) partes.push(`carência para abate ${i.carencia_carne_dias} dias`);
@@ -210,7 +219,7 @@ export function textoRecomendacao(i: any, unidadeEstoque: string): string | null
     );
   }
   if ((i.reforcos_qtd ?? 0) > 0) {
-    partes.push(`${i.reforcos_qtd} ${i.reforcos_qtd === 1 ? 'reforço' : 'reforços'} a cada ${i.reforco_dias} dias${i.dose_reforco ? ` (${txt(i.dose_reforco)} ${unidade})` : ''}`);
+    partes.push(`${i.reforcos_qtd} ${i.reforcos_qtd === 1 ? 'reforço' : 'reforços'} ${prazoReforco(i)}${i.dose_reforco ? ` (${txt(i.dose_reforco)} ${unidade})` : ''}`);
   } else if (i.dose_recomendada) partes.push('dose única');
   if (i.via_aplicacao) partes.push(textoVias(i.via_aplicacao)!);
   if (i.carencia_carne_dias != null) partes.push(`carência para abate ${i.carencia_carne_dias} dias`);

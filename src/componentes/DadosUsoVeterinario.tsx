@@ -69,12 +69,23 @@ export default function DadosUsoVeterinario({ valor: u, aoMudar, unidade, erros 
         aoMudar={(v) => muda('esquema', v)}
       />
       {u.esquema[0] === 'reforco' && (
+        <Escolha
+          rotulo="Prazo do reforço em"
+          opcoes={[
+            { valor: 'dias', rotulo: 'Dias' },
+            { valor: 'horas', rotulo: 'Horas' },
+          ]}
+          valor={u.reforcoEm}
+          aoMudar={(v) => muda('reforcoEm', v)}
+        />
+      )}
+      {u.esquema[0] === 'reforco' && (
         <View style={estilos.linha}>
           <View style={{ flex: 1 }}>
             <Campo rotulo="Reforços" value={u.reforcosQtd} onChangeText={(t) => muda('reforcosQtd', inteiro(t, 2))} keyboardType="number-pad" placeholder="Qtos" />
           </View>
           <View style={{ flex: 1 }}>
-            <Campo rotulo="A cada (dias)" value={u.reforcoDias} onChangeText={(t) => muda('reforcoDias', inteiro(t, 3))} keyboardType="number-pad" />
+            <Campo rotulo={u.reforcoEm[0] === 'horas' ? 'A cada (horas)' : 'A cada (dias)'} value={u.reforcoDias} onChangeText={(t) => muda('reforcoDias', inteiro(t, 3))} keyboardType="number-pad" />
           </View>
           <View style={{ flex: 1.1 }}>
             <Campo rotulo={u.dosePor[0] === 'kg' ? `Dose (${un}/${u.cadaKg || '?'} kg)` : `Dose (${un})`} value={u.doseReforco} onChangeText={(t) => muda('doseReforco', num(t))} keyboardType="decimal-pad" placeholder="= inicial" />

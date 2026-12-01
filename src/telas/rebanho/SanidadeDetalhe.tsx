@@ -37,7 +37,7 @@ export default function SanidadeDetalhe() {
         .from('sanidade')
         .select(
           '*, lote:lotes ( numero, descricao ), animal:animais ( id, numero_interno, brinco, nome ),' +
-            ' itens:sanidade_itens ( id, ordem, dose, unidade, baixou, insumo:insumos ( nome ), reforcos:sanidade_reforcos ( id, ordem, dias, data_prevista, dose, aplicado_em, baixou ) )',
+            ' itens:sanidade_itens ( id, ordem, dose, unidade, baixou, insumo:insumos ( nome ), reforcos:sanidade_reforcos ( id, ordem, dias, horas, data_prevista, dose, aplicado_em, baixou ) )',
         )
         .eq('id', params.id)
         .single(),
@@ -145,7 +145,7 @@ export default function SanidadeDetalhe() {
                 <View key={r.id} style={estilos.reforco}>
                   <Pressable onPress={() => tocarReforco(r, nome, it.unidade ?? '')} style={({ pressed }) => [pressed && { opacity: 0.6 }]}>
                   <Text style={estilos.reforcoTitulo}>
-                    {r.ordem}º reforço: {doBanco(r.data_prevista)} ({r.dias} dias), {formatarNumero(r.dose, 2)} {it.unidade ?? ''}
+                    {r.ordem}º reforço: {doBanco(r.data_prevista)} ({r.horas ? `${r.horas} h` : `${r.dias} dias`}), {formatarNumero(r.dose, 2)} {it.unidade ?? ''}
                   </Text>
                   <Text style={[estilos.suave, !r.aplicado_em && atrasada(r.data_prevista) && { color: cores.erro, fontWeight: '700' }]}>
                     {r.aplicado_em ? `Aplicado em ${doBanco(r.aplicado_em)}${r.baixou ? ', baixado do estoque' : ''}` : atrasada(r.data_prevista) ? 'ATRASADO. Toque para marcar.' : 'A aplicar. Toque para marcar.'}

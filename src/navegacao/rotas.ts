@@ -53,7 +53,8 @@ export type PilhaParams = {
   MangaDetalhe: { id: string };
   Capins: undefined;
   VisaoPasto: undefined;
-  CompraForm: Abertura | undefined;
+  /** V223: dfeId = abre já lendo a nota recebida da Sefaz */
+  CompraForm: (Abertura & { dfeId?: string }) | undefined;
   CompraDetalhe: { id: string };
   /** Contas a pagar: abas Lançar | Pagar | Consultar; "numero" abre o título para alterar */
   TituloForm: { tipo?: 'pagar' | 'receber'; aba?: 'lancar' | 'pagar' | 'consultar'; aviso?: string; numero?: number } | undefined;
@@ -127,6 +128,7 @@ export type PilhaParams = {
   NotaFiscalDetalhe: { id: string; aviso?: string };
   /** V157: busca das NF-e emitidas */
   NotasFiscais: undefined;
+  NotasRecebidas: undefined;
   SafraDetalhe: { id: string };
   /** Colheitas: abas Lançar | Pagamento (vales e fechamento dos colhedores) | Consultar */
   ColheitaForm: { areaId?: string; aba?: 'lancar' | 'pagamento' | 'consultar'; aviso?: string; abrirId?: string } | undefined;

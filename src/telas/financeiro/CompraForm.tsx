@@ -771,6 +771,34 @@ export default function CompraForm() {
     setCarregando(false);
   }
 
+  // V223: veio de Notas recebidas: preenche a compra pelo XML que a Receita entregou
+  useEffect(() => {
+    const dfeId = params?.dfeId;
+    if (!dfeId || !fid) return;
+    (async () => {
+      setErro(null);
+      setLendo('Lendo a nota recebida da Receita…');
+      try {
+        const { data: d, error } = await supabase.from('dfe_documentos').select('xml, tipo, completo').eq('id', dfeId).maybeSingle();
+        if (error) throw error;
+        if (!d?.xml || !d.completo) {
+          setLendo(null);
+          return setErro('Esta nota ainda não tem o XML completo. Ele chega na próxima busca da Receita.');
+        }
+        const l = d.tipo === 'cte' ? lerXmlCte(d.xml) : lerXmlNfe(d.xml);
+        if (!l) {
+          setLendo(null);
+          return setErro('Não foi possível ler o XML desta nota.');
+        }
+        await aplicarLeitura(l, 'xml', null);
+      } catch (e) {
+        setErro(traduzirErro(e));
+      }
+      setLendo(null);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params?.dfeId, fid]);
+
   // V149: veio da Consulta pelo botão "Alterar ou excluir": abre a compra já carregada
   useEffect(() => {
     if (params?.abrirId) abrir(params.abrirId);

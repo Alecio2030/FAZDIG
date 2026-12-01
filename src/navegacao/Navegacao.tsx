@@ -125,6 +125,7 @@ import NotaFiscalConfig from '../telas/NotaFiscalConfig';
 import NotaFiscalEmitir from '../telas/financeiro/NotaFiscalEmitir';
 import NotaFiscalDetalhe from '../telas/financeiro/NotaFiscalDetalhe';
 import NotasFiscais from '../telas/financeiro/NotasFiscais';
+import NotasRecebidas from '../telas/financeiro/NotasRecebidas';
 
 const Pilha = createNativeStackNavigator<PilhaParams>();
 
@@ -372,6 +373,7 @@ export default function Navegacao() {
             <Pilha.Screen name="NotaFiscalEmitir" component={P(NotaFiscalEmitir)} options={{ title: 'Emitir NF-e' }} />
             <Pilha.Screen name="NotaFiscalDetalhe" component={P(NotaFiscalDetalhe)} options={{ title: 'Nota fiscal' }} />
             <Pilha.Screen name="NotasFiscais" component={P(NotasFiscais)} options={{ title: 'Notas fiscais emitidas' }} />
+            <Pilha.Screen name="NotasRecebidas" component={P(NotasRecebidas)} options={{ title: 'Notas recebidas' }} />
             <Pilha.Screen name="DietaForm" component={P(DietaForm)} options={{ title: 'Dietas' }} />
             <Pilha.Screen name="DietaDetalhe" component={P(DietaDetalhe)} options={{ title: 'Dieta' }} />
             <Pilha.Screen name="AlimentoForm" component={P(AlimentoForm)} options={{ title: 'Alimentos' }} />

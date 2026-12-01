@@ -48,13 +48,17 @@ export default function ConsultaInsumos({ grupo, estoque }: { grupo?: 'veterinar
       // V143: aceita também o código do produto
       const cod = /^\d{1,9}$/.test(t.trim()) ? t.trim() : null;
       let doEstoque: string[] | null = null;
-      if (estoque) {
+      // V224: com a lista vazia (sem busca), o estoque mostra só os produtos com movimento na fazenda;
+      // digitando o nome ou o código, aparece qualquer produto ativo (saldo 0), para lançar o estoque inicial
+      // de quem foi comprado antes do sistema.
+      if (estoque && !t.trim()) {
         const ms = await consulta<any[]>(supabase.from('estoque_movimentos').select('insumo_id').in('fazenda_id', ids).limit(20000));
         doEstoque = [...new Set(ms.map((m) => m.insumo_id))];
         if (!doEstoque.length) return [];
       }
       let q = supabase.from('insumos').select('*');
       if (doEstoque) q = q.in('id', doEstoque);
+      else if (estoque) q = q.eq('ativo', true);
       q = cod ? q.or(`nome.ilike.*${t}*,codigo.eq.${cod}`) : q.ilike('nome', `%${t}%`);
       q = q.order('nome').limit(MAXIMO + 1);
       if (categoria[0] !== 'todas') q = q.eq('categoria', categoria[0]);
@@ -100,7 +104,7 @@ export default function ConsultaInsumos({ grupo, estoque }: { grupo?: 'veterinar
         buscando={buscando}
         erro={erro}
         maximo={MAXIMO}
-        dica={estoque ? `Aparecem só os produtos com movimento em ${estoque.nome}. Digite o nome ou o código; os botões acima filtram pela categoria.` : 'Digite o nome ou o código do insumo. Os botões acima filtram pela categoria. O saldo fica em Mais › Estoque.'}
+        dica={estoque ? `Sem busca, aparecem os produtos com movimento em ${estoque.nome}. Digite o nome ou o código para achar qualquer produto, inclusive o que ainda não tem estoque (para lançar o estoque inicial).` : 'Digite o nome ou o código do insumo. Os botões acima filtram pela categoria. O saldo fica em Mais › Estoque.'}
         refinar="do nome"
         item={(i: any) => {
           // V208: no estoque, só o essencial (saldo em negrito, mínimo, último custo e custo médio); tocando, abre o resto

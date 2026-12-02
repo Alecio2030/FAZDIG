@@ -59,6 +59,7 @@ export default function InsumoForm() {
   const [par, setPar] = useState<Parcial>(parcialVazio('medicamento'));
   const [fabricante, setFabricante] = useState('');
   const [codigoBarras, setCodigoBarras] = useState('');
+  const [ncm, setNcm] = useState('');
   const [minimo, setMinimo] = useState('');
   const [validade, setValidade] = useState(''); // V224: dd/mm/aaaa
   const [obsCad, setObsCad] = useState(''); // V224: observações do cadastro
@@ -100,6 +101,7 @@ export default function InsumoForm() {
     setAtivo(data.ativo !== false);
     setFabricante(data.fabricante ?? '');
     setCodigoBarras(data.codigo_barras ?? '');
+    setNcm(data.ncm ?? '');
     setMinimo(numeroParaCampo(data.estoque_minimo));
     setValidade(data.validade ? doBanco(data.validade) : '');
     setObsCad(data.observacoes ?? '');
@@ -131,6 +133,7 @@ export default function InsumoForm() {
     setAtivo(true);
     setFabricante('');
     setCodigoBarras('');
+    setNcm('');
     setMinimo('');
     setValidade('');
     setObsCad('');
@@ -243,6 +246,7 @@ export default function InsumoForm() {
         ...(veterinario ? usoParaBanco(uso) : {}),
         fabricante: fabricante.trim() || null,
         codigo_barras: codigoBarras.trim() || null,
+        ncm: ncm.length === 8 ? ncm : null,
         estoque_minimo: minimo.trim() ? lerNumero(minimo) : null,
         atributos: attrs,
         validade: veterinario && validade.trim() ? paraBanco(validade) : null,
@@ -374,6 +378,7 @@ export default function InsumoForm() {
           <Secao titulo="Identificação" />
           <Campo rotulo="Fabricante / marca" value={fabricante} onChangeText={setFabricante} autoCapitalize="words" />
           <Campo rotulo="Código de barras / GTIN" value={codigoBarras} onChangeText={(t) => setCodigoBarras(t.replace(/[^\dA-Za-z]/g, ''))} keyboardType="number-pad" />
+          <Campo rotulo="NCM (para vender com nota)" value={ncm} onChangeText={(t) => setNcm(t.replace(/\D/g, '').slice(0, 8))} keyboardType="number-pad" ajuda="8 números. Vem na nota de compra do fornecedor; só é preciso para vender este produto com NF-e." />
           {DEFS[categoria[0]] && <AtributosProduto categoria={categoria[0]} valor={atributos} aoMudar={setAtributos} />}
           <Secao titulo={veterinario ? "Reposição e validade" : "Reposição"} />
           <Campo

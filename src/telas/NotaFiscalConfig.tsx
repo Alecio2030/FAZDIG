@@ -9,7 +9,8 @@ import Campo from '../componentes/Campo';
 import CampoSenha from '../componentes/CampoSenha';
 import Escolha from '../componentes/Escolha';
 import Secao from '../componentes/Secao';
-import RegrasFiscais from '../componentes/RegrasFiscais';
+import OperacoesFiscais from '../componentes/OperacoesFiscais';
+import ProdutosProducao from '../componentes/ProdutosProducao';
 import { useSessao } from '../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../lib/supabase';
 import { eDono } from '../lib/acessos';
@@ -289,7 +290,7 @@ export default function NotaFiscalConfig() {
             aoMudar={(v) => setAmbiente(v[0] ?? '2')}
           />
           <Campo rotulo="Série" value={serie} onChangeText={setSerie} keyboardType="number-pad" ajuda="Produtor pessoa física (CPF): séries de 920 a 969. Use a que a contabilidade ou a Sefaz indicar." />
-          <Campo rotulo="Próximo número da nota" value={proximo} onChangeText={setProximo} keyboardType="number-pad" ajuda="Se a fazenda já emitia NF-e por outro sistema nesta série, continue a partir do último número + 1." />
+          <Campo rotulo="Próximo número da nota" value={proximo} onChangeText={setProximo} keyboardType="number-pad" ajuda="Se a fazenda continua emitindo por outro programa, use uma série só deste sistema (ex.: 921) e comece do 1; se for a mesma série, continue do último número + 1." />
           <Escolha
             rotulo="Regime tributário"
             opcoes={[
@@ -309,8 +310,11 @@ export default function NotaFiscalConfig() {
           ) : null}
           <Botao titulo="Testar comunicação com a Sefaz" tipo="secundario" onPress={testar} carregando={testando} desabilitado={!temCert} />
 
-          <Secao titulo="Tributação padrão (todas as fazendas)" />
-          <RegrasFiscais simples={crt === '1'} />
+          <Secao titulo="Produtos da produção (NCM)" />
+          <ProdutosProducao />
+
+          <Secao titulo="Operações fiscais (todas as fazendas)" />
+          <OperacoesFiscais simples={crt === '1'} />
 
           <Secao titulo="Notas emitidas" />
           <Botao titulo="Buscar notas emitidas" tipo="secundario" onPress={() => navegacao.push('NotasFiscais')} />
@@ -320,7 +324,7 @@ export default function NotaFiscalConfig() {
             <Text style={estilos.nota}>• A nota sai da venda: lance a venda em Mais › Vendas, abra-a na consulta e toque em “Emitir NF-e”. O sistema traz o comprador, os produtos e a tributação; confira, complete (GTA, transporte) e envie.</Text>
             <Text style={estilos.nota}>• Remessa e retorno de armazém, transferência entre fazendas, devolução, carta de correção e inutilização de números chegam na próxima etapa.</Text>
             <Text style={estilos.nota}>• O certificado A1 vale 1 ano. O sistema avisa quando faltar 30 dias para vencer.</Text>
-            <Text style={estilos.nota}>• A fazenda precisa estar credenciada como emissora de NF-e na Sefaz-ES. Se o teste der erro de credenciamento, procure a Agência da Receita Estadual ou a contabilidade.</Text>
+            <Text style={estilos.nota}>• No ES, o produtor rural é habilitado pelo Termo de Adesão da Sefaz, que vale só para produção: em homologação a Sefaz responde “Emissor não habilitado” (203). A primeira nota real pode ser cancelada em até 24 horas.</Text>
           </View>
         </>
       )}

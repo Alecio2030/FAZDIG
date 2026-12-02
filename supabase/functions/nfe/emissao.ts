@@ -42,7 +42,7 @@ async function lerVenda(admin: SupabaseClient, vendaId: string) {
       'id, numero, tipo, data, fazenda_id, pessoa_id, valor_bruto, funrural_valor, cabecas, peso_bruto_kg, peso_liquido_kg, forma_pagamento, numero_documento, pessoa_faturamento_id, gta_numero, gta_serie, gta_uf,' +
         ' pessoa:pessoas ( nome, tipo_pessoa, cpf_cnpj, rg_ie, email, telefone, celular, logradouro, numero, complemento, bairro, cep, municipio, uf ),' +
         ' faturamento:pessoas_faturamento ( nome_fazenda, inscricao_estadual, logradouro, numero, complemento, bairro, cep, municipio, uf ),' +
-        ' itens:venda_itens ( tipo_item, descricao, quantidade, unidade, valor_total, ordem, cabecas, sexo, idade_de, idade_ate, peso_kg, movimentacao_id, raca:racas ( nome ), cafe:cafe_lotes ( numero, especie, tipo, peneira ), insumo:insumos ( nome, codigo ) ),' +
+        ' itens:venda_itens ( tipo_item, descricao, quantidade, unidade, valor_total, ordem, cabecas, sexo, idade_de, idade_ate, peso_kg, movimentacao_id, raca:racas ( nome ), cafe:cafe_lotes ( numero, especie, tipo, peneira ), insumo:insumos ( nome, codigo, ncm ) ),' +
         ' parcelas:lancamentos ( data_vencimento )',
     )
     .eq('id', vendaId)
@@ -220,6 +220,46 @@ async function itensGado(admin: SupabaseClient, v: any, base: Record<string, unk
   return out;
 }
 
+// ---------- V225: Operações fiscais ----------
+type CondicaoCliente = 'contribuinte' | 'produtor' | 'nao_contribuinte';
+const OPERACAO_TXT: Record<string, string> = { venda_producao: 'Venda da produção', venda_mercadoria: 'Venda de mercadoria/insumo' };
+const GRUPO_TXT: Record<string, string> = { bovinos: 'bovinos', bubalinos: 'bubalinos', cafe: 'café', insumos: 'insumos', outros: 'outros produtos' };
+const CLIENTE_TXT: Record<CondicaoCliente, string> = { contribuinte: 'cliente contribuinte (com IE)', produtor: 'cliente produtor rural (CPF com IE)', nao_contribuinte: 'cliente não contribuinte (sem IE)' };
+
+/** Condição do cliente pela Inscrição Estadual: sem IE (ou ISENTO) = não contribuinte; CPF com IE = produtor rural; CNPJ com IE = contribuinte. */
+export function condicaoCliente(doc: string, ie: string): CondicaoCliente {
+  const semIe = !ie || /isento/i.test(ie) || !soNumeros(ie);
+  if (semIe) return 'nao_contribuinte';
+  return doc.length === 11 ? 'produtor' : 'contribuinte';
+}
+
+/** Escolhe a regra mais específica: UF exata > qualquer UF; produto exato > todos; condição do cliente exata > todos. */
+async function regraFiscal(admin: SupabaseClient, operacao: string, grupo: string, destino: string, ufDest: string, cliente: CondicaoCliente) {
+  const { data, error } = await admin
+    .from('nfe_operacoes')
+    .select('*')
+    .eq('operacao', operacao)
+    .eq('destino', destino)
+    .eq('ativo', true)
+    .in('grupo', [grupo, 'todos'])
+    .in('cliente', [cliente, 'todos']);
+  if (error) throw new Error(/nfe_operacoes/i.test(error.message) ? 'Falta atualizar o banco (V225: Operações fiscais).' : error.message);
+  const nota = (r: any) => (r.uf_destino ? (String(r.uf_destino).toUpperCase() === ufDest ? 4 : -100) : 0) + (r.grupo === grupo ? 2 : 0) + (r.cliente === cliente ? 1 : 0);
+  const melhor = (data ?? []).filter((r: any) => nota(r) >= 0).sort((a: any, b: any) => nota(b) - nota(a))[0];
+  if (!melhor) {
+    throw new Error(
+      `Não há regra fiscal para: ${OPERACAO_TXT[operacao] ?? operacao}, ${GRUPO_TXT[grupo] ?? grupo}, ${destino === 'interna' ? 'dentro do estado' : `para ${ufDest || 'outro estado'}`}, ${CLIENTE_TXT[cliente]}. Cadastre em Mais › Nota fiscal (NF-e) › Operações fiscais.`,
+    );
+  }
+  return melhor as any;
+}
+
+/** NCM do produto da produção (gado, café...) cadastrado em Mais › Nota fiscal (NF-e) › Produtos da produção. */
+async function ncmDaProducao(admin: SupabaseClient, grupo: string): Promise<string> {
+  const { data } = await admin.from('produtos_producao').select('ncm').eq('grupo', grupo).eq('ativo', true).order('created_at').limit(1);
+  return soNumeros(data?.[0]?.ncm);
+}
+
 // ---------- prévia para conferência ----------
 export async function previa(admin: SupabaseClient, vendaIds: string[]) {
   const vendas = await lerVendas(admin, vendaIds);
@@ -234,18 +274,23 @@ export async function previa(admin: SupabaseClient, vendaIds: string[]) {
   const ultima = notas.find((n: any) => n.situacao === 'rejeitada' && n.ambiente === cfg.ambiente);
   const conferenciaAntigaDoGado = v.tipo === 'animais' && (ultima?.dados?.conferencia?.itens ?? []).some((i: any) => i.codigo === 'BOV');
   const mesmasVendas = mesmoConjunto(ultima?.dados?.vendas ?? (ultima ? [v.id] : undefined), ids);
-  if (ultima?.dados?.conferencia && !conferenciaAntigaDoGado && mesmasVendas) return { nota: ultima.dados.conferencia as NotaConferencia, notas, ambiente: cfg.ambiente, crt: cfg.crt, ultimo_erro: ultima.motivo, vendas: vendas.map((x) => x.numero) };
+  // V225: conferência feita antes das Operações fiscais não é reaproveitada (a tributação mudou)
+  if (ultima?.dados?.conferencia && ultima?.dados?.regras === 'V225' && !conferenciaAntigaDoGado && mesmasVendas) return { nota: ultima.dados.conferencia as NotaConferencia, notas, ambiente: cfg.ambiente, crt: cfg.crt, ultimo_erro: ultima.motivo, vendas: vendas.map((x) => x.numero) };
 
   const p = um(v.pessoa) ?? {};
   const fat = um(v.faturamento);
   const end = fat ?? p;
   const ufDest = String(end.uf ?? '').toUpperCase();
   const destino = ufDest && ufEmit && ufDest !== ufEmit ? 'interestadual' : 'interna';
-  const produto = v.tipo === 'cafe' ? 'cafe' : v.tipo === 'animais' ? 'bovinos' : 'outros';
-  const { data: regra } = await admin.from('nfe_regras').select('*').eq('produto', produto).eq('destino', destino).maybeSingle();
-  if (!regra) throw new Error('Falta a tributação padrão (rode o banco da V157).');
+  // V225: a regra vem das Operações fiscais (operação, produto, destino/UF e condição do cliente)
+  const grupo = v.tipo === 'cafe' ? 'cafe' : v.tipo === 'animais' ? 'bovinos' : 'insumos';
+  const operacao = grupo === 'insumos' ? 'venda_mercadoria' : 'venda_producao';
+  const ieDest = String(fat?.inscricao_estadual || (p.tipo_pessoa === 'J' ? p.rg_ie ?? '' : '')).trim();
+  const cliente = condicaoCliente(soNumeros(p.cpf_cnpj), ieDest);
+  const regra = await regraFiscal(admin, operacao, grupo, destino, ufDest, cliente);
+  const ncmProducao = grupo === 'insumos' ? '' : await ncmDaProducao(admin, grupo);
   const base = {
-    ncm: regra.ncm === '00000000' ? '' : regra.ncm,
+    ncm: ncmProducao || (regra.ncm && regra.ncm !== '00000000' ? regra.ncm : ''),
     cfop: regra.cfop,
     cst_icms: cfg.crt === 1 ? '102' : regra.cst_icms,
     aliquota_icms: Number(regra.aliquota_icms) || 0,
@@ -278,7 +323,7 @@ export async function previa(admin: SupabaseClient, vendaIds: string[]) {
       } else {
         const q = Number(it.quantidade) || 1;
         const un = String(it.unidade || 'UN').toUpperCase().slice(0, 6);
-        itens.push({ ...base, codigo: ins?.codigo ? String(ins.codigo) : 'PROD', descricao: it.descricao || ins?.nome || 'Produto', unidade: un, quantidade: q, valor_total: r2(it.valor_total), unidade_trib: un, quantidade_trib: q, info: null });
+        itens.push({ ...base, ncm: soNumeros(ins?.ncm) || base.ncm, codigo: ins?.codigo ? String(ins.codigo) : 'PROD', descricao: it.descricao || ins?.nome || 'Produto', unidade: un, quantidade: q, valor_total: r2(it.valor_total), unidade_trib: un, quantidade_trib: q, info: null });
       }
     }
     if (sacas > 0) volumes = { quantidade: sacas, especie: 'Sacas', peso_liquido: r2(sacas * 60), peso_bruto: r2(sacas * 60) };
@@ -287,7 +332,13 @@ export async function previa(admin: SupabaseClient, vendaIds: string[]) {
   const aPrazo = vendas.some((vd) => (vd.parcelas ?? []).some((x: any) => x.data_vencimento && x.data_vencimento > vd.data) || (vd.parcelas ?? []).length > 1);
   const funrural = vendas.reduce((t, vd) => t + (Number(vd.funrural_valor) || 0), 0);
   const numeros = vendas.map((vd) => vd.numero);
-  const textos = [regra.texto_legal, funrural > 0 ? `FUNRURAL retido pelo adquirente: R$ ${moeda(funrural)}.` : '', numeros.length > 1 ? `Vendas nº ${numeros.join(', ')}.` : `Venda nº ${v.numero}.`].filter(Boolean);
+  const totalProdutos = itens.reduce((t, it) => t + (Number(it.valor_total) || 0), 0);
+  const perc = Number(regra.perc_tributos) || 0;
+  const observacao = String(regra.observacao ?? '')
+    .replace(/\{VALOR_TRIBUTOS\}/g, moeda(r2((totalProdutos * perc) / 100)))
+    .replace(/\{PERC_TRIBUTOS\}/g, perc.toLocaleString('pt-BR', { maximumFractionDigits: 2 }))
+    .trim();
+  const textos = [observacao, funrural > 0 ? `FUNRURAL retido pelo adquirente: R$ ${moeda(funrural)}.` : '', numeros.length > 1 ? `Vendas nº ${numeros.join(', ')}.` : `Venda nº ${v.numero}.`].filter(Boolean);
   const gv = vendas.find((vd) => vd.gta_numero) ?? v;
 
   const nota: NotaConferencia = {
@@ -450,7 +501,7 @@ export async function emitir(admin: SupabaseClient, vendaIds: string[], conf: No
     .from('nfe_notas')
     .update({
       situacao: 'enviando', chave, valor: s.vNF, dest_nome: conf.dest.nome, dest_doc: soNumeros(conf.dest.doc),
-      dados: { ...dados, conferencia: conf, vendas: ids }, xml: nfe, cstat: null, motivo: null, updated_at: new Date().toISOString(),
+      dados: { ...dados, conferencia: conf, vendas: ids, regras: 'V225' }, xml: nfe, cstat: null, motivo: null, updated_at: new Date().toISOString(),
     })
     .eq('id', notaId);
 

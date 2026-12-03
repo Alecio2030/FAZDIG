@@ -118,6 +118,10 @@ export default function DespesasClassificar() {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [lancandoTodos, setLancandoTodos] = useState(false);
+  // V227: gravou e não sobrou nada para conferir: volta sozinho para a foto do próximo documento
+  const [pedirFoto, setPedirFoto] = useState(0);
+  const itensRef = useRef<Item[]>([]);
+  itensRef.current = itens;
 
   // ---- contas de resultado (grau 4) da unidade: 3 = receitas, 4 = custos e despesas ----
   const carregarContas = useCallback(async (u: string): Promise<Conta[]> => {
@@ -222,14 +226,22 @@ export default function DespesasClassificar() {
       mudar(it.chave, (x) => ({ ...x, erro: msg }));
       return false;
     }
-    // lançamento novo igual a um já gravado (mesmo valor e data, e o mesmo documento ou a mesma pessoa): pergunta
-    if (!it.id && !emLote && (it.documento.trim() || it.pessoaId)) {
-      let q = supabase.from('lancamentos').select('numero, tipo').eq('valor', valor).eq('data_emissao', paraBanco(it.data)!);
-      q = it.documento.trim() ? q.eq('documento', it.documento.trim()) : q.eq('pessoa_id', it.pessoaId!);
+    // V227: lançamento novo com o mesmo valor e a mesma data de um já gravado nesta unidade (a pagar ou a receber igual): pergunta
+    if (!it.id) {
+      let q = supabase.from('lancamentos').select('numero, tipo, descricao').eq('tipo', it.tipo).eq('valor', valor).eq('data_emissao', paraBanco(it.data)!);
+      q = adm ? q.is('fazenda_id', null) : q.eq('fazenda_id', unidade);
       const { data: ig } = await q.limit(1);
       if (ig?.length) {
-        const ok = await perguntar('Lançamento repetido?', `Já existe o título nº ${ig[0].numero} (a ${ig[0].tipo}) com o mesmo valor, data e ${it.documento.trim() ? 'documento' : 'pessoa'}. Gravar mesmo assim?`, 'Gravar mesmo assim', 'Voltar');
-        if (!ok) return false;
+        const ok = await perguntar(
+          'Lançamento repetido?',
+          `Já existe o título nº ${ig[0].numero} a ${ig[0].tipo}, de ${formatarMoeda(valor)} em ${it.data}${ig[0].descricao ? ` (${ig[0].descricao})` : ''}. Gravar mesmo assim?`,
+          'Gravar mesmo assim',
+          'Não gravar',
+        );
+        if (!ok) {
+          mudar(it.chave, (x) => ({ ...x, erro: `Não gravado: igual ao título nº ${ig[0].numero}. Se for outro documento, toque em Gravar de novo e confirme; se for repetido, toque em Tirar da lista.` }));
+          return false;
+        }
       }
     }
     mudar(it.chave, (x) => ({ ...x, gravando: true, erro: null }));
@@ -253,9 +265,24 @@ export default function DespesasClassificar() {
       mudar(it.chave, (x) => ({ ...x, gravando: false, erro: m }));
       return false;
     }
-    const res = r as { id: string; numero: number; conta: string; a_classificar: boolean };
-    mudar(it.chave, (x) => ({ ...x, id: res.id, numero: res.numero, gravando: false, erro: null, avisos: [] }));
-    if (!emLote) setAviso(`${it.id ? 'Alterado' : 'Gravado'}: título nº ${res.numero} a ${it.tipo} – ${res.conta}.`);
+    const res = r as { id: string; numero: number; conta: string; a_classificar: boolean; abertura?: boolean; inicio?: string | null };
+    const obs = res.abertura
+      ? ` A data é anterior ao início do sistema (${doBanco(res.inicio ?? '')}): entrou como saldo de abertura (Patrimônio Líquido), fora do resultado.`
+      : '';
+    const texto = `${it.id ? 'Alterado' : 'Gravado'}: título nº ${res.numero} a ${it.tipo}, ${formatarMoeda(valor)} – ${res.conta}.${obs}`;
+    if (it.id) {
+      // alteração: fica na tela, marcada como gravada
+      mudar(it.chave, (x) => ({ ...x, id: res.id, numero: res.numero, gravando: false, erro: null, avisos: [] }));
+      if (!emLote) setAviso(texto);
+      return true;
+    }
+    // V227: lançamento novo gravado sai da tela (fica na Consulta); se não sobrou nenhum para conferir, pede a próxima foto
+    setItens((l) => l.filter((x) => x.chave !== it.chave));
+    if (!emLote) {
+      setAviso(texto);
+      setErro(null);
+      if (!itensRef.current.some((x) => !x.id && x.chave !== it.chave)) setPedirFoto((n) => n + 1);
+    }
     return true;
   }
 
@@ -271,6 +298,7 @@ export default function DespesasClassificar() {
     const falta = pend.length - ok;
     if (ok) setAviso(`${ok} ${ok === 1 ? 'lançamento gravado' : 'lançamentos gravados'} em Contas a pagar/receber.${falta ? ` Falta corrigir ${falta} (em vermelho).` : ''}`);
     else setErro('Nenhum foi gravado: corrija os que estão em vermelho.');
+    if (ok && !falta) setPedirFoto((n) => n + 1);
   }
 
   function excluir(it: Item) {
@@ -289,7 +317,7 @@ export default function DespesasClassificar() {
     if (pend.length && !(await perguntar('Lançamentos não gravados', `Há ${pend.length} lançamento(s) lido(s) e ainda não gravado(s). Descartar para abrir este?`, 'Descartar e abrir', 'Voltar'))) return;
     const { data: l, error } = await supabase
       .from('lancamentos')
-      .select('id, numero, tipo, fazenda_id, data_emissao, valor, conta_contabil_id, pessoa_id, descricao, documento, tipo_documento, arquivo_documento')
+      .select('id, numero, tipo, fazenda_id, data_emissao, valor, conta_contabil_id, conta_origem_id, abertura, pessoa_id, descricao, documento, tipo_documento, arquivo_documento')
       .eq('id', id)
       .maybeSingle();
     if (error || !l) return setErro(error ? traduzirErro(error) : 'Lançamento não encontrado.');
@@ -303,7 +331,7 @@ export default function DespesasClassificar() {
         tipo: x.tipo === 'receber' ? 'receber' : 'pagar',
         data: doBanco(x.data_emissao),
         valor: moedaParaCampo(Number(x.valor)),
-        contaId: x.conta_contabil_id,
+        contaId: x.abertura && x.conta_origem_id ? x.conta_origem_id : x.conta_contabil_id,
         pessoaId: x.pessoa_id,
         descricao: x.descricao ?? '',
         documento: x.documento ?? '',
@@ -364,6 +392,7 @@ export default function DespesasClassificar() {
         instrucao="Recibo, Pix, boleto, cupom, vale ou anotação com vários gastos. Enquadre o papel inteiro, com boa luz."
         dica="A IA lê cada lançamento e classifica o que conseguir; o que não souber vai para Outros a Classificar (999). Sem valor legível, a leitura é rejeitada."
         textoLendo="Lendo e classificando… (uns 15 segundos)"
+        pedirFoto={pedirFoto}
         extra={async () => ({ contas: contasRef.current.map((c) => ({ codigo: c.codigo, nome: c.nome })), hoje: hojeBanco() })}
         aoLer={(d, arq) => aplicarLeitura(d, arq)}
         aoErro={(m) => setErro(m)}
@@ -389,6 +418,7 @@ export default function DespesasClassificar() {
       <Botao titulo="+ Incluir lançamento" tipo="secundario" onPress={() => setItens((l) => [...l, itemVazio(contasRef.current, adm)])} />
       {pendentes > 1 && <Botao titulo={`Gravar todos (${pendentes})`} onPress={lancarTodos} carregando={lancandoTodos} />}
       {itens.length > 0 && pendentes === 0 && <Botao titulo="Limpar a tela" tipo="texto" onPress={() => (setItens([]), setAviso(null), setErro(null))} />}
+      <Text style={estilos.nota}>Ao gravar, o lançamento sai da tela (fica na Consulta) e a câmera abre sozinha para o próximo documento. Para parar, é só cancelar a foto.</Text>
       <Text style={estilos.nota}>
         Cada lançamento vai para Contas a pagar (despesa) ou Contas a receber (receita), com vencimento na própria data, e entra no resultado da fazenda pela conta escolhida. O pagamento ou o recebimento é feito
         depois, no Financeiro, como os outros títulos.
@@ -534,7 +564,10 @@ type Linha = {
   tipo_documento: string | null;
   situacao: string;
   arquivo_documento: string | null;
+  abertura: boolean;
+  created_at: string;
   conta: { codigo: string; nome: string } | null;
+  conta_ori: { codigo: string; nome: string } | null;
   pessoa: { nome: string } | null;
 };
 
@@ -543,6 +576,7 @@ function Consulta({ aoAlterar }: { aoAlterar: (id: string) => void }) {
   const { fazendas, fazendaAtiva, modoAdm } = useSessao();
   const naoParticular = fazendas.filter((f) => f.tipo !== 'particular');
   const [quem, setQuem] = useState<string[]>([modoAdm || !fazendaAtiva ? TODAS : fazendaAtiva.id]);
+  const [modo, setModo] = useState<string[]>(['ultimos']);
   const [mes, setMes] = useState(hojeBanco().slice(0, 7));
   const [so999, setSo999] = useState<string[]>([]);
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
@@ -554,16 +588,20 @@ function Consulta({ aoAlterar }: { aoAlterar: (id: string) => void }) {
     const ate = `${mes}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, '0')}`;
     let q = supabase
       .from('lancamentos')
-      .select('id, numero, tipo, fazenda_id, data_emissao, valor, descricao, documento, tipo_documento, situacao, arquivo_documento, conta:plano_contas!lancamentos_conta_contabil_id_fkey ( codigo, nome ), pessoa:pessoas ( nome )')
-      .eq('origem', 'foto_classificar')
-      .gte('data_emissao', `${mes}-01`)
-      .lte('data_emissao', ate);
+      .select(
+        'id, numero, tipo, fazenda_id, data_emissao, valor, descricao, documento, tipo_documento, situacao, arquivo_documento, abertura, created_at, conta:plano_contas!lancamentos_conta_contabil_id_fkey ( codigo, nome ), conta_ori:plano_contas!lancamentos_conta_origem_id_fkey ( codigo, nome ), pessoa:pessoas ( nome )',
+      )
+      .eq('origem', 'foto_classificar');
     if (quem[0] === ADM) q = q.is('fazenda_id', null);
     else if (quem[0] !== TODAS) q = q.eq('fazenda_id', quem[0]);
-    const { data, error } = await q.order('data_emissao', { ascending: false }).order('numero', { ascending: false });
+    // V227: "Últimos lançados" = pela hora em que foi gravado (recibos antigos têm data de outros meses)
+    const { data, error } =
+      modo[0] === 'mes'
+        ? await q.gte('data_emissao', `${mes}-01`).lte('data_emissao', ate).order('data_emissao', { ascending: false }).order('numero', { ascending: false })
+        : await q.order('created_at', { ascending: false }).limit(100);
     if (error) return setErro(/origem|tipo_documento/i.test(error.message ?? '') ? 'O banco ainda não tem a atualização da V226.' : traduzirErro(error));
     setLinhas((data as any[]) ?? []);
-  }, [mes, quem]);
+  }, [mes, quem, modo]);
 
   useFocusEffect(
     useCallback(() => {
@@ -572,29 +610,41 @@ function Consulta({ aoAlterar }: { aoAlterar: (id: string) => void }) {
     }, [carregar]),
   );
 
-  const vistas = (linhas ?? []).filter((l) => !so999.length || (l.conta?.codigo ?? '').endsWith('.999'));
+  const e999 = (l: Linha) => (l.conta?.codigo ?? '').endsWith('.999') || (l.abertura && (l.conta_ori?.codigo ?? '').endsWith('.999'));
+  const vistas = (linhas ?? []).filter((l) => !so999.length || e999(l));
   const totPagar = vistas.filter((l) => l.tipo === 'pagar').reduce((s, l) => s + Number(l.valor), 0);
   const totReceber = vistas.filter((l) => l.tipo === 'receber').reduce((s, l) => s + Number(l.valor), 0);
-  const qtd999 = (linhas ?? []).filter((l) => (l.conta?.codigo ?? '').endsWith('.999')).length;
+  const qtd999 = (linhas ?? []).filter(e999).length;
 
   return (
     <>
       <Escolha rotulo="De quem" opcoes={[{ valor: TODAS, rotulo: 'Todas' }, ...opcoesUnidade(naoParticular)]} valor={quem} aoMudar={(v) => v[0] && setQuem(v)} />
-      <View style={estilos.meses}>
-        <Pressable onPress={() => setMes(somarMes(mes, -1))} hitSlop={10} accessibilityLabel="Mês anterior" style={estilos.seta}>
-          <Ionicons name="chevron-back" size={26} color={cores.primaria} />
-        </Pressable>
-        <Text style={estilos.mes}>{textoMes(mes)}</Text>
-        <Pressable onPress={() => setMes(somarMes(mes, 1))} hitSlop={10} accessibilityLabel="Próximo mês" style={estilos.seta}>
-          <Ionicons name="chevron-forward" size={26} color={cores.primaria} />
-        </Pressable>
-      </View>
+      <Escolha
+        rotulo="Ver"
+        opcoes={[
+          { valor: 'ultimos', rotulo: 'Últimos lançados' },
+          { valor: 'mes', rotulo: 'Pelo mês da data' },
+        ]}
+        valor={modo}
+        aoMudar={(v) => v[0] && setModo(v)}
+      />
+      {modo[0] === 'mes' && (
+        <View style={estilos.meses}>
+          <Pressable onPress={() => setMes(somarMes(mes, -1))} hitSlop={10} accessibilityLabel="Mês anterior" style={estilos.seta}>
+            <Ionicons name="chevron-back" size={26} color={cores.primaria} />
+          </Pressable>
+          <Text style={estilos.mes}>{textoMes(mes)}</Text>
+          <Pressable onPress={() => setMes(somarMes(mes, 1))} hitSlop={10} accessibilityLabel="Próximo mês" style={estilos.seta}>
+            <Ionicons name="chevron-forward" size={26} color={cores.primaria} />
+          </Pressable>
+        </View>
+      )}
       <Escolha opcoes={[{ valor: 's', rotulo: `Só os a classificar (999)${linhas ? `: ${qtd999}` : ''}` }]} valor={so999} aoMudar={setSo999} multiplo />
       {erro && <Aviso tipo="erro" texto={erro} />}
       {!linhas ? (
         !erro && <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />
       ) : !vistas.length ? (
-        <Text style={estilos.nota}>Nenhum lançamento neste mês.</Text>
+        <Text style={estilos.nota}>{modo[0] === 'mes' ? 'Nenhum lançamento com data neste mês.' : 'Nenhum lançamento ainda.'}</Text>
       ) : (
         <>
           <View style={estilos.cartao}>
@@ -609,7 +659,7 @@ function Consulta({ aoAlterar }: { aoAlterar: (id: string) => void }) {
           </View>
           <Secao titulo={`${vistas.length} ${vistas.length === 1 ? 'lançamento' : 'lançamentos'}`} />
           {vistas.map((l) => {
-            const a999 = (l.conta?.codigo ?? '').endsWith('.999');
+            const a999 = (l.conta?.codigo ?? '').endsWith('.999') || (l.abertura && (l.conta_ori?.codigo ?? '').endsWith('.999'));
             return (
               <View key={l.id} style={estilos.cartao}>
                 <View style={estilos.topo}>
@@ -618,12 +668,21 @@ function Consulta({ aoAlterar }: { aoAlterar: (id: string) => void }) {
                   </Text>
                   <Text style={[estilos.valor, l.tipo === 'receber' && { color: cores.sucesso }]}>{formatarMoeda(Number(l.valor))}</Text>
                 </View>
-                {quem[0] === TODAS && <Text style={estilos.legenda}>{nomeUnidade(l.fazenda_id, fazendas)}</Text>}
-                {!!l.descricao && <Text style={estilos.texto}>{l.descricao}</Text>}
-                <Text style={[estilos.texto, a999 && { color: cores.erro, fontWeight: '700' }]}>
-                  {l.conta ? `${l.conta.codigo} ${l.conta.nome}` : 'Sem conta'}
-                  {a999 ? ' (a classificar)' : ''}
+                <Text style={estilos.legenda}>
+                  {quem[0] === TODAS ? `${nomeUnidade(l.fazenda_id, fazendas)} · ` : ''}lançado em {doBanco(l.created_at.slice(0, 10))}
                 </Text>
+                {!!l.descricao && <Text style={estilos.texto}>{l.descricao}</Text>}
+                {l.abertura ? (
+                  <Text style={[estilos.texto, a999 && { color: cores.erro, fontWeight: '700' }]}>
+                    Saldo de abertura (data antes do início do sistema){l.conta_ori ? ` · ${l.conta_ori.codigo} ${l.conta_ori.nome}` : ''}
+                    {a999 ? ' (a classificar)' : ''}
+                  </Text>
+                ) : (
+                  <Text style={[estilos.texto, a999 && { color: cores.erro, fontWeight: '700' }]}>
+                    {l.conta ? `${l.conta.codigo} ${l.conta.nome}` : 'Sem conta'}
+                    {a999 ? ' (a classificar)' : ''}
+                  </Text>
+                )}
                 <Text style={estilos.legenda}>
                   {[l.pessoa?.nome, l.tipo_documento ? `${NOME_DOC[l.tipo_documento] ?? l.tipo_documento}${l.documento ? ` ${l.documento}` : ''}` : l.documento, l.situacao === 'pago' ? 'pago/recebido' : 'em aberto']
                     .filter(Boolean)

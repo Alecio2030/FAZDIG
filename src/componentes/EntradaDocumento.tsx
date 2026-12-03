@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../lib/alerta';
 import { escolherImagem, reduzirImagemArquivo } from '../lib/fotos';
@@ -29,14 +29,22 @@ type Props = {
   aceitaArquivo?: boolean;
   /** V226: dados a mais para a leitura (ex.: a lista de contas da fazenda) */
   extra?: () => Promise<Record<string, unknown>>;
+  /** V227: cada vez que este número muda (> 0), abre a câmera (ou a galeria, o que foi usado da última vez) sem perguntar */
+  pedirFoto?: number;
 };
 
 /**
  * Quadro "entrada por foto de documento": câmera ou galeria, a IA lê e a tela abre preenchida para conferência.
  * Nunca grava nada: quem grava é o botão da própria tela.
  */
-export default function EntradaDocumento({ titulo, tipo, rotuloFoto = 'Foto do documento', instrucao = 'Enquadre o papel inteiro, com boa luz.', dica, textoLendo = 'Lendo o documento… (uns 10 segundos)', aoLer, aoXml, aoErro, aceitaArquivo, extra }: Props) {
+export default function EntradaDocumento({ titulo, tipo, rotuloFoto = 'Foto do documento', instrucao = 'Enquadre o papel inteiro, com boa luz.', dica, textoLendo = 'Lendo o documento… (uns 10 segundos)', aoLer, aoXml, aoErro, aceitaArquivo, extra, pedirFoto }: Props) {
   const [lendo, setLendo] = useState<string | null>(null);
+  // V227: lembra se a última foto veio da câmera ou da galeria, para pedir a próxima do mesmo jeito
+  const ultimaCamera = useRef(true);
+  useEffect(() => {
+    if (pedirFoto && pedirFoto > 0) lerFoto(ultimaCamera.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedirFoto]);
 
   function escolherFoto() {
     Alert.alert(rotuloFoto, instrucao, [
@@ -47,6 +55,7 @@ export default function EntradaDocumento({ titulo, tipo, rotuloFoto = 'Foto do d
   }
 
   async function lerFoto(camera: boolean) {
+    ultimaCamera.current = camera;
     try {
       const r = await escolherImagem(camera, { quality: 0.7 });
       if ('negado' in r) return aoErro(camera ? 'Sem permissão para usar a câmera. Libere nos Ajustes do celular.' : 'Sem permissão para abrir as fotos. Libere nos Ajustes do celular.');

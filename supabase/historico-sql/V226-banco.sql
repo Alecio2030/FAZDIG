@@ -77,10 +77,13 @@ begin
       arquivo_documento = coalesce(nullif(p->>'arquivo_documento',''), arquivo_documento), observacoes = nullif(trim(p->>'observacoes'),'')
     where id = v_id;
   end if;
-  return json_build_object('id', v_id, 'numero', v_num, 'conta', v_c.codigo || ' ' || v_c.nome, 'a_classificar', v_c.codigo like '%.999');
+  -- V227: devolve a conta que ficou gravada (data anterior ao início do sistema vai para o saldo de abertura, no PL)
+  select c.* into v_c from lancamentos x join plano_contas c on c.id = x.conta_contabil_id where x.id = v_id;
+  return json_build_object('id', v_id, 'numero', v_num, 'conta', v_c.codigo || ' ' || v_c.nome, 'a_classificar', v_c.codigo like '%.999',
+    'abertura', (select abertura from lancamentos where id = v_id), 'inicio', public.inicio_sistema());
 end $$;
 
 grant execute on function public.conta_a_classificar(uuid, text) to authenticated;
 grant execute on function public.salvar_lanc_classificar(jsonb) to authenticated;
 
-select 'V226 ok | lancamentos.tipo_documento/origem, conta_a_classificar, salvar_lanc_classificar' as conferencia;
+select 'V226/V227 ok | lancamentos.tipo_documento/origem, conta_a_classificar, salvar_lanc_classificar' as conferencia;

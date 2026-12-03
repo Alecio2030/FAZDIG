@@ -20,7 +20,6 @@ import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBanco, hojeBR, paraBanco } from '../../lib/datas';
 import { formatarMoeda, lerNumero, moedaParaCampo } from '../../lib/formatos';
 import { abrirFotoDocumento, fornecedorPeloDocumento } from '../../lib/documentos';
-import { excluirComEstorno } from '../../lib/excluir';
 import { perguntar } from '../../lib/perguntar';
 import { somarMes, textoMes } from '../../lib/imobilizado';
 import { cores, tam } from '../../tema';
@@ -52,6 +51,9 @@ type Item = {
   documento: string;
   tipoDoc: string[];
   arquivo: string | null;
+  /** V228: já pago/recebido: dá a baixa na hora no caixa/banco */
+  pago: boolean;
+  bancoId: string | null;
   avisos: string[];
   erro: string | null;
   gravando: boolean;
@@ -85,7 +87,7 @@ function contaEspelho(codigo: string, contas: Conta[]): string | null {
   })?.id ?? null;
 }
 
-function itemVazio(contas: Conta[], adm: boolean): Item {
+function itemVazio(contas: Conta[], adm: boolean, pag: { pago: boolean; bancoId: string | null }): Item {
   return {
     chave: novaChave(),
     id: null,
@@ -99,6 +101,8 @@ function itemVazio(contas: Conta[], adm: boolean): Item {
     documento: '',
     tipoDoc: [],
     arquivo: null,
+    pago: pag.pago,
+    bancoId: pag.bancoId,
     avisos: [],
     erro: null,
     gravando: false,
@@ -122,6 +126,8 @@ export default function DespesasClassificar() {
   const [pedirFoto, setPedirFoto] = useState(0);
   const itensRef = useRef<Item[]>([]);
   itensRef.current = itens;
+  // V228: "Já pago" e o caixa/banco do último lançamento gravado valem para os próximos
+  const ultimoPag = useRef<{ pago: boolean; bancoId: string | null }>({ pago: false, bancoId: null });
 
   // ---- contas de resultado (grau 4) da unidade: 3 = receitas, 4 = custos e despesas ----
   const carregarContas = useCallback(async (u: string): Promise<Conta[]> => {
@@ -203,6 +209,8 @@ export default function DespesasClassificar() {
         documento: typeof x.numero_documento === 'string' ? x.numero_documento.trim().slice(0, 60) : '',
         tipoDoc: td,
         arquivo,
+        pago: ultimoPag.current.pago,
+        bancoId: ultimoPag.current.bancoId,
         avisos,
         erro: null,
         gravando: false,
@@ -222,6 +230,7 @@ export default function DespesasClassificar() {
     if (valor <= 0) msg = 'Informe o valor.';
     else if (!dataValida(it.data)) msg = 'Data inválida.';
     else if ((paraBanco(it.data) ?? '') > hojeBanco()) msg = 'A data não pode ser futura.';
+    else if (it.pago && !it.bancoId) msg = it.tipo === 'pagar' ? 'Já pago: escolha o caixa ou o banco de onde saiu o dinheiro.' : 'Já recebido: escolha o caixa ou o banco em que o dinheiro entrou.';
     if (msg) {
       mudar(it.chave, (x) => ({ ...x, erro: msg }));
       return false;
@@ -258,6 +267,8 @@ export default function DespesasClassificar() {
         documento: it.documento,
         tipo_documento: it.tipoDoc[0] ?? null,
         arquivo_documento: it.arquivo ?? '',
+        pago: it.pago,
+        conta_bancaria_id: it.pago ? it.bancoId : null,
       },
     });
     if (error) {
@@ -265,10 +276,13 @@ export default function DespesasClassificar() {
       mudar(it.chave, (x) => ({ ...x, gravando: false, erro: m }));
       return false;
     }
-    const res = r as { id: string; numero: number; conta: string; a_classificar: boolean; abertura?: boolean; inicio?: string | null };
-    const obs = res.abertura
-      ? ` A data é anterior ao início do sistema (${doBanco(res.inicio ?? '')}): entrou como saldo de abertura (Patrimônio Líquido), fora do resultado.`
-      : '';
+    const res = r as { id: string; numero: number; conta: string; a_classificar: boolean; pago?: boolean; baixa?: string | null };
+    const obs = res.pago
+      ? res.baixa === 'pendente'
+        ? ` ${it.tipo === 'pagar' ? 'O pagamento' : 'O recebimento'} ficou aguardando a confirmação do dono.`
+        : ` Já ${it.tipo === 'pagar' ? 'saiu do' : 'entrou no'} caixa/banco.`
+      : ` Em aberto no Contas a ${it.tipo}.`;
+    ultimoPag.current = { pago: it.pago, bancoId: it.bancoId };
     const texto = `${it.id ? 'Alterado' : 'Gravado'}: título nº ${res.numero} a ${it.tipo}, ${formatarMoeda(valor)} – ${res.conta}.${obs}`;
     if (it.id) {
       // alteração: fica na tela, marcada como gravada
@@ -302,10 +316,10 @@ export default function DespesasClassificar() {
   }
 
   function excluir(it: Item) {
-    perguntar('Excluir lançamento', `Excluir o título nº ${it.numero} (a ${it.tipo})? Sai do Contas a ${it.tipo} e do resultado.`, 'Excluir', 'Voltar').then(async (ok) => {
+    perguntar('Excluir lançamento', `Excluir o título nº ${it.numero} (a ${it.tipo})? Sai do Contas a ${it.tipo} e do resultado${it.pago ? '; o pagamento feito aqui é estornado' : ''}.`, 'Excluir', 'Voltar').then(async (ok) => {
       if (!ok || !it.id) return;
-      const { erro: e } = await excluirComEstorno(() => supabase.rpc('excluir_titulo', { p_id: it.id }), 'id', String(it.id));
-      if (e) return mudar(it.chave, (x) => ({ ...x, erro: e }));
+      const { error: e } = await supabase.rpc('excluir_lanc_classificar', { p_id: it.id });
+      if (e) return mudar(it.chave, (x) => ({ ...x, erro: traduzirErro(e) }));
       setItens((l) => l.filter((x) => x.chave !== it.chave));
       setAviso(`Título nº ${it.numero} excluído.`);
     });
@@ -317,7 +331,7 @@ export default function DespesasClassificar() {
     if (pend.length && !(await perguntar('Lançamentos não gravados', `Há ${pend.length} lançamento(s) lido(s) e ainda não gravado(s). Descartar para abrir este?`, 'Descartar e abrir', 'Voltar'))) return;
     const { data: l, error } = await supabase
       .from('lancamentos')
-      .select('id, numero, tipo, fazenda_id, data_emissao, valor, conta_contabil_id, conta_origem_id, abertura, pessoa_id, descricao, documento, tipo_documento, arquivo_documento')
+      .select('id, numero, tipo, fazenda_id, data_emissao, valor, conta_contabil_id, conta_origem_id, abertura, pessoa_id, descricao, documento, tipo_documento, arquivo_documento, situacao, conta_bancaria_id')
       .eq('id', id)
       .maybeSingle();
     if (error || !l) return setErro(error ? traduzirErro(error) : 'Lançamento não encontrado.');
@@ -337,6 +351,8 @@ export default function DespesasClassificar() {
         documento: x.documento ?? '',
         tipoDoc: x.tipo_documento ? [x.tipo_documento] : [],
         arquivo: x.arquivo_documento ?? null,
+        pago: x.situacao === 'pago' || x.situacao === 'parcial',
+        bancoId: x.conta_bancaria_id ?? null,
         avisos: [],
         erro: null,
         gravando: false,
@@ -415,7 +431,7 @@ export default function DespesasClassificar() {
         />
       ))}
 
-      <Botao titulo="+ Incluir lançamento" tipo="secundario" onPress={() => setItens((l) => [...l, itemVazio(contasRef.current, adm)])} />
+      <Botao titulo="+ Incluir lançamento" tipo="secundario" onPress={() => setItens((l) => [...l, itemVazio(contasRef.current, adm, ultimoPag.current)])} />
       {pendentes > 1 && <Botao titulo={`Gravar todos (${pendentes})`} onPress={lancarTodos} carregando={lancandoTodos} />}
       {itens.length > 0 && pendentes === 0 && <Botao titulo="Limpar a tela" tipo="texto" onPress={() => (setItens([]), setAviso(null), setErro(null))} />}
       <Text style={estilos.nota}>Ao gravar, o lançamento sai da tela (fica na Consulta) e a câmera abre sozinha para o próximo documento. Para parar, é só cancelar a foto.</Text>
@@ -450,6 +466,10 @@ function CartaoLancamento({
 }) {
   const conta = contas.find((c) => c.id === it.contaId);
   const aClassificar = !!conta && conta.codigo.endsWith('.999');
+  const carregarBancos = useCallback(async (): Promise<ItemLista[]> => {
+    const d = await consulta<any[]>(supabase.from('contas_bancarias').select('id, nome, banco').eq('ativa', true).order('nome'));
+    return d.map((c) => ({ id: c.id, titulo: c.nome, detalhe: c.banco }));
+  }, []);
   const carregarContas = useCallback(
     async (): Promise<ItemLista[]> =>
       contas.filter((c) => c.codigo.startsWith(prefixo(it.tipo))).map((c) => ({ id: c.id, titulo: `${c.codigo} ${c.nome}`, detalhe: c.codigo.endsWith('.999') ? 'Despesa a classificar' : null })),
@@ -524,6 +544,23 @@ function CartaoLancamento({
         </View>
       </View>
       <Text style={estilos.legenda}>NF nota fiscal · RC recibo · PX Pix · BL boleto · OD outro documento</Text>
+      <Escolha
+        rotulo="Situação"
+        opcoes={[
+          { valor: 'aberto', rotulo: it.tipo === 'pagar' ? 'A pagar (em aberto)' : 'A receber (em aberto)' },
+          { valor: 'pago', rotulo: it.tipo === 'pagar' ? 'Já pago' : 'Já recebido' },
+        ]}
+        valor={[it.pago ? 'pago' : 'aberto']}
+        aoMudar={(v) => v[0] && mudar((x) => ({ ...x, pago: v[0] === 'pago' }))}
+      />
+      {it.pago && (
+        <SeletorLista
+          rotulo={it.tipo === 'pagar' ? 'Saiu de (caixa ou banco) *' : 'Entrou em (caixa ou banco) *'}
+          valorId={it.bancoId}
+          aoMudar={(id) => mudar((x) => ({ ...x, bancoId: id }))}
+          carregar={carregarBancos}
+        />
+      )}
 
       {it.erro && <Aviso tipo="erro" texto={it.erro} />}
       <View style={estilos.acoes}>

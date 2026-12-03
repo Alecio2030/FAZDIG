@@ -27,13 +27,15 @@ type Props = {
   aoErro: (msg: string) => void;
   /** V166: botão para escolher um arquivo (PDF ou imagem) do computador ou do celular */
   aceitaArquivo?: boolean;
+  /** V226: dados a mais para a leitura (ex.: a lista de contas da fazenda) */
+  extra?: () => Promise<Record<string, unknown>>;
 };
 
 /**
  * Quadro "entrada por foto de documento": câmera ou galeria, a IA lê e a tela abre preenchida para conferência.
  * Nunca grava nada: quem grava é o botão da própria tela.
  */
-export default function EntradaDocumento({ titulo, tipo, rotuloFoto = 'Foto do documento', instrucao = 'Enquadre o papel inteiro, com boa luz.', dica, textoLendo = 'Lendo o documento… (uns 10 segundos)', aoLer, aoXml, aoErro, aceitaArquivo }: Props) {
+export default function EntradaDocumento({ titulo, tipo, rotuloFoto = 'Foto do documento', instrucao = 'Enquadre o papel inteiro, com boa luz.', dica, textoLendo = 'Lendo o documento… (uns 10 segundos)', aoLer, aoXml, aoErro, aceitaArquivo, extra }: Props) {
   const [lendo, setLendo] = useState<string | null>(null);
 
   function escolherFoto() {
@@ -51,7 +53,7 @@ export default function EntradaDocumento({ titulo, tipo, rotuloFoto = 'Foto do d
       if (!r.foto) return;
       const a = r.foto;
       setLendo(textoLendo);
-      const res = await lerFotoDocumento(tipo, a.base64, a.mimeType);
+      const res = await lerFotoDocumento(tipo, a.base64, a.mimeType, extra ? await extra() : undefined);
       if ('erro' in res) aoErro(`${res.erro} Você pode tentar de novo ou digitar.`);
       else await aoLer(res.dados, res.arquivo, 'foto');
     } catch (e: any) {
@@ -74,7 +76,7 @@ export default function EntradaDocumento({ titulo, tipo, rotuloFoto = 'Foto do d
       // imagem de arquivo vem do tamanho original (vários MB): reduz como a da câmera
       const reduzida = formato.startsWith('image/') ? await reduzirImagemArquivo(a.uri) : null;
       const base64 = reduzida ? reduzida.base64 : await arquivoParaBase64(a.uri);
-      const res = await lerFotoDocumento(tipo, base64, reduzida ? reduzida.mimeType : formato);
+      const res = await lerFotoDocumento(tipo, base64, reduzida ? reduzida.mimeType : formato, extra ? await extra() : undefined);
       if ('erro' in res) aoErro(`${res.erro} Você pode tentar de novo ou digitar.`);
       else await aoLer(res.dados, res.arquivo, 'foto');
     } catch (e: any) {

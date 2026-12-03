@@ -50,7 +50,7 @@ const MODELO = 'claude-sonnet-5-5';
 const MODELO_RESERVA = 'claude-haiku-4-5-20251001';
 
 /** Pasta do Storage por tipo de documento. */
-const PASTAS: Record<string, string> = { nota_fiscal: 'notas', bem: 'bens', comprovante: 'comprovantes' };
+const PASTAS: Record<string, string> = { nota_fiscal: 'notas', bem: 'bens', comprovante: 'comprovantes', despesas_foto: 'despesas' };
 
 const PROMPTS: Record<string, string> = {
   nota_fiscal: `Você lê a foto de um documento de compra de uma fazenda: DANFE (nota fiscal eletrônica), DACTE (conhecimento de transporte eletrônico, CT-e: o frete cobrado à parte), conta de energia, água ou telefone, recibo ou boleto.
@@ -89,6 +89,33 @@ Regras:
 - "valor_total" da nota = "V. TOTAL DA NOTA" (quadro Cálculo do Imposto). Confira: soma dos itens + frete + seguro + outras despesas + IPI + ICMS-ST − desconto ≈ valor total da nota; se não bater, releia os itens.
 - DACTE (o papel traz "DACTE" ou "Documento Auxiliar do Conhecimento de Transporte Eletrônico"): "tipo_documento" = "cte". "emitente" = a TRANSPORTADORA (quadro do alto, ao lado do logotipo). "destinatario" = o TOMADOR DO SERVIÇO (quem paga o frete); se o quadro do tomador não existir, o DESTINATÁRIO. "numero" e "serie" = os do CT-e. "chave" = a chave de acesso do CT-e (embaixo do código de barras). "itens" = UM item só: "descricao": "Frete", "quantidade": 1, "valor_unitario" e "valor_total" = VALOR TOTAL DO SERVIÇO (ou VALOR TOTAL DA PRESTAÇÃO), "valor_icms" = VALOR DO ICMS do quadro de impostos (null se isento ou vazio); os componentes do frete (frete peso, pedágio, etc.) NÃO viram itens. "frete", "seguro", "outras_despesas" e "desconto" ficam null. "valor_total" = VALOR A RECEBER (ou o valor total do serviço). "notas_transportadas" = cada linha do quadro DOCUMENTOS ORIGINÁRIOS: "chave" = a chave de 44 dígitos da NF-e transportada, só os dígitos e só se inteira e legível (senão null); "numero" = o número da nota, se estiver escrito (senão null). Nunca invente chave.
 - Em qualquer documento que não seja DACTE, "notas_transportadas" fica [].
+- "legivel" é false só se não der para ler quase nada.`,
+
+  // V226: Mais › Despesas a classificar. Papel sem nota fiscal (recibo, Pix, boleto, cupom, vale, anotação de caderno):
+  // pode ter um ou vários lançamentos na mesma foto. A lista de contas da fazenda vem junto, no fim do pedido.
+  despesas_foto: `Você lê a foto (ou print) de um ou mais documentos de despesa ou receita de uma fazenda, quase sempre SEM nota fiscal: recibo, comprovante de Pix ou transferência, boleto, cupom, vale, nota de balcão, conta, ou uma anotação à mão (caderno, papel) com vários gastos.
+Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem crases, neste formato:
+{"legivel": true|false,
+ "lancamentos": [{"data": "aaaa-mm-dd"|null,
+   "valor": number|null,
+   "natureza": "pagar"|"receber",
+   "favorecido": {"nome": string|null, "cnpj_cpf": string|null},
+   "referente": string|null,
+   "numero_documento": string|null,
+   "tipo_documento": "NF"|"RC"|"PX"|"BL"|"OD"|null,
+   "conta_codigo": string|null}],
+ "nao_lido": [string]}
+Regras:
+- Cada documento, ou cada linha de gasto de uma anotação, é UM lançamento. Não junte gastos diferentes nem repita o mesmo.
+- "valor": o valor pago ou recebido daquele lançamento. Números com ponto decimal (1234.56), sem separador de milhar. Se o valor estiver ilegível, cortado ou duvidoso, "valor" fica null (NUNCA invente nem complete números).
+- "data": a data do pagamento ou do documento; null se não estiver escrita ou legível. Ano com 2 dígitos = 20xx.
+- "natureza": "pagar" quando a fazenda/produtor PAGOU ou deve pagar (despesa); "receber" quando a fazenda RECEBEU ou vai receber (ex.: recibo assinado pelo produtor recebendo de alguém, Pix recebido).
+- "favorecido": a outra parte. Na despesa, QUEM RECEBEU o dinheiro (prestador, loja, beneficiário do Pix/boleto); na receita, quem pagou. Nunca o próprio produtor. CNPJ/CPF dígito a dígito, null se duvidoso.
+- "referente": a que se refere, curto e em português simples (ex.: "conserto da cerca", "frete de calcário", "diária de roçada", "almoço da equipe"). null se não der para saber.
+- "numero_documento": número do recibo, da nota, do boleto, ou o ID da transação do Pix; null se não houver.
+- "tipo_documento": NF = nota fiscal ou cupom fiscal; RC = recibo; PX = comprovante de Pix ou transferência; BL = boleto; OD = outro documento (anotação, vale, nota de balcão, conta). null se não souber.
+- "conta_codigo": escolha na LISTA DE CONTAS abaixo a conta que melhor classifica o lançamento, SÓ se tiver segurança pelo que está escrito (despesa = contas que começam com 4; receita = contas que começam com 3). Se não tiver segurança, null (o sistema põe em "Outros a Classificar"). Nunca use conta fora da lista.
+- O que não conseguir ler vai em "nao_lido" (em português).
 - "legivel" é false só se não der para ler quase nada.`,
 
   comprovante: `Você lê a foto (ou print) de um comprovante de pagamento: boleto pago, Pix, TED/DOC, débito em conta ou recibo.
@@ -147,7 +174,7 @@ Deno.serve(async (req: Request) => {
   const chave = Deno.env.get('ANTHROPIC_API_KEY');
   if (!chave) return resposta({ erro: 'A leitura por foto ainda não está ligada: falta cadastrar a chave da IA (ANTHROPIC_API_KEY) nos Secrets do Supabase.' }, 503);
 
-  let corpo: { tipo?: string; imagem?: string; formato?: string; comprador?: string[] };
+  let corpo: { tipo?: string; imagem?: string; formato?: string; comprador?: string[]; contas?: { codigo: string; nome: string }[]; hoje?: string };
   try {
     corpo = await req.json();
   } catch {
@@ -173,6 +200,16 @@ Deno.serve(async (req: Request) => {
   const textoPrompt = comprador.length
     ? `${prompt}\n- O COMPRADOR/PAGADOR (destinatário da nota, tomador do frete, pagador do boleto) é o produtor: CPF/CNPJ ${comprador.join(', ')}. Esses números NUNCA são do emitente nem do beneficiário; se só encontrar esses, deixe o CPF/CNPJ do emitente/beneficiário null.`
     : prompt;
+  // V226: a lista de contas da unidade (só código e nome, até 400 contas) para a IA classificar
+  const contas = (Array.isArray(corpo.contas) ? corpo.contas : [])
+    .filter((c) => c && typeof c.codigo === 'string' && /^[34](\.\d{1,3}){1,4}$/.test(c.codigo) && typeof c.nome === 'string')
+    .slice(0, 400)
+    .map((c) => `${c.codigo} ${c.nome.replace(/[\r\n]+/g, ' ').slice(0, 80)}`);
+  const hoje = /^\d{4}-\d{2}-\d{2}$/.test(corpo.hoje ?? '') ? corpo.hoje : new Date().toISOString().slice(0, 10);
+  const textoFinal =
+    tipo === 'despesas_foto'
+      ? `${textoPrompt}\n- Hoje é ${hoje}: nenhuma data pode ser futura.\nLISTA DE CONTAS (código e nome):\n${contas.length ? contas.join('\n') : '(nenhuma: deixe "conta_codigo" null)'}`
+      : textoPrompt;
 
   // Modelo mais preciso para números; se não estiver disponível na conta, volta para o Haiku.
   const chamar = (modelo: string) =>
@@ -187,7 +224,7 @@ Deno.serve(async (req: Request) => {
             role: 'user',
             content: [
               { type: 'image', source: { type: 'base64', media_type: formato, data: corpo.imagem } },
-              { type: 'text', text: textoPrompt },
+              { type: 'text', text: textoFinal },
             ],
           },
         ],
@@ -228,6 +265,6 @@ Deno.serve(async (req: Request) => {
     const dados = JSON.parse(limpo.slice(ini, fim + 1));
     return resposta({ dados, arquivo, uso: d.usage ?? null, modelo: d.model ?? null });
   } catch {
-    return resposta({ dados: { legivel: false, itens: [], nao_lido: ['tudo'] }, arquivo, uso: d.usage ?? null });
+    return resposta({ dados: { legivel: false, itens: [], lancamentos: [], nao_lido: ['tudo'] }, arquivo, uso: d.usage ?? null });
   }
 });

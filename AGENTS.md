@@ -20,6 +20,7 @@ Leia antes de mexer no código. Estas regras foram definidas pelo dono do sistem
 - Usar ao máximo dados disponíveis em órgãos públicos ou privados, evitar criar custos (R$) para o produtor e usar as melhores tecnologias.
 - Sistema **gerencial, não contábil**: gera os dados por fazenda; a contabilidade apanha os dados exportados.
 - O plano de contas é só estrutura de referência: **nenhuma tela pede conta contábil**; o sistema classifica sozinho.
+  Exceção pedida pelo dono (V226): **Mais › Despesas a classificar** (documento sem nota fiscal, por foto) mostra e deixa trocar a conta; o que a IA não souber vai para "Outros a Classificar" (4.NN.01.999 na fazenda, 4.50.10.999 no Administrativo; receitas no 3).
 
 ## Estrutura Grupo / fazendas
 

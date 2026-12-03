@@ -31,7 +31,7 @@ export async function documentosComprador(): Promise<string[]> {
 }
 
 /** Manda a foto para a função ler-documento (a IA lê no servidor). Vai junto o CPF/CNPJ do comprador, para a IA não confundir. */
-export async function lerFotoDocumento(tipo: string, base64: string, formato: string): Promise<{ dados: any; arquivo: string | null } | { erro: string }> {
+export async function lerFotoDocumento(tipo: string, base64: string, formato: string, extra?: Record<string, unknown>): Promise<{ dados: any; arquivo: string | null } | { erro: string }> {
   const comprador = (await documentosComprador().catch(() => [] as string[])).map(mascaraCpfCnpj);
   // laudo de análise de solo/foliar: quem lê é o agrônomo virtual (função própria)
   const { data: d, error } =
@@ -39,7 +39,7 @@ export async function lerFotoDocumento(tipo: string, base64: string, formato: st
       ? await supabase.functions.invoke('agronomo', { body: { acao: 'ler_laudo', imagem: base64, formato } })
       : tipo === 'classificacao_cafe'
         ? await supabase.functions.invoke('ler-classificacao', { body: { imagem: base64, formato } })
-        : await supabase.functions.invoke('ler-documento', { body: { tipo, imagem: base64, formato, comprador } });
+        : await supabase.functions.invoke('ler-documento', { body: { ...(extra ?? {}), tipo, imagem: base64, formato, comprador } });
   if (error) {
     let msg = 'Não foi possível ler a foto agora.';
     try {

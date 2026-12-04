@@ -50,9 +50,18 @@ const MODELO = 'claude-sonnet-5-5';
 const MODELO_RESERVA = 'claude-haiku-4-5-20251001';
 
 /** Pasta do Storage por tipo de documento. */
-const PASTAS: Record<string, string> = { nota_fiscal: 'notas', bem: 'bens', comprovante: 'comprovantes', despesas_foto: 'despesas' };
+const PASTAS: Record<string, string> = { nota_fiscal: 'notas', bem: 'bens', comprovante: 'comprovantes', despesas_foto: 'despesas', painel: 'frota' };
 
 const PROMPTS: Record<string, string> = {
+  // V229: foto do painel do veículo ou da máquina (Frota › Uso): só o número do hodômetro ou do horímetro
+  painel: `Você lê a foto do painel de um veículo, trator ou máquina para pegar o HODÔMETRO (km rodados no total) ou o HORÍMETRO (horas de motor no total).
+Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem crases, neste formato:
+{"legivel": true|false, "medidor": "km"|"horas"|null, "leitura": number|null, "nivel_tanque": "reserva"|"1/4"|"1/2"|"3/4"|"cheio"|null, "nao_lido": [string]}
+Regras:
+- Use o total (ODO / hodômetro total ou horímetro), NUNCA o parcial (TRIP A/B), a velocidade, o giro (rpm) nem a autonomia.
+- "leitura" é número com ponto decimal (ex.: 45321 ou 2140.5). O décimo do horímetro costuma ser o último dígito, de outra cor: inclua como casa decimal.
+- "nivel_tanque": pelo marcador de combustível, se aparecer; senão null.
+- Não invente: se não der para ler o número com segurança, "leitura" null e "leitura" em "nao_lido".`,
   nota_fiscal: `Você lê a foto de um documento de compra de uma fazenda: DANFE (nota fiscal eletrônica), DACTE (conhecimento de transporte eletrônico, CT-e: o frete cobrado à parte), conta de energia, água ou telefone, recibo ou boleto.
 Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem crases, neste formato:
 {"legivel": true|false,

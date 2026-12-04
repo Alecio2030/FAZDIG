@@ -120,6 +120,7 @@ import ManutencaoForm from '../telas/frota/ManutencaoForm';
 import LeituraForm from '../telas/frota/LeituraForm';
 import FrotaRelatorio from '../telas/frota/FrotaRelatorio';
 import FreteForm from '../telas/frota/FreteForm';
+import UsoForm from '../telas/frota/UsoForm';
 import RegistroLancamentos from '../telas/RegistroLancamentos';
 import CopiaSeguranca from '../telas/CopiaSeguranca';
 import NotaFiscalConfig from '../telas/NotaFiscalConfig';
@@ -369,6 +370,7 @@ export default function Navegacao() {
             <Pilha.Screen name="LeituraForm" component={P(LeituraForm)} options={{ title: 'Atualizar km ou horas' }} />
             <Pilha.Screen name="FrotaRelatorio" component={P(FrotaRelatorio)} options={{ title: 'Gastos da frota' }} />
             <Pilha.Screen name="FreteForm" component={P(FreteForm)} options={{ title: 'Fretes' }} />
+            <Pilha.Screen name="UsoForm" component={P(UsoForm)} options={{ title: 'Uso de veículos e máquinas' }} />
             <Pilha.Screen name="RegistroLancamentos" component={P(RegistroLancamentos)} options={{ title: 'Auditoria' }} />
             <Pilha.Screen name="CopiaSeguranca" component={P(CopiaSeguranca)} options={{ title: 'Cópia de segurança' }} />
             <Pilha.Screen name="NotaFiscalConfig" component={P(NotaFiscalConfig)} options={{ title: 'Nota fiscal (NF-e)' }} />

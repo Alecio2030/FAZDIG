@@ -117,6 +117,8 @@ export type PilhaParams = {
   LeituraForm: { veiculoId?: string } | undefined;
   FrotaRelatorio: undefined;
   FreteForm: ({ id?: string; veiculoId?: string } & Abertura) | undefined;
+  /** V229: uso de veículos e máquinas (próprio, cedido, serviço de terceiro e particular) */
+  UsoForm: ({ id?: string; veiculoId?: string } & Abertura) | undefined;
   // V122: só para o dono e o administrador
   /** Quem lançou o quê, por período e por pessoa */
   RegistroLancamentos: undefined;

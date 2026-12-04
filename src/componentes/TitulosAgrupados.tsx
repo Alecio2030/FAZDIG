@@ -1,0 +1,173 @@
+import React, { useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Botao from './Botao';
+import Busca from './Busca';
+import CampoData from './CampoData';
+import Escolha from './Escolha';
+import Lista from './Lista';
+import Secao from './Secao';
+import { dataValida, hojeBR, hojeBanco, paraBanco } from '../lib/datas';
+import { formatarMoeda } from '../lib/formatos';
+import { limparBusca } from '../lib/useBusca';
+import { origemTitulo, saldoTitulo, um, type TipoTitulo, type Titulo } from '../lib/titulos';
+import { cores, tam } from '../tema';
+
+type Modo = 'periodo' | 'pessoa' | 'tipo';
+type Grupo = { chave: string; nome: string; detalhe: string; titulos: Titulo[]; total: number; vencido: number };
+
+/**
+ * V232: as contas em aberto do Contas a pagar / a receber vistas de três jeitos:
+ *  - por período (vencimentos de... até..., abre no dia de hoje),
+ *  - por fornecedor (ou cliente): todos com o total em aberto, o maior primeiro; tocando, abre os títulos dele,
+ *  - por tipo: pela natureza da despesa (ou receita), com a origem (compra, financiamento...) em cada título.
+ */
+export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Titulo[] | null; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode }) {
+  const receber = tipo === 'receber';
+  const [modo, setModo] = useState<string[]>(['periodo']);
+  const [de, setDe] = useState(hojeBR());
+  const [ate, setAte] = useState(hojeBR());
+  const [filtro, setFiltro] = useState('');
+  const [aberto, setAberto] = useState<string | null>(null);
+  const hoje = hojeBanco();
+  const m = modo[0] as Modo;
+  const soma = (l: Titulo[]) => l.reduce((s, t) => s + saldoTitulo(t), 0);
+
+  const grupos = useMemo<Grupo[]>(() => {
+    if (!abertos || m === 'periodo') return [];
+    const mapa = new Map<string, Grupo>();
+    for (const t of abertos) {
+      const nome =
+        m === 'pessoa' ? (um(t.pessoa)?.nome as string | undefined) ?? (receber ? 'Sem cliente informado' : 'Sem fornecedor informado') : (um(t.conta)?.nome as string | undefined) ?? 'Sem tipo';
+      const chave = m === 'pessoa' ? t.pessoa_id ?? '-' : nome;
+      const g = mapa.get(chave) ?? { chave, nome, detalhe: '', titulos: [], total: 0, vencido: 0 };
+      g.titulos.push(t);
+      g.total += saldoTitulo(t);
+      if (t.data_vencimento < hoje) g.vencido += saldoTitulo(t);
+      mapa.set(chave, g);
+    }
+    const lst = [...mapa.values()];
+    for (const g of lst) {
+      g.titulos.sort((a, b) => (a.data_vencimento < b.data_vencimento ? -1 : a.data_vencimento > b.data_vencimento ? 1 : a.numero - b.numero));
+      const origens = [...new Set(g.titulos.map(origemTitulo))];
+      g.detalhe = `${g.titulos.length} ${g.titulos.length === 1 ? 'título' : 'títulos'}${m === 'pessoa' ? ` · ${origens.join(', ')}` : ''}`;
+    }
+    return lst.sort((a, b) => b.total - a.total);
+  }, [abertos, m, receber, hoje]);
+
+  const termo = limparBusca(filtro).toLowerCase();
+  const visiveis = termo ? grupos.filter((g) => g.nome.toLowerCase().includes(termo)) : grupos;
+
+  function periodo() {
+    const ok = dataValida(de) && dataValida(ate);
+    const i = ok ? paraBanco(de)! : '';
+    const f = ok ? paraBanco(ate)! : '';
+    const invertido = ok && i > f;
+    const lst = ok && !invertido && abertos ? abertos.filter((t) => t.data_vencimento >= i && t.data_vencimento <= f) : [];
+    const titulo = !ok ? 'Contas que vencem no período' : i === f ? (i === hoje ? 'Contas que vencem hoje' : `Contas que vencem em ${de}`) : `Contas que vencem de ${de} a ${ate}`;
+    return (
+      <>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <CampoData rotulo="De" valor={de} aoMudar={setDe} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <CampoData rotulo="Até" valor={ate} aoMudar={setAte} />
+          </View>
+        </View>
+        {(de !== hojeBR() || ate !== hojeBR()) && (
+          <Botao
+            titulo="Voltar para hoje"
+            tipo="secundario"
+            onPress={() => {
+              setDe(hojeBR());
+              setAte(hojeBR());
+            }}
+          />
+        )}
+        {invertido ? (
+          <Text style={estilos.dica}>A data final é anterior à inicial.</Text>
+        ) : !ok ? null : (
+          <>
+            <View style={estilos.resumo}>
+              <Text style={estilos.resumoTexto}>
+                {titulo} · {lst.length} {lst.length === 1 ? 'título' : 'títulos'}
+              </Text>
+              <Text style={estilos.resumoValor}>{formatarMoeda(soma(lst))}</Text>
+            </View>
+            {lst.length === 0 ? <Text style={estilos.dica}>Nenhuma conta em aberto com vencimento {i === f ? 'nesta data' : 'neste período'}.</Text> : <Lista>{lst.map(linha)}</Lista>}
+          </>
+        )}
+      </>
+    );
+  }
+
+  function agrupado() {
+    if (!grupos.length) return <Text style={estilos.dica}>Nenhuma conta em aberto.</Text>;
+    return (
+      <>
+        <Busca valor={filtro} aoMudar={setFiltro} dica={m === 'pessoa' ? (receber ? 'Nome do cliente' : 'Nome do fornecedor') : receber ? 'Tipo de receita' : 'Tipo de despesa'} />
+        {visiveis.length === 0 && <Text style={estilos.dica}>Nenhum com "{filtro.trim()}".</Text>}
+        {visiveis.map((g) => {
+          const ab = aberto === g.chave || visiveis.length === 1;
+          return (
+            <View key={g.chave} style={estilos.grupo}>
+              <Pressable onPress={() => setAberto(ab ? null : g.chave)} style={({ pressed }) => [estilos.grupoTopo, pressed && { opacity: 0.7 }]} accessibilityRole="button">
+                <Ionicons name={ab ? 'chevron-down' : 'chevron-forward'} size={18} color={cores.primaria} />
+                <View style={{ flex: 1 }}>
+                  <Text style={estilos.grupoNome}>{g.nome}</Text>
+                  <Text style={estilos.grupoDetalhe}>
+                    {g.detalhe}
+                    {g.vencido > 0 ? ` · vencido ${formatarMoeda(g.vencido)}` : ''}
+                  </Text>
+                </View>
+                <Text style={[estilos.grupoTotal, g.vencido > 0 && { color: cores.erro }]}>{formatarMoeda(g.total)}</Text>
+              </Pressable>
+              {ab && <Lista>{g.titulos.map(linha)}</Lista>}
+            </View>
+          );
+        })}
+        <View style={estilos.resumo}>
+          <Text style={estilos.resumoTexto}>
+            {visiveis.length} {m === 'pessoa' ? (receber ? (visiveis.length === 1 ? 'cliente' : 'clientes') : visiveis.length === 1 ? 'fornecedor' : 'fornecedores') : visiveis.length === 1 ? 'tipo' : 'tipos'}
+          </Text>
+          <Text style={estilos.resumoValor}>{formatarMoeda(visiveis.reduce((s, g) => s + g.total, 0))}</Text>
+        </View>
+      </>
+    );
+  }
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Secao titulo="Contas em aberto" />
+      <Escolha
+        rotulo="Ver"
+        opcoes={[
+          { valor: 'periodo', rotulo: 'Por período' },
+          { valor: 'pessoa', rotulo: receber ? 'Por cliente' : 'Por fornecedor' },
+          { valor: 'tipo', rotulo: 'Por tipo' },
+        ]}
+        valor={modo}
+        aoMudar={(v) => {
+          if (!v.length) return;
+          setModo(v);
+          setAberto(null);
+          setFiltro('');
+        }}
+      />
+      {abertos === null ? <ActivityIndicator color={cores.primaria} style={{ marginTop: 8 }} /> : m === 'periodo' ? periodo() : agrupado()}
+    </View>
+  );
+}
+
+const estilos = StyleSheet.create({
+  dica: { fontSize: tam.texto, color: cores.textoSuave, textAlign: 'center', lineHeight: 24, marginTop: 8 },
+  resumo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 12 },
+  resumoTexto: { flex: 1, fontSize: tam.pequeno + 1, color: cores.textoSuave, fontWeight: '600' },
+  resumoValor: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.primariaEscura },
+  grupo: { gap: 6 },
+  grupoTopo: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 10 },
+  grupoNome: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
+  grupoDetalhe: { fontSize: tam.pequeno, color: cores.textoSuave },
+  grupoTotal: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
+});

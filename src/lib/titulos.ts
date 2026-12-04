@@ -4,7 +4,7 @@ import { formatarMoeda } from './formatos';
 import { diasEntre } from './reproducao';
 
 export const CAMPOS_TITULO =
-  'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, competencia, abertura, fazenda_id, pessoa:pessoas ( nome )';
+  'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, competencia, abertura, fazenda_id, financiamento_id, pessoa_id, pessoa:pessoas ( nome ), conta:plano_contas!lancamentos_conta_contabil_id_fkey ( nome )';
 
 export type Titulo = {
   id: string;
@@ -36,6 +36,10 @@ export type Titulo = {
   recorrencia_id: string | null;
   competencia: string | null;
   pessoa?: any;
+  /** V232: para agrupar por fornecedor/cliente e por tipo (conta) */
+  pessoa_id?: string | null;
+  conta?: any;
+  financiamento_id?: string | null;
   /** unidade de origem: a fazenda ou, em branco, a Administração (sede) */
   fazenda_id?: string | null;
 };
@@ -146,3 +150,28 @@ export function somarMeses(iso: string, n: number): string {
 }
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 export const nomeMes = (iso: string) => `${MESES[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}`;
+
+/** V232: de onde vem a dívida (a origem do título). */
+export function origemTitulo(t: Titulo): string {
+  if (t.compra_id) return 'Compra';
+  if (t.venda_id) return 'Venda';
+  if (t.financiamento_id) return 'Financiamento';
+  if (t.fech_colheita_id || t.vale_colheita_id || t.colheita_id) return 'Colheita';
+  if (t.cafe_secagem_id || t.cafe_pilagem_id || t.cafe_movimento_id) return 'Café';
+  if (t.recorrencia_id) return 'Conta contínua';
+  if (t.abertura) return 'Saldo de abertura';
+  return 'Lançamento direto';
+}
+
+/**
+ * V232: o título na lista com o fornecedor (ou cliente) primeiro e, abaixo, a origem da dívida:
+ * nº, descrição e documento; depois o vencimento e as marcas.
+ */
+export function cabecalhoTitulo(t: Titulo): { titulo: string; linhas: (string | null)[] } {
+  const l = linhasTitulo(t);
+  const pessoa = um(t.pessoa)?.nome as string | undefined;
+  return {
+    titulo: pessoa ?? t.descricao ?? 'Título',
+    linhas: [[`Nº ${t.numero}`, pessoa ? t.descricao : null, t.documento ? `Doc. ${t.documento}` : null].filter(Boolean).join(' · '), l[1], l[2]],
+  };
+}

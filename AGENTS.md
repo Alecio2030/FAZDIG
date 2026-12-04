@@ -47,6 +47,7 @@ Leia antes de mexer no código. Estas regras foram definidas pelo dono do sistem
 - Valores em formato monetário brasileiro: 2 casas decimais e ponto a cada 3 casas (1.234,56).
 - Entrada por **foto** de documento abre sempre uma **tela de conferência**; nunca lança direto.
 - Voltar/sair em todas as telas; letras legíveis no PC.
+- Contas a pagar/receber (V232): nas listas, o fornecedor (ou cliente) vem primeiro e a origem da dívida abaixo; as contas em aberto podem ser vistas por período, por fornecedor/cliente ou por tipo.
 - Cadastros podem ser alterados e excluídos (a implantação tem testes e erros de lançamento).
 
 ## Regras de negócio principais

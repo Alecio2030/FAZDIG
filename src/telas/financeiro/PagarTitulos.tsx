@@ -7,17 +7,17 @@ import Linha from '../../componentes/Linha';
 import Lista from '../../componentes/Lista';
 import Aviso from '../../componentes/Aviso';
 import Secao from '../../componentes/Secao';
-import CampoData from '../../componentes/CampoData';
+import TitulosAgrupados from '../../componentes/TitulosAgrupados';
 import { useSessao } from '../../contexto/SessaoContext';
 import Escolha from '../../componentes/Escolha';
 import { TODAS, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade } from '../../lib/unidades';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { eDono } from '../../lib/acessos';
-import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../../lib/datas';
+import { doBanco, hojeBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { somarDias } from '../../lib/reproducao';
 import { limparBusca } from '../../lib/useBusca';
-import { CAMPOS_TITULO, linhasTitulo, saldoTitulo, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
+import { CAMPOS_TITULO, cabecalhoTitulo, saldoTitulo, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -37,9 +37,6 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   const [pendentes, setPendentes] = useState<any[]>([]);
   const [todos, setTodos] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  // V179: vencimentos por período, igual à Consulta (abre no dia de hoje).
-  const [de, setDe] = useState(hojeBR());
-  const [ate, setAte] = useState(hojeBR());
   const termo = limparBusca(busca);
   const hoje = hojeBanco();
   const limite = somarDias(hoje, 30);
@@ -79,7 +76,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   }, [fid, termo, tipo, und]);
 
   const linha = (t: Titulo) => (
-    <Linha key={t.id} titulo={`Nº ${t.numero} · ${t.descricao ?? 'Título'}`} linhas={[...linhasTitulo(t), nomeUnidade(t.fazenda_id, fazendas)]} direita={formatarMoeda(t.situacao === 'pago' ? Number(t.valor) : saldoTitulo(t))} onPress={() => (tipo === 'pagar' && t.situacao !== 'pago' ? navegacao.navigate('PagamentoBanco', { id: t.id }) : navegacao.navigate('TituloBaixa', { id: t.id }))} />
+    <Linha key={t.id} titulo={cabecalhoTitulo(t).titulo} linhas={[...cabecalhoTitulo(t).linhas, nomeUnidade(t.fazenda_id, fazendas)]} direita={formatarMoeda(t.situacao === 'pago' ? Number(t.valor) : saldoTitulo(t))} onPress={() => (tipo === 'pagar' && t.situacao !== 'pago' ? navegacao.navigate('PagamentoBanco', { id: t.id }) : navegacao.navigate('TituloBaixa', { id: t.id }))} />
   );
   const soma = (l: Titulo[]) => l.reduce((s, t) => s + saldoTitulo(t), 0);
   const grupo = (titulo: string, l: Titulo[], cor?: string) =>
@@ -93,43 +90,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
       </View>
     );
 
-  function periodo() {
-    const ok = dataValida(de) && dataValida(ate);
-    const i = ok ? paraBanco(de)! : '';
-    const f = ok ? paraBanco(ate)! : '';
-    const invertido = ok && i > f;
-    const lst = ok && !invertido && abertos ? abertos.filter((t) => t.data_vencimento >= i && t.data_vencimento <= f) : [];
-    const titulo = !ok ? 'Contas que vencem no período' : i === f ? (i === hoje ? 'Contas que vencem hoje' : `Contas que vencem em ${de}`) : `Contas que vencem de ${de} a ${ate}`;
-    return (
-      <View style={{ gap: 8 }}>
-        <Secao titulo="Vencimentos por período" />
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <CampoData rotulo="De" valor={de} aoMudar={setDe} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <CampoData rotulo="Até" valor={ate} aoMudar={setAte} />
-          </View>
-        </View>
-        {(de !== hojeBR() || ate !== hojeBR()) && (
-          <Botao titulo="Voltar para hoje" tipo="secundario" onPress={() => { setDe(hojeBR()); setAte(hojeBR()); }} />
-        )}
-        {invertido ? (
-          <Text style={estilos.dica}>A data final é anterior à inicial.</Text>
-        ) : !ok ? null : (
-          <>
-            <View style={estilos.periodoResumo}>
-              <Text style={estilos.periodoTexto}>
-                {titulo} · {lst.length} {lst.length === 1 ? 'título' : 'títulos'}
-              </Text>
-              <Text style={estilos.periodoValor}>{formatarMoeda(soma(lst))}</Text>
-            </View>
-            {lst.length === 0 ? <Text style={estilos.dica}>Nenhuma conta em aberto com vencimento {i === f ? 'nesta data' : 'neste período'}.</Text> : <Lista>{lst.map(linha)}</Lista>}
-          </>
-        )}
-      </View>
-    );
-  }
+
 
   const vencidos = (abertos ?? []).filter((t) => t.data_vencimento < hoje);
   const deHoje = (abertos ?? []).filter((t) => t.data_vencimento === hoje);
@@ -140,7 +101,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   return (
     <>
       <Escolha rotulo="De qual unidade" opcoes={opcoesFiltroUnidade(fazendas)} valor={unidade} aoMudar={setUnidade} />
-      <Busca valor={busca} aoMudar={setBusca} dica="Nº do título, fornecedor, descrição ou documento" />
+      <Busca valor={busca} aoMudar={setBusca} dica={tipo === 'receber' ? 'Cliente, nº do título, descrição ou documento' : 'Fornecedor, nº do título, descrição ou documento'} />
       {erro && <Aviso tipo="erro" texto={erro} />}
       {termo ? (
         achados === null ? (
@@ -168,7 +129,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
               <Lista>
                 {pendentes.map((b) => {
                   const l = um(b.lancamento);
-                  return <Linha key={b.id} titulo={`Nº ${l.numero} · ${l.descricao ?? 'Título'}`} linhas={[um(l.pessoa)?.nome, `${tx.Pago} em ${doBanco(b.data)}`, nomeUnidade(b.fazenda_id, fazendas)]} direita={formatarMoeda(Number(b.valor_pago))} onPress={() => navegacao.navigate('TituloBaixa', { id: l.id })} />;
+                  return <Linha key={b.id} titulo={um(l.pessoa)?.nome ?? l.descricao ?? 'Título'} linhas={[`Nº ${l.numero}${um(l.pessoa)?.nome && l.descricao ? ` · ${l.descricao}` : ''}`, `${tx.Pago} em ${doBanco(b.data)}`, nomeUnidade(b.fazenda_id, fazendas)]} direita={formatarMoeda(Number(b.valor_pago))} onPress={() => navegacao.navigate('TituloBaixa', { id: l.id })} />;
                 })}
               </Lista>
             </View>
@@ -189,7 +150,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
             </View>
           </View>
           {abertos.length === 0 && <Text style={estilos.dica}>Nenhuma conta em aberto.</Text>}
-          {abertos.length > 0 && periodo()}
+          {abertos.length > 0 && <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linha} />}
           {abertos.length > 0 && <Secao titulo="Todas as contas em aberto" />}
           {grupo('Vencidos', vencidos, cores.erro)}
           {grupo('Vencem hoje', deHoje, cores.cafe)}

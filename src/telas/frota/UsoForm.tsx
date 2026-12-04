@@ -477,12 +477,17 @@ export default function UsoForm() {
     const { data: r, error } = await supabase.rpc('salvar_uso_frota', { p });
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
-    const res = r as { numero: number; fechado: boolean; valor: number; lancado: string | null; recebido: string | null; compra_numero?: number; diesel?: number; a_pagar?: number };
+    const res = r as { numero: number; fechado: boolean; valor: number; lancado: string | null; recebido: string | null; compra_numero?: number; diesel?: number; a_pagar?: number; combustivel?: number; manutencao?: number };
     const nome = terceiro ? bemT.trim() : veiculo?.nome ?? '';
     const partes = [`Uso nº ${res.numero} (${ROTULO_TIPO_USO[tp]} · ${nome}) ${id ? 'alterado' : 'lançado'}${res.fechado ? '' : ': está fora, aparece no alto da tela para dar o retorno'}.`];
     if (rodado != null && res.fechado) partes.push(`${formatarQtd(rodado, 1)} ${un} rodados.`);
-    if (res.lancado === 'receber') partes.push(res.recebido ? `Recebido ${formatarMoeda(res.valor)}${res.recebido === 'pendente' ? ' (aguardando a confirmação do dono)' : ''}.` : `${formatarMoeda(res.valor)} no Contas a receber.`);
-    if (res.lancado === 'particular') partes.push(`${formatarMoeda(res.valor)} saíram do custo da fazenda e foram para o sócio, no Particular.`);
+    // V230: a cobrança é ressarcimento: crédito nas contas de combustível e manutenção do bem
+    const contas = [res.combustivel ? `combustível ${formatarMoeda(res.combustivel)}` : null, res.manutencao ? `manutenção ${formatarMoeda(res.manutencao)}` : null].filter(Boolean).join(' e ');
+    if (res.lancado === 'receber')
+      partes.push(
+        `${res.recebido ? `Recebido ${formatarMoeda(res.valor)}${res.recebido === 'pendente' ? ' (aguardando a confirmação do dono)' : ''}` : `${formatarMoeda(res.valor)} no Contas a receber`}, como ressarcimento (crédito em ${contas}).`,
+      );
+    if (res.lancado === 'particular') partes.push(`${formatarMoeda(res.valor)} saíram das despesas da fazenda (${contas}) e foram para o sócio, no Particular.`);
     if (res.lancado === 'pagar')
       partes.push(
         `Despesa de ${formatarMoeda(res.valor)} (compra nº ${res.compra_numero})${res.diesel ? `, menos ${formatarMoeda(res.diesel)} de diesel da fazenda` : ''}: ${res.a_pagar ? `${formatarMoeda(res.a_pagar)} ${res.recebido ? 'pagos' : 'no Contas a pagar'}` : 'nada a pagar'}.`,
@@ -787,6 +792,9 @@ export default function UsoForm() {
             </View>
           )}
           {cob === 'combustivel' && <Text style={estilos.nota}>Combustível por {un} = consumo médio × preço do litro (dos abastecimentos). Pode alterar.</Text>}
+          {(tp === 'cedido' || tp === 'particular') && cob !== 'sem' && (
+            <Text style={estilos.nota}>É ressarcimento de despesas: entra a crédito das contas de combustível{cob === 'combustivel' ? '' : ' e de manutenção (pela proporção dos gastos do bem)'}, não como receita.</Text>
+          )}
           {cob !== 'sem' && (
             <CampoMoeda
               rotulo={`Valor${cob === 'fechado' ? ' *' : ' (pode alterar)'}`}

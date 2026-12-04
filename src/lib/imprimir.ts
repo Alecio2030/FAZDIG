@@ -1,0 +1,109 @@
+// V236: impressão de relações (pelo navegador do computador). A tela do app rola dentro de uma caixa,
+// por isso o Ctrl+P do navegador só pega a primeira folha: aqui a relação é montada numa página própria,
+// com todas as linhas, e vai direto para a janela de impressão (dá para escolher "Salvar como PDF").
+import { Platform } from 'react-native';
+import { Alert } from './alerta';
+import { doBanco, hojeBanco } from './datas';
+import { formatarMoeda } from './formatos';
+import { origemTitulo, saldoTitulo, um, type TipoTitulo, type Titulo } from './titulos';
+
+const esc = (s: unknown) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+export type Coluna = { titulo: string; direita?: boolean };
+
+/** Imprime uma tabela simples: título, subtítulo, colunas, linhas e quadro de totais. */
+export function imprimirTabela(p: { titulo: string; subtitulo?: string; colunas: Coluna[]; linhas: (string | number | null)[][]; totais?: [string, string][]; rodape?: string }) {
+  const w = globalThis as any; // sem os tipos do navegador no projeto (igual a lib/web.ts)
+  if (Platform.OS !== 'web' || !w.document) {
+    Alert.alert('Imprimir', 'A impressão é feita pelo computador: abra o sistema no navegador do PC e toque em Imprimir.');
+    return;
+  }
+  const agora = new Date();
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(p.titulo)}</title>
+<style>
+  @page { size: A4; margin: 12mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; color: #222; margin: 0; }
+  h1 { font-size: 14pt; margin: 0 0 2px; }
+  .sub { color: #555; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; border-bottom: 1.5px solid #333; padding: 4px 5px; font-size: 9.5pt; }
+  td { border-bottom: 1px solid #ddd; padding: 3px 5px; vertical-align: top; }
+  .d { text-align: right; white-space: nowrap; }
+  tr { page-break-inside: avoid; }
+  thead { display: table-header-group; }
+  .tot { margin-top: 10px; display: flex; gap: 24px; justify-content: flex-end; font-weight: bold; }
+  .tot span { color: #555; font-weight: normal; margin-right: 6px; }
+  .rod { margin-top: 10px; color: #777; font-size: 8.5pt; }
+</style></head><body>
+<h1>${esc(p.titulo)}</h1>
+<div class="sub">${esc(p.subtitulo ?? '')}${p.subtitulo ? ' · ' : ''}Impresso em ${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
+<table><thead><tr>${p.colunas.map((c) => `<th${c.direita ? ' class="d"' : ''}>${esc(c.titulo)}</th>`).join('')}</tr></thead>
+<tbody>${p.linhas.map((l) => `<tr>${l.map((v, i: number) => `<td${p.colunas[i]?.direita ? ' class="d"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+${p.totais?.length ? `<div class="tot">${p.totais.map(([r, v]) => `<div><span>${esc(r)}</span>${esc(v)}</div>`).join('')}</div>` : ''}
+${p.rodape ? `<div class="rod">${esc(p.rodape)}</div>` : ''}
+</body></html>`;
+  // página própria num quadro escondido: imprime todas as folhas, sem depender de janela nova (bloqueio de pop-up)
+  const quadro = w.document.createElement('iframe');
+  quadro.style.position = 'fixed';
+  quadro.style.right = '0';
+  quadro.style.bottom = '0';
+  quadro.style.width = '0';
+  quadro.style.height = '0';
+  quadro.style.border = '0';
+  w.document.body.appendChild(quadro);
+  const doc = quadro.contentWindow?.document;
+  if (!doc) return;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    quadro.contentWindow?.focus();
+    quadro.contentWindow?.print();
+    setTimeout(() => quadro.remove(), 60000);
+  }, 300);
+}
+
+/** Imprime uma relação de títulos do Contas a pagar / a receber, com os totais em aberto. */
+export function imprimirTitulos(titulo: string, titulos: Titulo[], tipo: TipoTitulo, subtitulo?: string) {
+  const r = tipo === 'receber';
+  const hoje = hojeBanco();
+  const abertos = titulos.filter((t) => t.situacao === 'aberto' || t.situacao === 'parcial');
+  const vencido = abertos.filter((t) => t.data_vencimento < hoje).reduce((s, t) => s + saldoTitulo(t), 0);
+  const total = abertos.reduce((s, t) => s + saldoTitulo(t), 0);
+  const situacao = (t: Titulo) =>
+    t.situacao === 'pago' ? (r ? 'Recebido' : 'Pago') : t.situacao === 'parcial' ? (r ? 'Recebido em parte' : 'Pago em parte') : t.situacao === 'cancelado' ? 'Cancelado' : t.data_vencimento < hoje ? 'Vencido' : 'Em aberto';
+  imprimirTabela({
+    titulo,
+    subtitulo: subtitulo ?? (r ? 'Contas a receber' : 'Contas a pagar'),
+    colunas: [
+      { titulo: r ? 'Cliente' : 'Fornecedor' },
+      { titulo: 'Nº' },
+      { titulo: 'Descrição / documento' },
+      { titulo: 'Origem' },
+      { titulo: 'Vencimento' },
+      { titulo: 'Valor', direita: true },
+      { titulo: 'Saldo', direita: true },
+      { titulo: 'Situação' },
+    ],
+    linhas: titulos.map((t) => [
+      um(t.pessoa)?.nome ?? '—',
+      t.numero,
+      [t.descricao, t.documento ? `Doc. ${t.documento}` : null].filter(Boolean).join(' · '),
+      origemTitulo(t),
+      doBanco(t.data_vencimento),
+      formatarMoeda(Number(t.valor)),
+      formatarMoeda(t.situacao === 'pago' || t.situacao === 'cancelado' ? 0 : saldoTitulo(t)),
+      situacao(t),
+    ]),
+    totais: [
+      ['Vencidos:', formatarMoeda(vencido)],
+      ['A vencer:', formatarMoeda(total - vencido)],
+      [`Total em aberto (${abertos.length}):`, formatarMoeda(total)],
+    ],
+  });
+}

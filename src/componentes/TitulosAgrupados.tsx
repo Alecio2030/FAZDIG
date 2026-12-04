@@ -11,6 +11,7 @@ import { dataValida, hojeBR, hojeBanco, paraBanco } from '../lib/datas';
 import { formatarMoeda } from '../lib/formatos';
 import { limparBusca } from '../lib/useBusca';
 import { origemTitulo, saldoTitulo, um, type TipoTitulo, type Titulo } from '../lib/titulos';
+import { imprimirTitulos } from '../lib/imprimir';
 import { cores, tam } from '../tema';
 
 type Modo = 'periodo' | 'pessoa' | 'tipo';
@@ -63,6 +64,8 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
 
   const termo = limparBusca(filtro).toLowerCase();
   const visiveis = termo ? grupos.filter((g) => g.nome.toLowerCase().includes(termo)) : grupos;
+  const textoPeriodo = () =>
+    `${receber ? 'Contas a receber' : 'Contas a pagar'} em aberto${gDe || gAte ? ` · vencimento ${gDe ? `de ${gDe} ` : ''}${gAte ? `até ${gAte}` : ''}` : ''}`;
 
   function periodo() {
     const ok = dataValida(de) && dataValida(ate);
@@ -101,7 +104,14 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
               </Text>
               <Text style={estilos.resumoValor}>{formatarMoeda(soma(lst))}</Text>
             </View>
-            {lst.length === 0 ? <Text style={estilos.dica}>Nenhuma conta em aberto com vencimento {i === f ? 'nesta data' : 'neste período'}.</Text> : <Lista>{lst.map(linha)}</Lista>}
+            {lst.length === 0 ? (
+              <Text style={estilos.dica}>Nenhuma conta em aberto com vencimento {i === f ? 'nesta data' : 'neste período'}.</Text>
+            ) : (
+              <>
+                <Lista>{lst.map(linha)}</Lista>
+                <Botao titulo="Imprimir esta relação" tipo="secundario" onPress={() => imprimirTitulos(titulo, lst, tipo)} />
+              </>
+            )}
           </>
         )}
       </>
@@ -179,6 +189,7 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
                     </View>
                   </View>
                   <Lista>{g.titulos.map(linha)}</Lista>
+                  <Botao titulo={`Imprimir: ${g.nome}`} tipo="secundario" onPress={() => imprimirTitulos(g.nome, g.titulos, tipo, textoPeriodo())} />
                 </>
               )}
             </View>
@@ -190,6 +201,18 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
           </Text>
           <Text style={estilos.resumoValor}>{formatarMoeda(visiveis.reduce((s, g) => s + g.total, 0))}</Text>
         </View>
+        <Botao
+          titulo={`Imprimir todos (${m === 'pessoa' ? (receber ? 'por cliente' : 'por fornecedor') : 'por tipo'})`}
+          tipo="secundario"
+          onPress={() =>
+            imprimirTitulos(
+              `Contas em aberto ${m === 'pessoa' ? (receber ? 'por cliente' : 'por fornecedor') : 'por tipo'}`,
+              visiveis.flatMap((g) => g.titulos),
+              tipo,
+              textoPeriodo(),
+            )
+          }
+        />
       </>
     );
   }
@@ -238,7 +261,7 @@ const estilos = StyleSheet.create({
  * V235: resultado da busca (fornecedor/cliente, nº, descrição ou documento) com o período de vencimento
  * (em branco = todos) e, no início, a soma: vencidos, a vencer, total em aberto e o que já foi pago.
  */
-export function ResultadoBusca({ achados, tipo, linha }: { achados: Titulo[]; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode }) {
+export function ResultadoBusca({ achados, tipo, linha, rotulo }: { achados: Titulo[]; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode; rotulo?: string }) {
   const [de, setDe] = useState('');
   const [ate, setAte] = useState('');
   const hoje = hojeBanco();
@@ -293,7 +316,25 @@ export function ResultadoBusca({ achados, tipo, linha }: { achados: Titulo[]; ti
           Já {tipo === 'receber' ? 'recebido' : 'pago'} nestes títulos: {formatarMoeda(pago)}
         </Text>
       )}
-      {lst.length === 0 ? <Text style={estilos.dica}>Nenhum título {de || ate ? 'neste período' : ''}.</Text> : <Lista>{lst.map(linha)}</Lista>}
+      {lst.length === 0 ? (
+        <Text style={estilos.dica}>Nenhum título {de || ate ? 'neste período' : ''}.</Text>
+      ) : (
+        <>
+          <Lista>{lst.map(linha)}</Lista>
+          <Botao
+            titulo="Imprimir esta relação"
+            tipo="secundario"
+            onPress={() =>
+              imprimirTitulos(
+                rotulo ? `Títulos: ${rotulo}` : 'Títulos',
+                lst,
+                tipo,
+                `${tipo === 'receber' ? 'Contas a receber' : 'Contas a pagar'}${de || ate ? ` · vencimento ${de ? `de ${de} ` : ''}${ate ? `até ${ate}` : ''}` : ''}`,
+              )
+            }
+          />
+        </>
+      )}
     </View>
   );
 }

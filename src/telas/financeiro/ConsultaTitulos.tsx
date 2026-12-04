@@ -16,6 +16,7 @@ import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { doBanco, hojeBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { limparBusca } from '../../lib/useBusca';
+import { imprimirTitulos } from '../../lib/imprimir';
 import { CAMPOS_TITULO, ROTULO_BAIXA, limitesMes, cabecalhoTitulo, nomeMes, saldoTitulo, somarMeses, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -156,6 +157,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
             <Text style={estilos.resumoValor}>{formatarMoeda(lista.reduce((s, t) => s + saldoTitulo(t), 0))}</Text>
           </View>
           <Lista>{lista.map(linhaTitulo)}</Lista>
+          <Botao titulo="Imprimir esta relação" tipo="secundario" onPress={() => imprimirTitulos('Contas em aberto', lista, tipo)} />
         </>
       );
     }
@@ -255,7 +257,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
         ) : achados.length === 0 ? (
           <Text style={estilos.dica}>Nenhum título com "{termo}".</Text>
         ) : (
-          <ResultadoBusca achados={achados} tipo={tipo} linha={linhaTitulo} />
+          <ResultadoBusca achados={achados} tipo={tipo} linha={linhaTitulo} rotulo={busca.trim()} />
         )
       ) : relacao ? (
         <>

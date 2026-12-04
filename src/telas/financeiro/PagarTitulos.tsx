@@ -17,6 +17,7 @@ import { doBanco, hojeBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { somarDias } from '../../lib/reproducao';
 import { limparBusca } from '../../lib/useBusca';
+import { imprimirTitulos } from '../../lib/imprimir';
 import { CAMPOS_TITULO, cabecalhoTitulo, saldoTitulo, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -109,7 +110,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
         ) : achados.length === 0 ? (
           <Text style={estilos.dica}>Nenhum título com "{termo}".</Text>
         ) : (
-          <ResultadoBusca achados={achados} tipo={tipo} linha={linha} />
+          <ResultadoBusca achados={achados} tipo={tipo} linha={linha} rotulo={busca.trim()} />
         )
       ) : abertos === null ? (
         <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />
@@ -152,6 +153,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
           {abertos.length === 0 && <Text style={estilos.dica}>Nenhuma conta em aberto.</Text>}
           {abertos.length > 0 && <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linha} />}
           {abertos.length > 0 && <Secao titulo="Todas as contas em aberto" />}
+          {abertos.length > 0 && <Botao titulo={`Imprimir todas as contas em aberto (${abertos.length})`} tipo="secundario" onPress={() => imprimirTitulos('Todas as contas em aberto', abertos, tipo)} />}
           {grupo('Vencidos', vencidos, cores.erro)}
           {grupo('Vencem hoje', deHoje, cores.cafe)}
           {grupo('Próximos 7 dias', semana)}

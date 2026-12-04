@@ -7,7 +7,7 @@ import Linha from '../../componentes/Linha';
 import Lista from '../../componentes/Lista';
 import Aviso from '../../componentes/Aviso';
 import Secao from '../../componentes/Secao';
-import TitulosAgrupados from '../../componentes/TitulosAgrupados';
+import TitulosAgrupados, { ResultadoBusca } from '../../componentes/TitulosAgrupados';
 import { useSessao } from '../../contexto/SessaoContext';
 import Escolha from '../../componentes/Escolha';
 import { TODAS, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade } from '../../lib/unidades';
@@ -67,7 +67,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
         const partes = [`descricao.ilike.*${termo}*`, `documento.ilike.*${termo}*`];
         if (/^\d+$/.test(termo)) partes.unshift(`numero.eq.${termo}`);
         if (pessoas.length) partes.push(`pessoa_id.in.(${pessoas.map((p) => p.id).join(',')})`);
-        setAchados(await consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).or(partes.join(',')), und).order('data_vencimento', { ascending: false }).limit(40)));
+        setAchados(await consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).or(partes.join(',')), und).order('data_vencimento', { ascending: false }).limit(500)));
       } catch (e) {
         setErro(traduzirErro(e));
       }
@@ -109,7 +109,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
         ) : achados.length === 0 ? (
           <Text style={estilos.dica}>Nenhum título com "{termo}".</Text>
         ) : (
-          <Lista>{achados.map(linha)}</Lista>
+          <ResultadoBusca achados={achados} tipo={tipo} linha={linha} />
         )
       ) : abertos === null ? (
         <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />

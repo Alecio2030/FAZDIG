@@ -233,3 +233,67 @@ const estilos = StyleSheet.create({
   totValor: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
   grupoTotal: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
 });
+
+/**
+ * V235: resultado da busca (fornecedor/cliente, nº, descrição ou documento) com o período de vencimento
+ * (em branco = todos) e, no início, a soma: vencidos, a vencer, total em aberto e o que já foi pago.
+ */
+export function ResultadoBusca({ achados, tipo, linha }: { achados: Titulo[]; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode }) {
+  const [de, setDe] = useState('');
+  const [ate, setAte] = useState('');
+  const hoje = hojeBanco();
+  const i = dataValida(de) ? paraBanco(de)! : null;
+  const f = dataValida(ate) ? paraBanco(ate)! : null;
+  const lst = achados
+    .filter((t) => t.situacao !== 'cancelado' && !(i && t.data_vencimento < i) && !(f && t.data_vencimento > f))
+    .sort((a, b) => (a.data_vencimento < b.data_vencimento ? -1 : a.data_vencimento > b.data_vencimento ? 1 : a.numero - b.numero));
+  const abertos = lst.filter((t) => t.situacao === 'aberto' || t.situacao === 'parcial');
+  const vencido = abertos.filter((t) => t.data_vencimento < hoje).reduce((s, t) => s + saldoTitulo(t), 0);
+  const total = abertos.reduce((s, t) => s + saldoTitulo(t), 0);
+  const pago = lst.reduce((s, t) => s + Number(t.valor_pago ?? 0), 0);
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <CampoData rotulo="Vencimento de" valor={de} aoMudar={setDe} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <CampoData rotulo="Até" valor={ate} aoMudar={setAte} />
+        </View>
+      </View>
+      {de || ate ? (
+        <Text
+          style={estilos.link}
+          onPress={() => {
+            setDe('');
+            setAte('');
+          }}
+        >
+          Limpar o período (ver todos os vencimentos)
+        </Text>
+      ) : (
+        <Text style={estilos.nota}>Sem datas: todos os vencimentos.</Text>
+      )}
+      <View style={estilos.totais}>
+        <View style={{ flex: 1 }}>
+          <Text style={estilos.totRotulo}>Vencidos</Text>
+          <Text style={[estilos.totValor, vencido > 0 && { color: cores.erro }]}>{formatarMoeda(vencido)}</Text>
+        </View>
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          <Text style={estilos.totRotulo}>A vencer</Text>
+          <Text style={estilos.totValor}>{formatarMoeda(total - vencido)}</Text>
+        </View>
+        <View style={{ flex: 1, alignItems: 'flex-end' }}>
+          <Text style={estilos.totRotulo}>Total em aberto ({abertos.length})</Text>
+          <Text style={[estilos.totValor, { color: cores.primariaEscura }]}>{formatarMoeda(total)}</Text>
+        </View>
+      </View>
+      {pago > 0 && (
+        <Text style={estilos.nota}>
+          Já {tipo === 'receber' ? 'recebido' : 'pago'} nestes títulos: {formatarMoeda(pago)}
+        </Text>
+      )}
+      {lst.length === 0 ? <Text style={estilos.dica}>Nenhum título {de || ate ? 'neste período' : ''}.</Text> : <Lista>{lst.map(linha)}</Lista>}
+    </View>
+  );
+}

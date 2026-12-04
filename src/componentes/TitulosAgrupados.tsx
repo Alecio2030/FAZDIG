@@ -28,6 +28,9 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
   const [de, setDe] = useState(hojeBR());
   const [ate, setAte] = useState(hojeBR());
   const [filtro, setFiltro] = useState('');
+  // V234: período (vencimento) também na visão por fornecedor/cliente e por tipo; em branco = todos
+  const [gDe, setGDe] = useState('');
+  const [gAte, setGAte] = useState('');
   const [aberto, setAberto] = useState<string | null>(null);
   const hoje = hojeBanco();
   const m = modo[0] as Modo;
@@ -35,8 +38,11 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
 
   const grupos = useMemo<Grupo[]>(() => {
     if (!abertos || m === 'periodo') return [];
+    const i = dataValida(gDe) ? paraBanco(gDe)! : null;
+    const f = dataValida(gAte) ? paraBanco(gAte)! : null;
     const mapa = new Map<string, Grupo>();
     for (const t of abertos) {
+      if ((i && t.data_vencimento < i) || (f && t.data_vencimento > f)) continue;
       const nome =
         m === 'pessoa' ? (um(t.pessoa)?.nome as string | undefined) ?? (receber ? 'Sem cliente informado' : 'Sem fornecedor informado') : (um(t.conta)?.nome as string | undefined) ?? 'Sem tipo';
       const chave = m === 'pessoa' ? t.pessoa_id ?? '-' : nome;
@@ -53,7 +59,7 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
       g.detalhe = `${g.titulos.length} ${g.titulos.length === 1 ? 'título' : 'títulos'}${m === 'pessoa' ? ` · ${origens.join(', ')}` : ''}`;
     }
     return lst.sort((a, b) => b.total - a.total);
-  }, [abertos, m, receber, hoje]);
+  }, [abertos, m, receber, hoje, gDe, gAte]);
 
   const termo = limparBusca(filtro).toLowerCase();
   const visiveis = termo ? grupos.filter((g) => g.nome.toLowerCase().includes(termo)) : grupos;
@@ -103,9 +109,41 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
   }
 
   function agrupado() {
-    if (!grupos.length) return <Text style={estilos.dica}>Nenhuma conta em aberto.</Text>;
+    const filtroPeriodo = (
+      <>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <CampoData rotulo="Vencimento de" valor={gDe} aoMudar={setGDe} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <CampoData rotulo="Até" valor={gAte} aoMudar={setGAte} />
+          </View>
+        </View>
+        {gDe || gAte ? (
+          <Text
+            style={estilos.link}
+            onPress={() => {
+              setGDe('');
+              setGAte('');
+            }}
+          >
+            Limpar o período (ver todos os vencimentos)
+          </Text>
+        ) : (
+          <Text style={estilos.nota}>Sem datas: todos os vencimentos.</Text>
+        )}
+      </>
+    );
+    if (!grupos.length)
+      return (
+        <>
+          {filtroPeriodo}
+          <Text style={estilos.dica}>Nenhuma conta em aberto{gDe || gAte ? ' neste período' : ''}.</Text>
+        </>
+      );
     return (
       <>
+        {filtroPeriodo}
         <Busca valor={filtro} aoMudar={setFiltro} dica={m === 'pessoa' ? (receber ? 'Nome do cliente' : 'Nome do fornecedor') : receber ? 'Tipo de receita' : 'Tipo de despesa'} />
         {visiveis.length === 0 && <Text style={estilos.dica}>Nenhum com "{filtro.trim()}".</Text>}
         {visiveis.map((g) => {
@@ -185,6 +223,8 @@ const estilos = StyleSheet.create({
   resumoTexto: { flex: 1, fontSize: tam.pequeno + 1, color: cores.textoSuave, fontWeight: '600' },
   resumoValor: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.primariaEscura },
   grupo: { gap: 6 },
+  link: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '700' },
+  nota: { fontSize: tam.pequeno, color: cores.textoSuave },
   grupoTopo: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 10 },
   grupoNome: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
   grupoDetalhe: { fontSize: tam.pequeno, color: cores.textoSuave },

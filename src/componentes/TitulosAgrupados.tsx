@@ -123,7 +123,26 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
                 </View>
                 <Text style={[estilos.grupoTotal, g.vencido > 0 && { color: cores.erro }]}>{formatarMoeda(g.total)}</Text>
               </Pressable>
-              {ab && <Lista>{g.titulos.map(linha)}</Lista>}
+              {ab && (
+                <>
+                  {/* V233: no início da relação, o total dos títulos dele: vencidos, a vencer e total */}
+                  <View style={estilos.totais}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={estilos.totRotulo}>Vencidos</Text>
+                      <Text style={[estilos.totValor, g.vencido > 0 && { color: cores.erro }]}>{formatarMoeda(g.vencido)}</Text>
+                    </View>
+                    <View style={{ flex: 1, alignItems: 'center' }}>
+                      <Text style={estilos.totRotulo}>A vencer</Text>
+                      <Text style={estilos.totValor}>{formatarMoeda(g.total - g.vencido)}</Text>
+                    </View>
+                    <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                      <Text style={estilos.totRotulo}>Total ({g.titulos.length})</Text>
+                      <Text style={[estilos.totValor, { color: cores.primariaEscura }]}>{formatarMoeda(g.total)}</Text>
+                    </View>
+                  </View>
+                  <Lista>{g.titulos.map(linha)}</Lista>
+                </>
+              )}
             </View>
           );
         })}
@@ -169,5 +188,8 @@ const estilos = StyleSheet.create({
   grupoTopo: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 10 },
   grupoNome: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
   grupoDetalhe: { fontSize: tam.pequeno, color: cores.textoSuave },
+  totais: { flexDirection: 'row', gap: 8, backgroundColor: '#F4F8F1', borderRadius: tam.raio, borderWidth: 1, borderColor: cores.primaria, padding: 10 },
+  totRotulo: { fontSize: tam.pequeno, color: cores.textoSuave, fontWeight: '600' },
+  totValor: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
   grupoTotal: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
 });

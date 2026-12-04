@@ -8,7 +8,7 @@ export const TIPOS_USO: { valor: TipoUso; rotulo: string; explica: string }[] = 
   { valor: 'proprio', rotulo: 'Uso próprio', explica: 'Bem da fazenda no serviço da fazenda. Só registra (km/horas por centro de custo): o combustível e a manutenção já estão na fazenda.' },
   { valor: 'cedido', rotulo: 'Cedido a terceiro', explica: 'Bem da fazenda emprestado ou alugado. A cobrança é ressarcimento: vai ao Contas a receber, a crédito das contas de combustível e manutenção do bem. Sem cobrança, só registra.' },
   { valor: 'terceiro', rotulo: 'Serviço de terceiro', explica: 'Máquina ou veículo de outro trabalhando para a fazenda: despesa no centro de custo e Contas a pagar.' },
-  { valor: 'particular', rotulo: 'Particular', explica: 'Bem da fazenda em uso particular. Ressarcido: Contas a receber, a crédito das contas de combustível e manutenção. Não ressarcido: o custo sai dessas contas e vai para o sócio, no Particular.' },
+  { valor: 'particular', rotulo: 'Particular', explica: 'Bem da fazenda em uso particular. Ressarcido: Contas a receber, a crédito das contas de combustível e manutenção. Não ressarcido (empréstimo a amigo ou funcionário): só registro, sem lançamento.' },
 ];
 export const ROTULO_TIPO_USO: Record<string, string> = Object.fromEntries(TIPOS_USO.map((t) => [t.valor, t.rotulo]));
 

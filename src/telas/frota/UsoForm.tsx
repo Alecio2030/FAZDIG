@@ -62,10 +62,9 @@ function somarDias(data: string, dias: number): string {
  */
 export default function UsoForm() {
   const { params } = useRoute<RouteProp<PilhaParams, 'UsoForm'>>();
-  const { fazendaAtiva, fazendas } = useSessao();
+  const { fazendaAtiva } = useSessao();
   const fid = fazendaAtiva?.id;
   const semFin = fazendaAtiva?.financeiro === false;
-  const particulares = fazendas.filter((f) => f.tipo === 'particular');
 
   const [aba, setAba] = useState<Aba>(params?.aba ?? 'cadastrar');
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
@@ -83,8 +82,6 @@ export default function UsoForm() {
   const [motoristaId, setMotoristaId] = useState<string | null>(null);
   const [quemUsa, setQuemUsa] = useState('');
   const [ressarcir, setRessarcir] = useState<string[]>(['sim']);
-  const [socioUnid, setSocioUnid] = useState<string[]>([]);
-  const [socioCentro, setSocioCentro] = useState<string | null>(null);
   const ag = agoraBR();
   const [iniData, setIniData] = useState(ag.data);
   const [iniHora, setIniHora] = useState(ag.hora);
@@ -139,8 +136,9 @@ export default function UsoForm() {
   const dias = aponts.length ? new Set(aponts.map((a) => a.data)).size : diasEntre(paraBanco(iniData), retornou ? paraBanco(fimData) : null);
   const qtdCobranca = cob === 'diaria' ? dias : cob === 'km' || cob === 'hora' || cob === 'combustivel' ? usoQtd : null;
   const valorCalc = cob === 'fechado' || cob === 'sem' ? null : qtdCobranca != null && n(preco) != null ? r2(qtdCobranca * n(preco)!) : null;
-  const temValor = tp !== 'proprio' && cob !== 'sem';
+  // V231: particular não ressarcido (empréstimo a amigo ou funcionário) é só registro: sem valor e sem lançamento
   const naoRessarcir = tp === 'particular' && ressarcir[0] === 'nao';
+  const temValor = tp !== 'proprio' && cob !== 'sem' && !naoRessarcir;
   const valorNum = n(valor) ?? 0;
 
   const recarregar = useCallback(async () => {
@@ -168,11 +166,6 @@ export default function UsoForm() {
   useEffect(() => {
     recarregar();
   }, [recarregar]);
-  // um Particular só: já vem escolhido
-  useEffect(() => {
-    if (!socioUnid[0] && particulares.length === 1) setSocioUnid([particulares[0].id]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [particulares.length]);
 
   // bem escolhido: a última leitura vem como a de saída, o centro do cadastro e o custo por km/hora
   useEffect(() => {
@@ -224,11 +217,6 @@ export default function UsoForm() {
     const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
     return d.filter((c) => centroDaUnidade(c, fid)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [fid]);
-  const carregarSocios = useCallback(async (): Promise<ItemLista[]> => {
-    if (!socioUnid[0]) return [];
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome').eq('fazenda_id', socioUnid[0]).eq('ativo', true).order('codigo'));
-    return d.map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
-  }, [socioUnid]);
   const carregarCombustiveis = useCallback(async () => (fid ? carregarProdutosEstoque(fid, ['combustivel']) : []), [fid]);
 
   function limpar() {
@@ -244,8 +232,6 @@ export default function UsoForm() {
     setMotoristaId(null);
     setQuemUsa('');
     setRessarcir(['sim']);
-    setSocioUnid(particulares.length === 1 ? [particulares[0].id] : []);
-    setSocioCentro(null);
     setIniData(a.data);
     setIniHora(a.hora);
     setLeitIni('');
@@ -299,8 +285,6 @@ export default function UsoForm() {
       setMotoristaId(u.motorista_id);
       setQuemUsa(u.quem_usa ?? '');
       setRessarcir([u.ressarcir ? 'sim' : 'nao']);
-      setSocioUnid(u.socio_unidade_id ? [u.socio_unidade_id] : particulares.length === 1 ? [particulares[0].id] : []);
-      setSocioCentro(u.socio_centro_id);
       setIniData(i.data);
       setIniHora(i.hora);
       setLeitIni(numeroParaCampo(u.leitura_inicio));
@@ -421,11 +405,7 @@ export default function UsoForm() {
       if (!(valorNum > 0) && !(tp === 'particular')) e.valor = 'Informe o valor (ou escolha "Sem cobrança").';
       if (valorNum > 0) {
         if (tp === 'particular' && ressarcir[0] === 'sim' && !pessoaId) e.pessoa = 'Informe quem vai ressarcir.';
-        if (naoRessarcir) {
-          if (!socioUnid[0]) e.socio = 'Escolha o Particular.';
-          if (!socioCentro) e.socio = 'Escolha o sócio.';
-          if (!contaId) e.conta = 'Escolha o caixa do encontro de contas.';
-        } else if (receber[0] === 'avista' && !contaId) e.conta = 'Escolha o caixa ou o banco.';
+        if (receber[0] === 'avista' && !contaId) e.conta = 'Escolha o caixa ou o banco.';
         else if (receber[0] === 'prazo' && !dataValida(venc)) e.venc = 'Informe o prazo (dias ou vencimento).';
       }
     }
@@ -446,8 +426,6 @@ export default function UsoForm() {
       motorista_id: motoristaId,
       quem_usa: quemUsa,
       ressarcir: ressarcir[0] === 'sim',
-      socio_unidade_id: naoRessarcir ? socioUnid[0] ?? null : null,
-      socio_centro_id: naoRessarcir ? socioCentro : null,
       inicio_em: iniTs,
       leitura_inicio: n(leitIni),
       tanque_inicio: tanqueIni[0] ?? null,
@@ -465,9 +443,9 @@ export default function UsoForm() {
       preco: n(preco),
       quantidade: qtdCobranca,
       valor: temValor ? valorNum : 0,
-      avista: naoRessarcir || receber[0] === 'avista',
-      conta_bancaria_id: naoRessarcir || receber[0] === 'avista' ? contaId : null,
-      vencimento: !naoRessarcir && receber[0] === 'prazo' && dataValida(venc) ? paraBanco(venc) : null,
+      avista: receber[0] === 'avista',
+      conta_bancaria_id: receber[0] === 'avista' ? contaId : null,
+      vencimento: receber[0] === 'prazo' && dataValida(venc) ? paraBanco(venc) : null,
       diesel_insumo_id: terceiro ? dieselIns : null,
       diesel_litros: terceiro ? n(dieselLit) : null,
       documento,
@@ -487,12 +465,12 @@ export default function UsoForm() {
       partes.push(
         `${res.recebido ? `Recebido ${formatarMoeda(res.valor)}${res.recebido === 'pendente' ? ' (aguardando a confirmação do dono)' : ''}` : `${formatarMoeda(res.valor)} no Contas a receber`}, como ressarcimento (crédito em ${contas}).`,
       );
-    if (res.lancado === 'particular') partes.push(`${formatarMoeda(res.valor)} saíram das despesas da fazenda (${contas}) e foram para o sócio, no Particular.`);
     if (res.lancado === 'pagar')
       partes.push(
         `Despesa de ${formatarMoeda(res.valor)} (compra nº ${res.compra_numero})${res.diesel ? `, menos ${formatarMoeda(res.diesel)} de diesel da fazenda` : ''}: ${res.a_pagar ? `${formatarMoeda(res.a_pagar)} ${res.recebido ? 'pagos' : 'no Contas a pagar'}` : 'nada a pagar'}.`,
       );
     if (tp === 'proprio' && res.fechado) partes.push('Uso próprio: só registro (o custo do bem já está na fazenda).');
+    if (naoRessarcir && res.fechado) partes.push('Empréstimo sem ressarcimento: só registro.');
     setAviso(partes.join(' '));
     limpar();
     recarregar();
@@ -774,12 +752,15 @@ export default function UsoForm() {
               rotulo="Vai ressarcir?"
               opcoes={[
                 { valor: 'sim', rotulo: 'Sim (Contas a receber)' },
-                { valor: 'nao', rotulo: 'Não (vai para o sócio)' },
+                { valor: 'nao', rotulo: 'Não (só registro)' },
               ]}
               valor={ressarcir}
               aoMudar={(v) => v.length && setRessarcir(v)}
             />
           )}
+          {naoRessarcir && <Text style={estilos.nota}>Empréstimo sem ressarcimento (amigo, funcionário): fica só o registro do uso. Não gera despesa para os sócios nem lançamento no financeiro.</Text>}
+          {!naoRessarcir && (
+          <>
           <Escolha rotulo="Forma" opcoes={cobs} valor={[cob]} aoMudar={(v) => v.length && (setCobranca(v), setValorEditado(false))} />
           {cob !== 'sem' && cob !== 'fechado' && (
             <View style={estilos.linha}>
@@ -807,6 +788,9 @@ export default function UsoForm() {
             />
           )}
 
+          </>
+          )}
+
           {terceiro && (
             <>
               <Text style={estilos.rotuloMenor}>Diesel do tanque da fazenda entregue a ele (abate do valor)</Text>
@@ -826,20 +810,7 @@ export default function UsoForm() {
           {cob !== 'sem' && valorNum > 0 && (
             <>
               {tp === 'particular' && ressarcir[0] === 'sim' && <CampoPessoaBusca rotulo="Quem vai pagar *" valorId={pessoaId} aoMudar={setPessoaId} tipoNovo="cliente" erro={erros.pessoa} />}
-              {naoRessarcir ? (
-                <>
-                  {particulares.length === 0 ? (
-                    <Aviso tipo="erro" texto="Não há Particular cadastrado (Mais › Fazendas, tipo Particular). Sem ele, escolha “Sim” e lance o ressarcimento." />
-                  ) : (
-                    <>
-                      {particulares.length > 1 && <Escolha rotulo="Particular" opcoes={particulares.map((f) => ({ valor: f.id, rotulo: f.nome }))} valor={socioUnid} aoMudar={(v) => (setSocioUnid(v), setSocioCentro(null))} />}
-                      <SeletorLista key={socioUnid[0] ?? 'x'} rotulo="Sócio *" valorId={socioCentro} aoMudar={setSocioCentro} carregar={carregarSocios} erro={erros.socio} vazio="Nenhum sócio neste Particular." />
-                      <SeletorLista rotulo="Caixa do encontro de contas *" valorId={contaId} aoMudar={setContaId} carregar={carregarBancos} erro={erros.conta} />
-                      <Text style={estilos.nota}>Sai do custo da fazenda (recuperação) e entra como despesa do sócio no Particular (Patrimônio Líquido). No caixa entra e sai o mesmo valor no mesmo dia.</Text>
-                    </>
-                  )}
-                </>
-              ) : (
+              {!naoRessarcir && (
                 <>
                   <Escolha
                     rotulo={terceiro ? 'Pagamento' : 'Recebimento'}

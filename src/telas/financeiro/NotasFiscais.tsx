@@ -85,6 +85,9 @@ export default function NotasFiscais() {
         ajuda="Várias vendas numa nota só: do mesmo cliente e para a mesma fazenda dele (mesma Inscrição Estadual)."
       />
       <Botao titulo="Emitir NF-e" onPress={emitirPelaVenda} carregando={abrindo} />
+      <Secao titulo="Emitir NF-e sem venda" />
+      <Text style={estilos.nota}>Transferência entre fazendas, remessa e retorno de apascentamento, remessa para leilão, devolução de compra e outras saídas.</Text>
+      <Botao titulo="Emitir NF-e sem venda" tipo="secundario" onPress={() => navegacao.push('NotaFiscalAvulsa', undefined)} />
       <Secao titulo="Notas já emitidas" />
       <Campo rotulo="Número da nota, chave ou comprador" value={busca} onChangeText={setBusca} onSubmitEditing={buscar} returnKeyType="search" />
       <Botao titulo="Buscar" onPress={buscar} carregando={buscando} />

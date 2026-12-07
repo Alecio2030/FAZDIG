@@ -14,7 +14,7 @@ import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
 type Nota = {
-  id: string; venda_id: string | null; numero: number; serie: number; ambiente: number; chave: string | null; situacao: SituacaoNota;
+  id: string; venda_id: string | null; /** V237: nota sem venda */ avulsa?: boolean | null; numero: number; serie: number; ambiente: number; chave: string | null; situacao: SituacaoNota;
   cstat: string | null; motivo: string | null; protocolo: string | null; autorizada_em: string | null; valor: number | null;
   dest_nome: string | null; dest_doc: string | null; cancelada_em: string | null; motivo_cancelamento: string | null; created_at: string;
 };
@@ -44,7 +44,7 @@ export default function NotaFiscalDetalhe() {
         await consulta<Nota>(
           supabase
             .from('nfe_notas')
-            .select('id, venda_id, numero, serie, ambiente, chave, situacao, cstat, motivo, protocolo, autorizada_em, valor, dest_nome, dest_doc, cancelada_em, motivo_cancelamento, created_at')
+            .select('id, venda_id, avulsa:dados->avulsa, numero, serie, ambiente, chave, situacao, cstat, motivo, protocolo, autorizada_em, valor, dest_nome, dest_doc, cancelada_em, motivo_cancelamento, created_at')
             .eq('id', params.id)
             .single(),
         ),
@@ -139,7 +139,7 @@ export default function NotaFiscalDetalhe() {
       {aviso && <Aviso tipo="sucesso" texto={aviso} />}
       {erro && <Aviso tipo="erro" texto={erro} />}
 
-      <Dado rotulo="Comprador" valor={`${n.dest_nome ?? ''}${n.dest_doc ? ` · ${mascaraCpfCnpj(n.dest_doc)}` : ''}`} />
+      <Dado rotulo={n.avulsa ? 'Destinatário' : 'Comprador'} valor={`${n.dest_nome ?? ''}${n.dest_doc ? ` · ${mascaraCpfCnpj(n.dest_doc)}` : ''}`} />
       <Dado rotulo="Chave de acesso" valor={chaveFormatada(n.chave)} />
       {n.protocolo ? <Dado rotulo="Protocolo de autorização" valor={`${n.protocolo} · ${quando(n.autorizada_em)}`} /> : null}
       {n.situacao !== 'autorizada' && n.motivo ? <Dado rotulo="Resposta da Sefaz" valor={`${n.cstat ?? ''} ${n.motivo}`} /> : null}
@@ -155,6 +155,9 @@ export default function NotaFiscalDetalhe() {
 
       <Secao titulo="Sefaz" />
       <Botao titulo="Consultar a situação na Sefaz" tipo="secundario" onPress={consultarSefaz} carregando={ocupado === 'consultar'} desabilitado={!n.chave || (!!ocupado && ocupado !== 'consultar')} />
+      {n.situacao !== 'autorizada' && n.situacao !== 'cancelada' && !n.venda_id && n.avulsa ? (
+        <Botao titulo="Corrigir e emitir de novo" onPress={() => navegacao.replace('NotaFiscalAvulsa', { notaId: n.id })} />
+      ) : null}
       {n.situacao !== 'autorizada' && n.situacao !== 'cancelada' && n.venda_id ? (
         <Botao
           titulo="Corrigir e emitir de novo"

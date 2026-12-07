@@ -60,6 +60,9 @@ export type DadosNota = {
   transporte: Transporte;
   pagamento: Pagamento;
   info_complementar?: string | null;
+  /** V237: finalidade da NF-e (1 normal, 4 devolução) e chaves das notas referenciadas */
+  finalidade?: 1 | 4;
+  referencias?: string[];
 };
 
 // ---------- formatação ----------
@@ -157,6 +160,7 @@ function icms(it: ItemNota): string {
       return `<ICMS><ICMS20>${o}<CST>20</CST><modBC>3</modBC><pRedBC>${dec(it.reducao_bc, 4)}</pRedBC><vBC>${dec(c.vBC, 2)}</vBC><pICMS>${dec(it.aliquota_icms, 4)}</pICMS><vICMS>${dec(c.vICMS, 2)}</vICMS></ICMS20></ICMS>`;
     case '40':
     case '41':
+    case '50':
       return `<ICMS><ICMS40>${o}<CST>${it.cst_icms}</CST></ICMS40></ICMS>`;
     case '51':
       return `<ICMS><ICMS51>${o}<CST>51</CST></ICMS51></ICMS>`;
@@ -265,6 +269,8 @@ function transp(tr: Transporte, interestadual: boolean): string {
 }
 
 function pag(p: Pagamento, vNF: number): string {
+  // V237: operação sem pagamento (transferência, remessa, devolução...): tPag 90 e valor zero
+  if (p.tipo === '90') return '<pag><detPag><tPag>90</tPag><vPag>0.00</vPag></detPag></pag>';
   const desc = p.tipo === '99' ? texto(p.descricao || 'Conforme combinado', 60) : '';
   return `<pag><detPag><indPag>${p.indicador}</indPag><tPag>${p.tipo}</tPag>${t('xPag', desc)}<vPag>${dec(vNF, 2)}</vPag></detPag></pag>`;
 }
@@ -296,9 +302,10 @@ export function montarInfNFe(d: DadosNota, chave: string): string {
     '<tpImp>1</tpImp><tpEmis>1</tpEmis>' +
     t('cDV', chave.slice(-1)) +
     t('tpAmb', String(d.ambiente)) +
-    '<finNFe>1</finNFe>' +
+    t('finNFe', String(d.finalidade ?? 1)) +
     t('indFinal', String(indFinal)) +
     '<indPres>1</indPres><procEmi>0</procEmi><verProc>FazendaDigital</verProc>' +
+    (d.referencias ?? []).map((c) => `<NFref><refNFe>${soNumeros(c)}</refNFe></NFref>`).join('') +
     '</ide>';
 
   const emit =

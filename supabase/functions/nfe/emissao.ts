@@ -222,7 +222,12 @@ async function itensGado(admin: SupabaseClient, v: any, base: Record<string, unk
 
 // ---------- V225: Operações fiscais ----------
 type CondicaoCliente = 'contribuinte' | 'produtor' | 'nao_contribuinte';
-const OPERACAO_TXT: Record<string, string> = { venda_producao: 'Venda da produção', venda_mercadoria: 'Venda de mercadoria/insumo' };
+const OPERACAO_TXT: Record<string, string> = {
+  venda_producao: 'Venda da produção', venda_mercadoria: 'Venda de mercadoria/insumo',
+  // V237: notas sem venda
+  transferencia: 'Transferência entre fazendas', remessa_apascentamento: 'Remessa para apascentamento', retorno_apascentamento: 'Retorno (devolução) de apascentamento',
+  remessa_leilao: 'Remessa para leilão/exposição', devolucao: 'Devolução de compra', outras_saidas: 'Outras saídas',
+};
 const GRUPO_TXT: Record<string, string> = { bovinos: 'bovinos', bubalinos: 'bubalinos', cafe: 'café', insumos: 'insumos', outros: 'outros produtos' };
 const CLIENTE_TXT: Record<CondicaoCliente, string> = { contribuinte: 'cliente contribuinte (com IE)', produtor: 'cliente produtor rural (CPF com IE)', nao_contribuinte: 'cliente não contribuinte (sem IE)' };
 
@@ -386,7 +391,7 @@ function validar(n: NotaConferencia, crt: number, produtoGado: boolean, ufEmiten
     if (!it.descricao?.trim()) e.push(`${k}: descrição.`);
     const simples = ['102', '300', '400'].includes(it.cst_icms);
     if (crt === 1 && !simples) e.push(`${k}: no Simples Nacional use CSOSN 102, 300 ou 400.`);
-    if (crt !== 1 && simples) e.push(`${k}: no regime normal use o CST (00, 20, 40, 41, 51 ou 90).`);
+    if (crt !== 1 && simples) e.push(`${k}: no regime normal use o CST (00, 20, 40, 41, 50, 51 ou 90).`);
     if (['00', '20'].includes(it.cst_icms) && !(it.aliquota_icms > 0)) e.push(`${k}: alíquota do ICMS.`);
   });
   if (produtoGado && !n.gta?.numero?.trim()) e.push('Número da GTA (a nota de gado leva a GTA).');
@@ -622,4 +627,164 @@ export async function xmlDa(admin: SupabaseClient, notaId: string) {
   if (!n?.xml) throw new Error('Nota sem XML.');
   if (!['autorizada', 'cancelada'].includes(n.situacao)) throw new Error('O XML só vale depois de autorizado.');
   return { nome: `${n.chave}-nfe.xml`, xml: n.xml, nome_cancelamento: n.xml_cancelamento ? `${n.chave}-cancelamento.xml` : null, xml_cancelamento: n.xml_cancelamento };
+}
+
+
+// ---------- V237: NF-e sem venda (transferência, apascentamento, leilão, devolução e outras saídas) ----------
+export const OPERACOES_AVULSA = ['transferencia', 'remessa_apascentamento', 'retorno_apascentamento', 'remessa_leilao', 'devolucao', 'outras_saidas'];
+const GRUPOS_AVULSA = ['bovinos', 'bubalinos', 'cafe', 'insumos', 'outros'];
+
+/** O que a tela da nota sem venda manda: a conferência de sempre + operação, produto, notas referenciadas e a marca do rascunho. */
+export type NotaAvulsa = NotaConferencia & { operacao: string; grupo: string; referencias?: string[]; rascunho?: string };
+
+/** Tributação sugerida (Operações fiscais) para a operação, o produto e o destinatário escolhidos. */
+export async function regraAvulsa(admin: SupabaseClient, fazendaId: string, operacao: string, grupo: string, ufDest: string, doc: string, ie: string) {
+  if (!OPERACOES_AVULSA.includes(operacao)) throw new Error('Escolha a operação da nota.');
+  if (!GRUPOS_AVULSA.includes(grupo)) throw new Error('Escolha o produto da nota.');
+  const cfg = await lerConfig(admin, fazendaId);
+  const { data: faz } = await admin.from('fazendas').select('uf').eq('id', fazendaId).maybeSingle();
+  const ufEmit = String(faz?.uf ?? '').toUpperCase();
+  const uf = String(ufDest ?? '').toUpperCase();
+  const destino = uf && ufEmit && uf !== ufEmit ? 'interestadual' : 'interna';
+  const regra = await regraFiscal(admin, operacao, grupo, destino, uf, condicaoCliente(soNumeros(doc), String(ie ?? '').trim()));
+  const ncm = ['insumos', 'outros'].includes(grupo) ? '' : await ncmDaProducao(admin, grupo);
+  return {
+    natureza: regra.natureza,
+    ncm: ncm || (regra.ncm && regra.ncm !== '00000000' ? String(regra.ncm) : ''),
+    cfop: String(regra.cfop),
+    cst_icms: cfg.crt === 1 ? '400' : String(regra.cst_icms),
+    aliquota_icms: Number(regra.aliquota_icms) || 0,
+    reducao_bc: Number(regra.reducao_bc) || 0,
+    cst_pis: String(regra.cst_pis),
+    cst_cofins: String(regra.cst_cofins),
+    perc_tributos: Number(regra.perc_tributos) || 0,
+    observacao: String(regra.observacao ?? ''),
+    ambiente: cfg.ambiente,
+    crt: cfg.crt,
+  };
+}
+
+/** Volta com o que foi conferido numa nota sem venda que a Sefaz rejeitou (para corrigir e emitir de novo). */
+export async function previaAvulsa(admin: SupabaseClient, notaId: string) {
+  const { data: n } = await admin.from('nfe_notas').select('id, fazenda_id, venda_id, numero, situacao, ambiente, motivo, cstat, dados').eq('id', notaId).maybeSingle();
+  if (!n || n.venda_id || !n.dados?.avulsa) throw new Error('Nota sem venda não encontrada.');
+  const cfg = await lerConfig(admin, n.fazenda_id);
+  return { nota_id: n.id, numero: n.numero, situacao: n.situacao, conferencia: n.dados.conferencia ?? null, ambiente: cfg.ambiente, crt: cfg.crt, ultimo_erro: n.motivo ? `${n.cstat ?? ''} ${n.motivo}`.trim() : null };
+}
+
+export async function emitirAvulsa(admin: SupabaseClient, fazendaId: string, notaIdPedida: string | null, conf: NotaAvulsa, userId: string) {
+  if (!OPERACOES_AVULSA.includes(conf.operacao)) throw new Error('Escolha a operação da nota.');
+  if (!GRUPOS_AVULSA.includes(conf.grupo)) throw new Error('Escolha o produto da nota.');
+  const cfg = await lerConfig(admin, fazendaId);
+  const ambiente = (cfg.ambiente === 1 ? 1 : 2) as 1 | 2;
+  const { data: fz } = await admin.from('fazendas').select('uf').eq('id', fazendaId).maybeSingle();
+  const gado = ['bovinos', 'bubalinos'].includes(conf.grupo);
+  const erros = validar(conf, cfg.crt, gado && ambiente === 1, String(fz?.uf ?? '').toUpperCase());
+  const devolucao = conf.operacao === 'devolucao';
+  const refs = [...new Set((conf.referencias ?? []).map((c) => soNumeros(c)).filter(Boolean))];
+  if (refs.some((c) => c.length !== 44)) erros.push('Chave da nota referenciada: 44 números.');
+  if (devolucao && !refs.length) erros.push('Na devolução, informe a chave da NF-e que está sendo devolvida.');
+  if (erros.length) throw new Error(`Confira antes de emitir: ${erros.join(' ')}`);
+
+  // a mesma nota da tela (pelo id, ou pela marca do rascunho se a resposta anterior se perdeu)
+  let atual: any = null;
+  if (notaIdPedida) {
+    const { data } = await admin.from('nfe_notas').select('*').eq('id', notaIdPedida).maybeSingle();
+    atual = data;
+  } else if (conf.rascunho) {
+    const { data } = await admin.from('nfe_notas').select('*').eq('fazenda_id', fazendaId).is('venda_id', null).eq('dados->>rascunho', conf.rascunho).order('created_at', { ascending: false }).limit(1);
+    atual = data?.[0] ?? null;
+  }
+  if (atual) {
+    if (atual.fazenda_id !== fazendaId || atual.venda_id) throw new Error('Esta nota é de outra fazenda ou de uma venda.');
+    if (atual.situacao === 'autorizada') throw new Error(`Esta nota (nº ${atual.numero}) já foi autorizada.`);
+    if (atual.situacao === 'cancelada' || atual.situacao === 'denegada') atual = null;
+    else if (atual.situacao === 'enviando' && atual.ambiente === ambiente) {
+      // ficou sem resposta: primeiro pergunta à Sefaz como ela ficou
+      const r = await consultar(admin, atual.id);
+      if (r.situacao === 'autorizada') return r;
+      if (r.situacao === 'denegada') throw new Error(`A Sefaz denegou a nota nº ${atual.numero}: ${r.motivo}`);
+    }
+    if (atual && (atual.ambiente !== ambiente || atual.serie !== cfg.serie)) atual = null;
+  }
+
+  const emitente = await emitenteDa(admin, fazendaId, cfg.crt);
+  const mDest = await municipio(conf.dest.municipio, conf.dest.uf, 'Destinatário');
+  const cert = await lerCertificadoDa(admin, fazendaId);
+
+  let numero: number;
+  let notaId: string;
+  if (atual) {
+    numero = atual.numero;
+    notaId = atual.id;
+  } else {
+    const { data: res, error } = await admin.rpc('nfe_reservar_numero', { p_fazenda: fazendaId });
+    if (error || !res?.[0]) throw new Error('Não foi possível reservar o número da nota.');
+    numero = res[0].numero;
+    const { data: nova, error: e2 } = await admin
+      .from('nfe_notas')
+      .insert({ fazenda_id: fazendaId, venda_id: null, ambiente, serie: cfg.serie, numero, situacao: 'rascunho', created_by: userId, dados: { avulsa: true, rascunho: conf.rascunho ?? null, operacao: conf.operacao } })
+      .select('id')
+      .single();
+    if (e2) throw new Error(e2.message);
+    notaId = nova.id;
+  }
+
+  const dados: DadosNota = {
+    ambiente,
+    uf: emitente.endereco.uf,
+    codigo_uf: CODIGO_UF[emitente.endereco.uf],
+    serie: cfg.serie,
+    numero,
+    codigo_numerico: codigoNumerico(numero),
+    emissao: agoraBrasilia(),
+    natureza: conf.natureza,
+    emitente,
+    destinatario: {
+      doc: soNumeros(conf.dest.doc),
+      nome: conf.dest.nome,
+      ie: conf.dest.ie,
+      email: conf.dest.email || null,
+      endereco: {
+        logradouro: conf.dest.logradouro,
+        numero: conf.dest.numero || 'SN',
+        complemento: conf.dest.complemento || null,
+        bairro: conf.dest.bairro,
+        codigo_municipio: mDest.codigo,
+        municipio: mDest.nome,
+        uf: conf.dest.uf.toUpperCase(),
+        cep: conf.dest.cep,
+        telefone: conf.dest.telefone,
+      },
+    },
+    itens: conf.itens.map((it) => ({ ...it, ncm: soNumeros(it.ncm), cfop: soNumeros(it.cfop) })),
+    transporte: conf.transporte,
+    pagamento: conf.pagamento?.tipo ? conf.pagamento : { indicador: 0, tipo: '90' },
+    info_complementar: infCompleta(conf),
+    finalidade: devolucao ? 4 : 1,
+    referencias: refs,
+  };
+  if (!dados.codigo_uf) throw new Error('UF da fazenda inválida.');
+  const chave = montarChave(dados);
+  const inf = montarInfNFe(dados, chave);
+  const nfe = `<NFe xmlns="${NS_NFE}">${inf}${await assinar(inf, cert.certPem, cert.chavePem)}</NFe>`;
+  const s = totais(dados.itens);
+
+  await admin
+    .from('nfe_notas')
+    .update({
+      situacao: 'enviando', chave, valor: s.vNF, dest_nome: conf.dest.nome, dest_doc: soNumeros(conf.dest.doc),
+      dados: { ...dados, conferencia: conf, avulsa: true, rascunho: conf.rascunho ?? null, operacao: conf.operacao, regras: 'V225' },
+      xml: nfe, cstat: null, motivo: null, updated_at: new Date().toISOString(),
+    })
+    .eq('id', notaId);
+
+  const lote = `<enviNFe xmlns="${NS_NFE}" versao="4.00"><idLote>${Date.now()}</idLote><indSinc>1</indSinc>${nfe}</enviNFe>`;
+  let resp: string;
+  try {
+    resp = await enviarSoap(urlServico(dados.uf, ambiente, 'autorizacao'), 'autorizacao', lote, cert.certPem, cert.chavePem);
+  } catch (e) {
+    throw new Error(`${(e as Error).message} A nota nº ${numero} ficou pendente: toque em Emitir de novo (o sistema consulta a Sefaz antes de mandar outra vez).`);
+  }
+  return await registrarRetorno(admin, notaId, nfe, resp, null);
 }

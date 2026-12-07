@@ -128,6 +128,8 @@ export type PilhaParams = {
   NotaFiscalConfig: undefined;
   /** V157: conferência e emissão da NF-e de uma venda */
   NotaFiscalEmitir: { vendaId: string; /** V203: a nota pode juntar várias vendas (a primeira é a principal) */ vendaIds?: string[] };
+  /** V237: NF-e sem venda (transferência, apascentamento, leilão, devolução, outras saídas); notaId = corrigir uma rejeitada */
+  NotaFiscalAvulsa: { notaId?: string } | undefined;
   /** V157: uma NF-e (DANFE, XML, consulta e cancelamento) */
   NotaFiscalDetalhe: { id: string; aviso?: string };
   /** V157: busca das NF-e emitidas */

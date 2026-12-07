@@ -125,6 +125,7 @@ import RegistroLancamentos from '../telas/RegistroLancamentos';
 import CopiaSeguranca from '../telas/CopiaSeguranca';
 import NotaFiscalConfig from '../telas/NotaFiscalConfig';
 import NotaFiscalEmitir from '../telas/financeiro/NotaFiscalEmitir';
+import NotaFiscalAvulsa from '../telas/financeiro/NotaFiscalAvulsa';
 import NotaFiscalDetalhe from '../telas/financeiro/NotaFiscalDetalhe';
 import NotasFiscais from '../telas/financeiro/NotasFiscais';
 import NotasRecebidas from '../telas/financeiro/NotasRecebidas';
@@ -375,6 +376,7 @@ export default function Navegacao() {
             <Pilha.Screen name="CopiaSeguranca" component={P(CopiaSeguranca)} options={{ title: 'Cópia de segurança' }} />
             <Pilha.Screen name="NotaFiscalConfig" component={P(NotaFiscalConfig)} options={{ title: 'Nota fiscal (NF-e)' }} />
             <Pilha.Screen name="NotaFiscalEmitir" component={P(NotaFiscalEmitir)} options={{ title: 'Emitir NF-e' }} />
+            <Pilha.Screen name="NotaFiscalAvulsa" component={P(NotaFiscalAvulsa)} options={{ title: 'NF-e sem venda' }} />
             <Pilha.Screen name="NotaFiscalDetalhe" component={P(NotaFiscalDetalhe)} options={{ title: 'Nota fiscal' }} />
             <Pilha.Screen name="NotasFiscais" component={P(NotasFiscais)} options={{ title: 'Notas fiscais emitidas' }} />
             <Pilha.Screen name="NotasRecebidas" component={P(NotasRecebidas)} options={{ title: 'Notas recebidas' }} />

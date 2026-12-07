@@ -34,6 +34,7 @@ export const CST_ICMS = [
   { valor: '20', rotulo: '20 Com redução da base' },
   { valor: '40', rotulo: '40 Isenta' },
   { valor: '41', rotulo: '41 Não tributada' },
+  { valor: '50', rotulo: '50 Suspensão' },
   { valor: '90', rotulo: '90 Outras' },
 ];
 export const CSOSN = [

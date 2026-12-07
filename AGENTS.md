@@ -12,6 +12,7 @@ Leia antes de mexer no código. Estas regras foram definidas pelo dono do sistem
 - Mudança no banco: um arquivo SQL por versão em `supabase/historico-sql/`, que **não apaga nem altera dados**, pode rodar mais de uma vez e termina com uma linha de conferência ("V153 ok | ...").
 - Chaves secretas só nos Secrets do Supabase (ou no cofre/Vault do banco). Nunca no código.
 - Publicação (V223): o Netlify publica direto deste repositório (netlify.toml: `npx expo export --platform web` → `dist`) e sobe as funções de `netlify/functions`.
+- NF-e sem venda (V237): Mais › Notas fiscais › "Emitir NF-e sem venda" (tela `NotaFiscalAvulsa`; ações `regra_avulsa`, `previa_avulsa` e `emitir_avulsa` da função `nfe`). Transferência, remessa e retorno de apascentamento, leilão, devolução (finNFe 4 com a chave referenciada) e outras saídas; tributação das Operações fiscais, editável por item; pagamento tPag 90. Não mexe em estoque nem no Contas a receber.
 - Notas recebidas (V223): função `dfe` do Supabase busca NF-e/CT-e na Receita (Ambiente Nacional). O CT-e sai pelo curl do banco (`dfe_soap`); a NF-e pela ponte Node no Netlify (`netlify/functions/sefaz.mjs`), porque o servidor nacional pede o certificado numa renegociação do TLS 1.2.
 
 ## Filosofia do sistema

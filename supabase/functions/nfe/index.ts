@@ -1,5 +1,6 @@
 // NF-e de produtor rural.
 // V156 (etapa 1): "certificado" (envia o A1 da fazenda) e "testar" (Status do Serviço na Sefaz) — Produtor/Administrador.
+// V237: "regra_avulsa", "previa_avulsa" e "emitir_avulsa" (nota sem venda: transferência, apascentamento, leilão, devolução, outras saídas).
 // V157 (etapa 2): "previa" (dados da venda para conferir), "emitir", "consultar", "cancelar", "danfe" e "xml".
 // O certificado nunca volta para o app.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
@@ -7,7 +8,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { lerCertificado } from './certificado.ts';
 import { cifrar, decifrar } from './cifra.ts';
 import { CODIGO_UF, campo, enviarSoap, urlServico } from './sefaz.ts';
-import { cancelar, consultar, danfe, emitir, previa, xmlDa, type NotaConferencia } from './emissao.ts';
+import { cancelar, consultar, danfe, emitir, emitirAvulsa, previa, previaAvulsa, regraAvulsa, xmlDa, type NotaAvulsa, type NotaConferencia } from './emissao.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -97,7 +98,8 @@ async function testar(fazendaId: string) {
   return { ok: cStat === '107', cStat, motivo: xMotivo, ambiente };
 }
 
-type Corpo = { acao?: string; fazenda_id?: string; pfx?: string; senha?: string; venda_id?: string; venda_ids?: string[]; nota_id?: string; nota?: NotaConferencia; justificativa?: string };
+// V237: nota sem venda: operacao, grupo, uf/doc/ie do destinatário (para a regra) e a nota da tela
+type Corpo = { operacao?: string; grupo?: string; uf?: string; doc?: string; ie?: string; acao?: string; fazenda_id?: string; pfx?: string; senha?: string; venda_id?: string; venda_ids?: string[]; nota_id?: string; nota?: NotaConferencia; justificativa?: string };
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -145,6 +147,13 @@ Deno.serve(async (req: Request) => {
     // emitir, consultar, DANFE e XML: quem tem acesso à fazenda
     const { data: temAcesso } = await usuario.rpc('acesso_fazenda', { fid });
     if (temAcesso !== true) return resposta({ erro: 'Sem acesso a esta fazenda.' }, 403);
+    // V237: NF-e sem venda
+    if (acao === 'regra_avulsa') return resposta(await regraAvulsa(admin, fid, corpo.operacao ?? '', corpo.grupo ?? '', corpo.uf ?? '', corpo.doc ?? '', corpo.ie ?? ''));
+    if (acao === 'previa_avulsa') return resposta(await previaAvulsa(admin, corpo.nota_id!));
+    if (acao === 'emitir_avulsa') {
+      if (!corpo.nota) return resposta({ erro: 'Pedido incompleto.' }, 400);
+      return resposta(await emitirAvulsa(admin, fid, corpo.nota_id ?? null, corpo.nota as NotaAvulsa, quem.user.id));
+    }
     if (acao === 'previa') return resposta(await previa(admin, corpo.venda_ids ?? []));
     if (acao === 'emitir') {
       if (!corpo.venda_ids?.length || !corpo.nota) return resposta({ erro: 'Pedido incompleto.' }, 400);

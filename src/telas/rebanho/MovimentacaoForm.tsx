@@ -482,7 +482,8 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     const numLote = Number(numDestino);
     const loteNovo = !destino && Number.isInteger(numLote) && numLote > 0;
     if (entrada) {
-      if (!destino && !loteNovo) e.destino = 'Informe o nº do lote de destino.';
+      // V237: na compra o lote é opcional (pode ser informado depois, em Pecuário › Lotes)
+      if (tipo !== 'compra' && !destino && !loteNovo) e.destino = 'Informe o nº do lote de destino.';
       if (!(destino?.sexo ?? sexo[0])) e.sexo = 'Escolha o sexo.';
       if (!Number.isInteger(qtd) || qtd < 1 || qtd > 5000) e.quantidade = 'Informe de 1 a 5.000 cabeças.';
       if (tipo !== 'nascimento') {
@@ -940,7 +941,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
               <View style={[estilos.linha, { alignItems: 'flex-end' }]}>
                 <View style={{ flex: 1 }}>
                   <Campo
-                    rotulo="Nº do lote de destino *"
+                    rotulo={tipo === 'compra' ? 'Nº do lote de destino (opcional)' : 'Nº do lote de destino *'}
                     value={numDestino}
                     onChangeText={(t) => {
                       const v = t.replace(/\D/g, '').slice(0, 6);

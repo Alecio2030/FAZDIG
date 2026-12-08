@@ -28,7 +28,7 @@ import { escolherImagem } from '../../lib/fotos';
 import { lerFotoDocumento } from '../../lib/documentos';
 import { carregarProdutosEstoque, carregarVeiculos, itemVeiculo, lerLeiturasAtuais, textoLeitura, type LeituraAtual, type Veiculo } from '../../lib/frota';
 import {
-  NIVEIS_TANQUE, ROTULO_TIPO_USO, TIPOS_USO, agoraBR, combustivelKm, custoUnitario, diaBR, diasEntre, opcoesCobranca, paraTimestamp, partesBR, textoCusto, ultimoPreco,
+  NIVEIS_TANQUE, ROTULO_TIPO_USO, TIPOS_USO, agoraBR, combustivelKm, custoUnitario, diasEntre, opcoesCobranca, paraTimestamp, partesBR, textoCusto, ultimoPreco,
   type CombustivelKm, type CustoUnitario, type TipoUso,
 } from '../../lib/frotaUso';
 import FechamentoParticular from './FechamentoParticular';
@@ -122,7 +122,8 @@ export default function UsoForm() {
   const [precoLitro, setPrecoLitro] = useState('');
   const [kmManual, setKmManual] = useState('');
   const [comb, setComb] = useState<CombustivelKm | null>(null);
-  const [pendentes, setPendentes] = useState<{ veiculoId: string; nome: string; dia: string; saidas: number; km: number; valor: number }[]>([]);
+  const [pendentes, setPendentes] = useState<{ veiculoId: string; nome: string; dia: string; numero: number; saidas: number; km: number; valor: number; fora: number }[]>([]);
+  const [saidaSeq, setSaidaSeq] = useState<number | null>(null);
   const [fechDia, setFechDia] = useState<{ veiculoId: string; nome: string; dia: string } | null>(null);
   // V240: cobrança do particular na saída (só o combustível ou valor por km) e o lançamento do dia aberto
   const [cobPart, setCobPart] = useState<string[]>(['combustivel']);
@@ -179,36 +180,38 @@ export default function UsoForm() {
         consulta<any[]>(
           supabase
             .from('frota_usos')
-            .select('id, numero, tipo, inicio_em, bem_terceiro, quem_usa, veiculo:frota_veiculos ( nome ), pessoa:pessoas!frota_usos_pessoa_id_fkey ( nome )')
+            .select('id, numero, saida_seq, tipo, inicio_em, bem_terceiro, quem_usa, veiculo:frota_veiculos ( nome ), pessoa:pessoas!frota_usos_pessoa_id_fkey ( nome )')
             .eq('fazenda_id', fid)
             .is('fim_em', null)
             .order('inicio_em'),
         ),
         consulta<any[]>(
           supabase
-            .from('frota_usos')
-            .select('veiculo_id, inicio_em, leitura_inicio, leitura_fim, quantidade, valor, veiculo:frota_veiculos ( nome )')
+            .from('frota_uso_fechamentos')
+            .select('veiculo_id, data, numero, veiculo:frota_veiculos ( nome ), saidas:frota_usos!frota_usos_fechamento_id_fkey ( fim_em, leitura_inicio, leitura_fim, quantidade, valor )')
             .eq('fazenda_id', fid)
-            .eq('tipo', 'particular')
-            .is('fechamento_id', null)
-            .not('fim_em', 'is', null)
-            .order('inicio_em'),
+            .eq('encerrado', false)
+            .order('data'),
         ),
       ]);
       setVeiculos(vs);
       setLeituras(ls);
       setFora(fs);
-      // V239: dias de uso particular com saídas já retornadas e ainda sem fechamento
-      const g: Record<string, { veiculoId: string; nome: string; dia: string; saidas: number; km: number; valor: number }> = {};
-      for (const u of pend) {
-        const dia = diaBR(u.inicio_em) ?? '';
-        const k = `${u.veiculo_id}|${dia}`;
-        const x = (g[k] = g[k] ?? { veiculoId: u.veiculo_id, nome: um(u.veiculo)?.nome ?? '', dia, saidas: 0, km: 0, valor: 0 });
-        x.saidas++;
-        x.km += u.leitura_inicio != null && u.leitura_fim != null ? Number(u.leitura_fim) - Number(u.leitura_inicio) : Number(u.quantidade ?? 0);
-        x.valor += Number(u.valor ?? 0);
-      }
-      setPendentes(Object.values(g));
+      // V241: usos particulares abertos (ainda não encerrados)
+      setPendentes(
+        pend
+          .filter((f) => (f.saidas ?? []).length > 0)
+          .map((f) => ({
+            veiculoId: f.veiculo_id,
+            nome: um(f.veiculo)?.nome ?? '',
+            dia: f.data,
+            numero: f.numero,
+            saidas: f.saidas.length,
+            fora: f.saidas.filter((u: any) => !u.fim_em).length,
+            km: f.saidas.reduce((t: number, u: any) => t + (u.leitura_inicio != null && u.leitura_fim != null ? Number(u.leitura_fim) - Number(u.leitura_inicio) : Number(u.quantidade ?? 0)), 0),
+            valor: f.saidas.reduce((t: number, u: any) => t + Number(u.valor ?? 0), 0),
+          })),
+      );
     } catch (e) {
       setErro(traduzirErro(e));
     }
@@ -306,15 +309,15 @@ export default function UsoForm() {
         consulta<any[]>(
           supabase
             .from('frota_usos')
-            .select('id, numero, inicio_em, fim_em, leitura_inicio, leitura_fim, quantidade, valor, ressarcir, quem_usa, motorista_nome')
+            .select('id, numero, saida_seq, inicio_em, fim_em, leitura_inicio, leitura_fim, quantidade, valor, ressarcir, quem_usa, motorista_nome')
             .eq('fazenda_id', fid)
             .eq('veiculo_id', veiculoId)
             .eq('tipo', 'particular')
             .gte('inicio_em', `${dia}T00:00:00-03:00`)
             .lte('inicio_em', `${dia}T23:59:59-03:00`)
-            .order('inicio_em'),
+            .order('saida_seq'),
         ),
-        consulta<any[]>(supabase.from('frota_uso_fechamentos').select('id, numero, automatico').eq('veiculo_id', veiculoId).eq('data', dia)),
+        consulta<any[]>(supabase.from('frota_uso_fechamentos').select('id, numero, automatico, encerrado').eq('veiculo_id', veiculoId).eq('data', dia)),
       ]);
       setDiaSaidas(us);
       setDiaFech(fs[0] ?? null);
@@ -353,6 +356,7 @@ export default function UsoForm() {
     const a = agoraBR();
     setId(null);
     setNumero(null);
+    setSaidaSeq(null);
     setTipo(['proprio']);
     setVeiculoId(null);
     setBemT('');
@@ -414,6 +418,7 @@ export default function UsoForm() {
       const f = partesBR(u.fim_em);
       setId(u.id);
       setNumero(u.numero);
+      setSaidaSeq(u.saida_seq ?? null);
       setTipo([u.tipo]);
       setVeiculoId(u.veiculo_id);
       setBemT(u.bem_terceiro ?? '');
@@ -485,7 +490,14 @@ export default function UsoForm() {
   async function abrirPorNumero() {
     const m = /^0*(\d+)$/.exec(alterarNum.trim());
     if (!m || !fid) return setErro('Digite o número do uso.');
-    const { data: u } = await supabase.from('frota_usos').select('id').eq('fazenda_id', fid).eq('numero', Number(m[1])).maybeSingle();
+    // V241: no uso particular há várias saídas com o mesmo nº de uso: abre a que está fora ou a última
+    const { data: us } = await supabase
+      .from('frota_usos')
+      .select('id, fim_em, saida_seq')
+      .eq('fazenda_id', fid)
+      .eq('numero', Number(m[1]))
+      .order('saida_seq', { ascending: false, nullsFirst: false });
+    const u = (us ?? []).find((x) => !x.fim_em) ?? (us ?? [])[0];
     if (!u) return setErro(`Não há uso nº ${m[1]} nesta fazenda.`);
     setAlterarNum('');
     abrir(u.id);
@@ -631,9 +643,10 @@ export default function UsoForm() {
     const rp = r as { km?: number; dia?: string; fechamento?: string | null };
     if (part) {
       partes.length = 0;
-      partes.push(`Saída nº ${res.numero} (particular · ${nome}) ${res.fechado ? 'retornou' : id ? 'alterada' : 'registrada: está fora, aparece no alto da tela para dar o retorno'}.`);
+      const sd = (r as { saida?: number }).saida;
+      partes.push(`Uso nº ${res.numero} · Saída ${sd ?? ''} (particular · ${nome}) ${res.fechado ? 'retornou' : id ? 'alterada' : 'registrada: está fora, aparece no alto da tela para dar o retorno'}.`);
       if (res.fechado && rp.km != null) partes.push(`${formatarQtd(Number(rp.km), 1)} km${res.valor ? ` · ${cobraPart ? 'a cobrar' : 'combustível (só registro)'} ${formatarMoeda(res.valor)}` : ''}.`);
-      if (res.fechado) partes.push('O lançamento do dia continua aberto para outras saídas; se não encerrar, fecha sozinho às 23:59.');
+      if (res.fechado) partes.push(`O uso nº ${res.numero} continua aberto para outras saídas no dia; se não encerrar, fecha sozinho às 23:59.`);
       if (rp.fechamento === 'refeito') partes.push('O fechamento do dia foi refeito com a alteração.');
       if (rp.fechamento === 'reaberto') partes.push('O dia estava fechado e foi reaberto (há saída fora).');
     }
@@ -644,8 +657,8 @@ export default function UsoForm() {
     if (part && res.fechado && vid && rp.dia && rp.fechamento !== 'refeito') {
       const alvo = { veiculoId: vid, nome, dia: rp.dia };
       Alert.alert(
-        'Encerrar o lançamento do dia?',
-        `${nome} · ${doBanco(rp.dia)}: encerrar agora (total de km e valor)? Se ainda pode haver outra saída hoje, deixe aberto: o sistema fecha sozinho às 23:59.`,
+        `Encerrar o uso nº ${res.numero}?`,
+        `${nome} · ${doBanco(rp.dia)}: encerrar agora (total de km e valor)? Se ainda pode haver outra saída hoje, deixe aberto: a próxima entra como nova saída no mesmo uso, e o sistema encerra sozinho às 23:59.`,
         [
           { text: 'Deixar aberto', style: 'cancel' },
           { text: 'Encerrar agora', onPress: () => setFechDia(alvo) },
@@ -735,7 +748,8 @@ export default function UsoForm() {
                 <Ionicons name="return-down-back-outline" size={18} color={cores.primaria} />
                 <Text style={estilos.foraTexto}>
                   <Text style={{ fontWeight: '800' }}>
-                    Nº {u.numero} · {um(u.veiculo)?.nome ?? u.bem_terceiro}
+                    Uso nº {u.numero}
+                    {u.saida_seq ? ` · Saída ${u.saida_seq}` : ''} · {um(u.veiculo)?.nome ?? u.bem_terceiro}
                   </Text>
                   {` · ${ROTULO_TIPO_USO[u.tipo]}${um(u.pessoa)?.nome ? ` · ${um(u.pessoa).nome}` : u.quem_usa ? ` · ${u.quem_usa}` : ''} · desde ${i.data} ${i.hora}`}
                   {horas > 24 ? `  (${Math.floor(horas / 24)} dia${horas >= 48 ? 's' : ''})` : ''}
@@ -748,15 +762,15 @@ export default function UsoForm() {
 
       {!id && pendentes.length > 0 && (
         <View style={estilos.fora}>
-          <Text style={estilos.foraTitulo}>Particular a fechar ({pendentes.length}) · toque para fechar o dia</Text>
+          <Text style={estilos.foraTitulo}>Usos particulares abertos ({pendentes.length}) · toque para ver ou encerrar</Text>
           {pendentes.map((p) => (
             <Pressable key={`${p.veiculoId}${p.dia}`} onPress={() => setFechDia({ veiculoId: p.veiculoId, nome: p.nome, dia: p.dia })} style={({ pressed }) => [estilos.foraItem, pressed && { opacity: 0.7 }]}>
               <Ionicons name="lock-closed-outline" size={18} color={cores.primaria} />
               <Text style={estilos.foraTexto}>
                 <Text style={{ fontWeight: '800' }}>
-                  {p.nome} · {doBanco(p.dia)}
+                  Uso nº {p.numero} · {p.nome} · {doBanco(p.dia)}
                 </Text>
-                {` · ${p.saidas} saída${p.saidas === 1 ? '' : 's'} · ${formatarQtd(p.km, 1)} km · ${formatarMoeda(p.valor)}`}
+                {` · ${p.saidas} saída${p.saidas === 1 ? '' : 's'}${p.fora ? ` (${p.fora} fora)` : ''} · ${formatarQtd(p.km, 1)} km · ${formatarMoeda(p.valor)}`}
               </Text>
             </Pressable>
           ))}
@@ -765,8 +779,13 @@ export default function UsoForm() {
 
       <View style={estilos.linha}>
         <View style={estilos.numero}>
-          <Text style={estilos.numeroRotulo}>{part ? 'Saída nº' : 'Uso nº'}</Text>
-          <Text style={estilos.numeroValor}>{id ? numero : 'novo'}</Text>
+          <Text style={estilos.numeroRotulo}>Uso nº</Text>
+          <Text style={estilos.numeroValor}>{id ? numero : part && diaFech ? diaFech.numero : 'novo'}</Text>
+          {part && (
+            <Text style={estilos.numeroRotulo}>
+              Saída {id ? saidaSeq ?? '' : diaFech ? diaSaidas.length + 1 : 1}
+            </Text>
+          )}
         </View>
         {id ? (
           <Text style={[estilos.link, { paddingTop: 14 }]} onPress={limpar}>
@@ -775,7 +794,7 @@ export default function UsoForm() {
         ) : (
           <>
             <View style={{ flex: 1 }}>
-              <Campo rotulo={part ? 'Abrir a saída nº' : 'Alterar o uso nº'} value={alterarNum} onChangeText={(t) => setAlterarNum(t.replace(/\D/g, ''))} keyboardType="number-pad" />
+              <Campo rotulo="Abrir o uso nº" value={alterarNum} onChangeText={(t) => setAlterarNum(t.replace(/\D/g, ''))} keyboardType="number-pad" />
             </View>
             <View style={{ width: 100, paddingTop: 26 }}>
               <Botao titulo="Abrir" tipo="secundario" onPress={abrirPorNumero} />
@@ -835,7 +854,7 @@ export default function UsoForm() {
           {part && veiculo && diaSaidas.length > 0 && (
             <View style={estilos.caixa}>
               <Text style={estilos.rotuloMenor}>
-                Lançamento do dia {iniData} · {diaFech ? `encerrado (fechamento nº ${diaFech.numero}${diaFech.automatico ? ', automático' : ''})` : 'aberto'}
+                Uso nº {diaFech?.numero} · {iniData} · {diaFech?.encerrado ? `encerrado${diaFech.automatico ? ' (automático às 23:59)' : ''}` : 'aberto'}
               </Text>
               {diaSaidas.map((u) => {
                 const i = partesBR(u.inicio_em);
@@ -844,7 +863,7 @@ export default function UsoForm() {
                 return (
                   <Pressable key={u.id} onPress={() => (u.id === id ? null : abrir(u.id, !u.fim_em))} style={({ pressed }) => [estilos.par, pressed && { opacity: 0.7 }]}>
                     <Text style={[estilos.parA, u.id === id && { fontWeight: '800', color: cores.texto }]}>
-                      Saída nº {u.numero} · {i.hora} → {u.fim_em ? f.hora : 'FORA (toque para o retorno)'}
+                      Saída {u.saida_seq} · {i.hora} → {u.fim_em ? `retorno ${f.hora}` : 'FORA (toque para o retorno)'}
                       {u.motorista_nome || u.quem_usa ? ` · ${u.motorista_nome ?? u.quem_usa}` : ''}
                     </Text>
                     <Text style={estilos.parB}>
@@ -855,9 +874,9 @@ export default function UsoForm() {
                 );
               })}
               <Text style={estilos.link} onPress={() => setFechDia({ veiculoId: veiculo.id, nome: veiculo.nome, dia: paraBanco(iniData) ?? '' })}>
-                {diaFech ? 'Ver o fechamento do dia' : 'Encerrar o lançamento do dia'}
+                {diaFech?.encerrado ? 'Ver o encerramento do uso' : `Encerrar o uso nº ${diaFech?.numero ?? ''}`}
               </Text>
-              {!diaFech && <Text style={estilos.nota}>Sem encerrar, o sistema fecha sozinho às 23:59.</Text>}
+              {!diaFech?.encerrado && <Text style={estilos.nota}>Uma nova saída hoje entra como Saída {diaSaidas.length + 1} neste uso. Sem encerrar, o sistema encerra sozinho às 23:59.</Text>}
             </View>
           )}
         </>
@@ -1336,7 +1355,7 @@ function ConsultaUsos({ aoAbrir }: { aoAbrir: (id: string) => void }) {
               return (
                 <Linha
                   key={u.id}
-                  titulo={`Nº ${u.numero} · ${um(u.veiculo)?.nome ?? u.bem_terceiro} · ${ROTULO_TIPO_USO[u.tipo]}`}
+                  titulo={`Uso nº ${u.numero}${u.saida_seq ? ` · Saída ${u.saida_seq}` : ''} · ${um(u.veiculo)?.nome ?? u.bem_terceiro} · ${ROTULO_TIPO_USO[u.tipo]}`}
                   linhas={[
                     `${i.data} ${i.hora} → ${u.fim_em ? `${f.data} ${f.hora}` : 'FORA'}${q ? ` · ${formatarQtd(q, 1)} ${unid(u)}` : ''}`,
                     [um(u.pessoa)?.nome, u.quem_usa, u.motorista_nome && u.motorista_nome !== u.quem_usa ? u.motorista_nome : null, um(u.motorista)?.nome, u.descricao].filter(Boolean).join(' · '),

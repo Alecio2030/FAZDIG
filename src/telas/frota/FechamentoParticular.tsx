@@ -60,13 +60,13 @@ export default function FechamentoParticular({
           consulta<any[]>(
             supabase
               .from('frota_usos')
-              .select('id, numero, inicio_em, fim_em, leitura_inicio, leitura_fim, quantidade, preco, valor, ressarcir, cobranca, prazo_dias, quem_usa, motorista_nome, descricao, pessoa:pessoas!frota_usos_pessoa_id_fkey ( nome )')
+              .select('id, numero, saida_seq, inicio_em, fim_em, leitura_inicio, leitura_fim, quantidade, preco, valor, ressarcir, cobranca, prazo_dias, quem_usa, motorista_nome, descricao, pessoa:pessoas!frota_usos_pessoa_id_fkey ( nome )')
               .eq('fazenda_id', fazendaId)
               .eq('veiculo_id', veiculoId)
               .eq('tipo', 'particular')
               .gte('inicio_em', `${dia}T00:00:00-03:00`)
               .lte('inicio_em', `${dia}T23:59:59-03:00`)
-              .order('inicio_em'),
+              .order('saida_seq'),
           ),
           consulta<any[]>(supabase.from('frota_uso_fechamentos').select('*').eq('veiculo_id', veiculoId).eq('data', dia)),
         ]);
@@ -114,7 +114,7 @@ export default function FechamentoParticular({
 
   async function fechar() {
     setErro(null);
-    if (fora.length) return setErro(`A saída nº ${fora[0].numero} ainda não retornou. Dê o retorno antes de fechar o dia.`);
+    if (fora.length) return setErro(`A Saída ${fora[0].saida_seq} ainda não retornou. Dê o retorno antes de encerrar o uso.`);
     if (vai) {
       if (receber[0] === 'avista' && !contaId) return setErro('Escolha o caixa ou o banco onde entrou o dinheiro.');
       if (receber[0] === 'prazo' && venc.trim() && !dataValida(venc)) return setErro('Confira o vencimento (ou deixe em branco para usar o prazo das saídas).');
@@ -135,7 +135,7 @@ export default function FechamentoParticular({
     if (error) return setErro(traduzirErro(error));
     const x = r as { numero: number; saidas: number; km: number; cobrado: number; titulos: number; lancado: string | null; recebido: string | null };
     aoConcluir(
-      `Lançamento do dia ${doBanco(dia)} de ${nomeVeiculo} encerrado (fechamento nº ${x.numero}): ${x.saidas} saída(s), ${formatarQtd(Number(x.km), 1)} km. ` +
+      `Uso nº ${x.numero} (${nomeVeiculo} · ${doBanco(dia)}) encerrado: ${x.saidas} saída(s), ${formatarQtd(Number(x.km), 1)} km. ` +
         (x.lancado
           ? `${formatarMoeda(Number(x.cobrado))} ${x.recebido ? 'recebidos na hora' : `no Contas a receber (${x.titulos} título${x.titulos === 1 ? '' : 's'})`}, a crédito da despesa de combustível.`
           : 'Sem cobrança: só registro.'),
@@ -143,7 +143,7 @@ export default function FechamentoParticular({
   }
 
   function reabrir() {
-    Alert.alert('Reabrir o dia', `Desfazer o fechamento nº ${fech?.numero}? O que ele lançou no Contas a receber sai junto; as saídas continuam.`, [
+    Alert.alert('Reabrir o uso', `Reabrir o uso nº ${fech?.numero}? O que ele lançou no Contas a receber sai junto; as saídas continuam.`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Reabrir',
@@ -151,7 +151,7 @@ export default function FechamentoParticular({
         onPress: async () => {
           const { error } = await supabase.rpc('reabrir_particular_dia', { p_id: fech.id });
           if (error) return setErro(traduzirErro(error));
-          aoConcluir(`Fechamento nº ${fech.numero} desfeito: o dia ${doBanco(dia)} de ${nomeVeiculo} está aberto.`);
+          aoConcluir(`Uso nº ${fech.numero} reaberto (${nomeVeiculo} · ${doBanco(dia)}).`);
         },
       },
     ]);
@@ -160,14 +160,13 @@ export default function FechamentoParticular({
   return (
     <>
       {erro && <Aviso tipo="erro" texto={erro} />}
-      <Secao titulo={`Lançamento do dia · ${nomeVeiculo} · ${doBanco(dia)}`} />
-      {fech ? (
+      <Secao titulo={`Uso nº ${fech?.numero ?? ''} · ${nomeVeiculo} · ${doBanco(dia)}`} />
+      {fech?.encerrado ? (
         <Text style={estilos.nota}>
-          Já encerrado (fechamento nº {fech.numero}
-          {fech.automatico ? ', automático às 23:59' : ''}). Encerrar de novo refaz o lançamento.
+          Uso encerrado{fech.automatico ? ' automaticamente às 23:59' : ''}. Encerrar de novo refaz o lançamento; uma nova saída hoje reabre o uso.
         </Text>
       ) : (
-        <Text style={estilos.nota}>Aberto. Se não encerrar, o sistema fecha sozinho às 23:59.</Text>
+        <Text style={estilos.nota}>Uso aberto: novas saídas hoje entram nele (Saída {saidas.length + 1}…). Se não encerrar, o sistema encerra sozinho às 23:59.</Text>
       )}
       <View style={estilos.caixa}>
         {saidas.map((u) => {
@@ -176,7 +175,7 @@ export default function FechamentoParticular({
           return (
             <View key={u.id} style={estilos.par}>
               <Text style={estilos.parA}>
-                Saída nº {u.numero} · {i.hora} → {u.fim_em ? f.hora : 'FORA'}
+                Saída {u.saida_seq} · {i.hora} → {u.fim_em ? `retorno ${f.hora}` : 'FORA'}
                 {u.motorista_nome || u.quem_usa ? ` · ${u.motorista_nome ?? u.quem_usa}` : ''}
                 {u.descricao ? ` · ${u.descricao}` : ''}
               </Text>
@@ -187,14 +186,14 @@ export default function FechamentoParticular({
           );
         })}
         <View style={[estilos.par, { borderTopWidth: 1, borderTopColor: cores.borda, paddingTop: 6 }]}>
-          <Text style={[estilos.parA, { fontWeight: '800', color: cores.texto }]}>Total do dia ({saidas.length} saída{saidas.length === 1 ? '' : 's'})</Text>
+          <Text style={[estilos.parA, { fontWeight: '800', color: cores.texto }]}>Total do uso ({saidas.length} saída{saidas.length === 1 ? '' : 's'})</Text>
           <Text style={[estilos.parB, { fontWeight: '800' }]}>
             {formatarQtd(kmTotal, 1)} km · {formatarMoeda(valorCalc)}
           </Text>
         </View>
         {saidas.some((u) => u.fim_em && u.ressarcir && !(Number(u.valor) > 0)) && <Text style={estilos.alerta}>Há saída cobrada sem valor: abra a saída e informe o consumo/preço ou o valor por km.</Text>}
       </View>
-      {fora.length > 0 && <Text style={estilos.alerta}>Ainda fora: saída nº {fora.map((u) => u.numero).join(', ')}. Dê o retorno para fechar o dia.</Text>}
+      {fora.length > 0 && <Text style={estilos.alerta}>Ainda fora: Saída {fora.map((u) => u.saida_seq).join(', ')}. Dê o retorno para encerrar o uso.</Text>}
 
       {vai ? (
         <>
@@ -224,8 +223,8 @@ export default function FechamentoParticular({
         <Text style={estilos.nota}>Nenhuma saída cobrada: fica só o registro dos km e do valor do combustível do dia.</Text>
       )}
       <Campo rotulo="Observações do fechamento" value={obs} onChangeText={setObs} />
-      <Botao titulo={fech ? 'Encerrar de novo (refazer)' : 'Encerrar o lançamento do dia'} onPress={fechar} carregando={salvando} />
-      {fech && <Botao titulo="Reabrir o dia (desfazer)" tipo="perigo" onPress={reabrir} />}
+      <Botao titulo={fech?.encerrado ? 'Encerrar de novo (refazer)' : `Encerrar o uso nº ${fech?.numero ?? ''}`} onPress={fechar} carregando={salvando} />
+      {fech?.encerrado && <Botao titulo="Reabrir o uso (desfazer o lançamento)" tipo="perigo" onPress={reabrir} />}
       <Botao titulo="Voltar" tipo="secundario" onPress={aoVoltar} />
     </>
   );

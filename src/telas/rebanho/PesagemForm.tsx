@@ -86,6 +86,25 @@ export default function PesagemForm() {
     setDestino({ tipo: [p.destino], fazendaId: p.destino === 'propria' ? fid : null, pessoaId: null, texto: '' });
   }
 
+  // V247: parceiro (ou outra pessoa) e a fazenda dele informados na Origem vão sozinhos para o Destino do mesmo tipo
+  function mudarOrigem(l: Lado) {
+    const ant = origem;
+    setOrigem(l);
+    const d = destino;
+    if (d.tipo[0] === l.tipo[0] && TIPO_PESSOA_NOVA[l.tipo[0]]) {
+      const seguia = !d.pessoaId || d.pessoaId === ant.pessoaId;
+      const textoSeguia = !d.texto || d.texto === ant.texto;
+      setDestino({ ...d, pessoaId: seguia ? l.pessoaId : d.pessoaId, texto: textoSeguia ? l.texto : d.texto });
+    }
+  }
+  function mudarDestino(l: Lado) {
+    // trocou o destino para o mesmo tipo da origem: já vem preenchido com a pessoa e a fazenda da origem
+    if (l.tipo[0] !== destino.tipo[0] && l.tipo[0] === origem.tipo[0] && TIPO_PESSOA_NOVA[l.tipo[0]]) {
+      return setDestino({ ...l, pessoaId: origem.pessoaId, texto: origem.texto });
+    }
+    setDestino(l);
+  }
+
   // ---- listas ----
   const carregarFazendas = useCallback(async (): Promise<ItemLista[]> => {
     const d = await consulta<any[]>(supabase.from('fazendas').select('id, nome, ativa').order('nome'));
@@ -112,7 +131,7 @@ export default function PesagemForm() {
     if (!id) return;
     const { data: l } = await supabase
       .from('lotes')
-      .select('sexo, categoria, raca_id, ferro_id, nascimento_ref, nascimento_aproximado, raca:racas!lotes_raca_id_fkey ( nome ), ferro:ferros!lotes_ferro_id_fkey ( descricao )')
+      .select('sexo, categoria, raca_id, ferro_id, nascimento_ref, nascimento_aproximado, pessoa_terceiro_id, raca:racas!lotes_raca_id_fkey ( nome ), ferro:ferros!lotes_ferro_id_fkey ( descricao )')
       .eq('id', id)
       .single();
     if (!l) return;
@@ -121,6 +140,12 @@ export default function PesagemForm() {
     if (l.raca_id) setRacaId(l.raca_id);
     if (l.ferro_id) setFerroId(l.ferro_id);
     if (l.nascimento_ref) setNasc(nascimentoDoBanco(l.nascimento_ref, l.nascimento_aproximado, baseIso));
+    // lote de parceiro: a origem é o parceiro (e o destino também, quando já for parceiro)
+    if (l.pessoa_terceiro_id && origem.tipo[0] !== 'fornecedor') {
+      const o: Lado = { tipo: ['parceiro'], fazendaId: null, pessoaId: l.pessoa_terceiro_id, texto: origem.tipo[0] === 'parceiro' ? origem.texto : '' };
+      setOrigem(o);
+      setDestino((d) => (d.tipo[0] === 'parceiro' ? { ...d, pessoaId: d.pessoaId ?? o.pessoaId, texto: d.texto || o.texto } : d));
+    }
     const comp = resumoComposicao({ sexo: l.sexo?.trim(), categoria: l.categoria, raca: um(l.raca)?.nome, nascimento: l.nascimento_ref, aproximado: l.nascimento_aproximado });
     const ferro = um(l.ferro)?.descricao;
     setInfoLote([comp || 'Composição não informada no lote', ferro ? `ferro ${ferro}` : null].filter(Boolean).join(', '));
@@ -272,15 +297,17 @@ export default function PesagemForm() {
           <CampoData rotulo="Data *" valor={data} aoMudar={setData} erro={erros.data} />
         </View>
       </View>
+      {/* V247: o lote primeiro: traz os dados em comum (sexo, raça, idade, ferro e o parceiro, se o lote for de parceiro) */}
+      <SeletorLista rotulo={objetivo[0] === 'controle' ? 'Lote nº *' : 'Lote nº (caso tenha)'} valorId={loteId} aoMudar={escolherLote} carregar={carregarLotes} permitirLimpar erro={erros.lote} vazio="Nenhum lote ativo." dicaBusca="Nº ou nome do lote" />
+      {infoLote && <Text style={estilos.nota}>Lote: {infoLote}.</Text>}
       <Escolha rotulo="Objetivo" opcoes={OBJETIVOS} valor={objetivo} aoMudar={mudarObjetivo} />
       {objetivo[0] === 'outros' && <Campo rotulo="Qual objetivo? *" value={objetivoOutro} onChangeText={setObjetivoOutro} autoCapitalize="sentences" erro={erros.objetivo} />}
 
-      <LadoPesagem titulo="Origem" opcoes={TIPOS_ORIGEM} valor={origem} aoMudar={setOrigem} carregarFazendas={carregarFazendas} />
-      <LadoPesagem titulo="Destino" opcoes={TIPOS_DESTINO} valor={destino} aoMudar={setDestino} carregarFazendas={carregarFazendas} />
+      <LadoPesagem titulo="Origem" opcoes={TIPOS_ORIGEM} valor={origem} aoMudar={mudarOrigem} carregarFazendas={carregarFazendas} />
+      <LadoPesagem titulo="Destino" opcoes={TIPOS_DESTINO} valor={destino} aoMudar={mudarDestino} carregarFazendas={carregarFazendas} />
 
       {/* ----- animais ----- */}
       <Secao titulo="Animais" />
-      <SeletorLista rotulo={objetivo[0] === 'controle' ? 'Lote *' : 'Lote'} valorId={loteId} aoMudar={escolherLote} carregar={carregarLotes} permitirLimpar erro={erros.lote} vazio="Nenhum lote ativo." />
       <Text style={estilos.nota}>{loteId ? 'Vieram do lote; pode mudar.' : 'Dados dos animais desta pesagem.'} A pesagem não cria nem altera cadastro de animal.</Text>
       <Escolha rotulo="Sexo" opcoes={SEXOS} valor={sexo} aoMudar={setSexo} />
       <CampoRaca valorId={racaId} aoMudar={setRacaId} />

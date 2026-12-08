@@ -962,9 +962,12 @@ export default function LoteForm() {
       {finalidade[0] === 'outra' && <Campo rotulo="Qual finalidade? *" value={finalidadeOutra} onChangeText={setFinalidadeOutra} autoCapitalize="sentences" erro={erros.finalidadeOutra} />}
 
       {/* ----- Pesagem ----- */}
-      {!id && fid ? (
+      {/* V247: ao puxar a pesagem, mostra as 3 últimas em aberto (lote novo, ou lote aberto sem pesagem inicial) */}
+      {fid && (!id || !pesagemIni) ? (
         <EscolherPesagem fazendaId={fid} aoEscolher={(nn) => puxarPesagem(nn)} carregando={puxando} />
-      ) : (
+      ) : pesagemIni && !pesagemIni.texto ? (
+        <Text style={estilos.nota}>Pesagem inicial: nº {pesagemIni.numero}.</Text>
+      ) : pesagemIni ? null : (
       <View style={[estilos.linha, { alignItems: 'flex-end' }]}>
         <View style={{ flex: 1 }}>
           <Campo

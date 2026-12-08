@@ -130,6 +130,8 @@ export default function UsoForm() {
   const [prazoPart, setPrazoPart] = useState('30');
   const [diaSaidas, setDiaSaidas] = useState<any[]>([]);
   const [diaFech, setDiaFech] = useState<any | null>(null);
+  // V242: o nº do uso aparece logo ao abrir a tela (o próximo da fazenda)
+  const [proxNum, setProxNum] = useState<number | null>(null);
 
   const [carregando, setCarregando] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -168,6 +170,15 @@ export default function UsoForm() {
         ? r2(qtdCobranca * n(preco)!)
         : null;
   const naoRessarcir = false;
+  // V242: nº da saída em tela (o retorno leva o mesmo nº) e os acumulados do uso (com esta saída)
+  const seqAtual = id ? saidaSeq : diaSaidas.length + 1;
+  const kmDe = (u: any) => (u.leitura_inicio != null && u.leitura_fim != null ? Number(u.leitura_fim) - Number(u.leitura_inicio) : u.quantidade != null ? Number(u.quantidade) : 0);
+  const outras = diaSaidas.filter((u) => u.id !== id && u.fim_em);
+  const kmEsta = retornou ? kmPart ?? 0 : 0;
+  const valorEsta = retornou ? valorCalc ?? 0 : 0;
+  const kmAcum = r2(outras.reduce((t, u) => t + kmDe(u), 0) + kmEsta);
+  const valorAcum = r2(outras.reduce((t, u) => t + Number(u.valor ?? 0), 0) + valorEsta);
+  const cobrarAcum = r2(outras.filter((u) => u.ressarcir).reduce((t, u) => t + Number(u.valor ?? 0), 0) + (cobraPart ? valorEsta : 0));
   const temValor = tp !== 'proprio' && !part && cob !== 'sem';
   const valorNum = n(valor) ?? 0;
 
@@ -197,6 +208,9 @@ export default function UsoForm() {
       setVeiculos(vs);
       setLeituras(ls);
       setFora(fs);
+      consulta<any>(supabase.rpc('frota_proximo_numero', { p_faz: fid }))
+        .then((x) => setProxNum(x != null ? Number(x) : null))
+        .catch(() => setProxNum(null));
       // V241: usos particulares abertos (ainda não encerrados)
       setPendentes(
         pend
@@ -645,7 +659,8 @@ export default function UsoForm() {
       partes.length = 0;
       const sd = (r as { saida?: number }).saida;
       partes.push(`Uso nº ${res.numero} · Saída ${sd ?? ''} (particular · ${nome}) ${res.fechado ? 'retornou' : id ? 'alterada' : 'registrada: está fora, aparece no alto da tela para dar o retorno'}.`);
-      if (res.fechado && rp.km != null) partes.push(`${formatarQtd(Number(rp.km), 1)} km${res.valor ? ` · ${cobraPart ? 'a cobrar' : 'combustível (só registro)'} ${formatarMoeda(res.valor)}` : ''}.`);
+      if (res.fechado && rp.km != null) partes.push(`Retorno ${sd ?? ''}: ${formatarQtd(Number(rp.km), 1)} km${res.valor ? ` · ${cobraPart ? 'a cobrar' : 'combustível (só registro)'} ${formatarMoeda(res.valor)}` : ''}.`);
+      if (res.fechado) partes.push(`Acumulado do uso nº ${res.numero}: ${formatarQtd(kmAcum, 1)} km · custo ${formatarMoeda(valorAcum)}${cobrarAcum > 0 ? ` · a cobrar ${formatarMoeda(cobrarAcum)}` : ''}.`);
       if (res.fechado) partes.push(`O uso nº ${res.numero} continua aberto para outras saídas no dia; se não encerrar, fecha sozinho às 23:59.`);
       if (rp.fechamento === 'refeito') partes.push('O fechamento do dia foi refeito com a alteração.');
       if (rp.fechamento === 'reaberto') partes.push('O dia estava fechado e foi reaberto (há saída fora).');
@@ -658,7 +673,7 @@ export default function UsoForm() {
       const alvo = { veiculoId: vid, nome, dia: rp.dia };
       Alert.alert(
         `Encerrar o uso nº ${res.numero}?`,
-        `${nome} · ${doBanco(rp.dia)}: encerrar agora (total de km e valor)? Se ainda pode haver outra saída hoje, deixe aberto: a próxima entra como nova saída no mesmo uso, e o sistema encerra sozinho às 23:59.`,
+        `${nome} · ${doBanco(rp.dia)}: até aqui ${formatarQtd(kmAcum, 1)} km · custo ${formatarMoeda(valorAcum)}. Encerrar agora? Se ainda pode haver outra saída hoje, deixe aberto: a próxima entra como nova saída no mesmo uso, e o sistema encerra sozinho às 23:59.`,
         [
           { text: 'Deixar aberto', style: 'cancel' },
           { text: 'Encerrar agora', onPress: () => setFechDia(alvo) },
@@ -728,8 +743,8 @@ export default function UsoForm() {
         ? 'Dias: dê o retorno'
         : `Falta o ${nomeMed.toLowerCase()} ${terceiro ? 'ou os apontamentos' : 'do retorno'}`
       : `${formatarQtd(qtdCobranca, 2)} ${cob === 'diaria' ? (qtdCobranca === 1 ? 'diária' : 'diárias') : un}`;
-  const rotIni = terceiro ? 'Chegou na fazenda' : 'Saída';
-  const rotFim = terceiro ? 'Fim do serviço (foi embora)' : 'Retorno';
+  const rotIni = terceiro ? 'Chegou na fazenda' : part ? `Saída ${seqAtual ?? ''}` : 'Saída';
+  const rotFim = terceiro ? 'Fim do serviço (foi embora)' : part ? `Retorno ${seqAtual ?? ''}` : 'Retorno';
 
   return (
     <Tela>
@@ -780,12 +795,8 @@ export default function UsoForm() {
       <View style={estilos.linha}>
         <View style={estilos.numero}>
           <Text style={estilos.numeroRotulo}>Uso nº</Text>
-          <Text style={estilos.numeroValor}>{id ? numero : part && diaFech ? diaFech.numero : 'novo'}</Text>
-          {part && (
-            <Text style={estilos.numeroRotulo}>
-              Saída {id ? saidaSeq ?? '' : diaFech ? diaSaidas.length + 1 : 1}
-            </Text>
-          )}
+          <Text style={estilos.numeroValor}>{id ? numero : part && diaFech ? diaFech.numero : proxNum ?? '…'}</Text>
+          {part && <Text style={estilos.numeroRotulo}>Saída {seqAtual ?? ''}</Text>}
         </View>
         {id ? (
           <Text style={[estilos.link, { paddingTop: 14 }]} onPress={limpar}>
@@ -851,11 +862,13 @@ export default function UsoForm() {
               placeholder="Nome do sócio, filho, parente, funcionário…"
             />
           )}
-          {part && veiculo && diaSaidas.length > 0 && (
+          {part && veiculo && (
             <View style={estilos.caixa}>
               <Text style={estilos.rotuloMenor}>
-                Uso nº {diaFech?.numero} · {iniData} · {diaFech?.encerrado ? `encerrado${diaFech.automatico ? ' (automático às 23:59)' : ''}` : 'aberto'}
+                Uso nº {diaFech?.numero ?? proxNum ?? ''} · {veiculo.nome} · {iniData} ·{' '}
+                {diaFech?.encerrado ? `encerrado${diaFech.automatico ? ' (automático às 23:59)' : ''}` : diaSaidas.length ? 'aberto' : 'abrindo agora'}
               </Text>
+              {!diaSaidas.length && <Text style={estilos.nota}>Esta será a Saída 1. Cada saída tem o seu retorno com o mesmo nº (Saída 1 → Retorno 1, Saída 2 → Retorno 2…).</Text>}
               {diaSaidas.map((u) => {
                 const i = partesBR(u.inicio_em);
                 const f = partesBR(u.fim_em);
@@ -863,7 +876,7 @@ export default function UsoForm() {
                 return (
                   <Pressable key={u.id} onPress={() => (u.id === id ? null : abrir(u.id, !u.fim_em))} style={({ pressed }) => [estilos.par, pressed && { opacity: 0.7 }]}>
                     <Text style={[estilos.parA, u.id === id && { fontWeight: '800', color: cores.texto }]}>
-                      Saída {u.saida_seq} · {i.hora} → {u.fim_em ? `retorno ${f.hora}` : 'FORA (toque para o retorno)'}
+                      Saída {u.saida_seq} · {i.hora} → {u.fim_em ? `Retorno ${u.saida_seq} · ${f.hora}` : 'FORA (toque para o retorno)'}
                       {u.motorista_nome || u.quem_usa ? ` · ${u.motorista_nome ?? u.quem_usa}` : ''}
                     </Text>
                     <Text style={estilos.parB}>
@@ -873,10 +886,19 @@ export default function UsoForm() {
                   </Pressable>
                 );
               })}
-              <Text style={estilos.link} onPress={() => setFechDia({ veiculoId: veiculo.id, nome: veiculo.nome, dia: paraBanco(iniData) ?? '' })}>
-                {diaFech?.encerrado ? 'Ver o encerramento do uso' : `Encerrar o uso nº ${diaFech?.numero ?? ''}`}
-              </Text>
-              {!diaFech?.encerrado && <Text style={estilos.nota}>Uma nova saída hoje entra como Saída {diaSaidas.length + 1} neste uso. Sem encerrar, o sistema encerra sozinho às 23:59.</Text>}
+              {diaSaidas.length > 0 && (
+                <>
+                  <Text style={estilos.destaque}>
+                    Acumulado do uso: {formatarQtd(kmAcum, 1)} {un} · custo {formatarMoeda(valorAcum)}
+                    {cobrarAcum > 0 ? ` · a cobrar ${formatarMoeda(cobrarAcum)}` : ''}
+                  </Text>
+                  {retornou && !diaSaidas.some((u) => u.id === id && u.fim_em) && <Text style={estilos.nota}>Já inclui esta saída ({formatarQtd(kmEsta, 1)} {un}).</Text>}
+                  <Text style={estilos.link} onPress={() => setFechDia({ veiculoId: veiculo.id, nome: veiculo.nome, dia: paraBanco(iniData) ?? '' })}>
+                    {diaFech?.encerrado ? 'Ver o encerramento do uso' : `Encerrar o uso nº ${diaFech?.numero ?? ''}`}
+                  </Text>
+                  {!diaFech?.encerrado && <Text style={estilos.nota}>Uma nova saída hoje entra como Saída {diaSaidas.length + 1} neste uso. Sem encerrar, o sistema encerra sozinho às 23:59.</Text>}
+                </>
+              )}
             </View>
           )}
         </>
@@ -1002,7 +1024,18 @@ export default function UsoForm() {
               <Text style={estilos.nota}>Este bem está sem hodômetro no cadastro da Frota. Marcando “Hodômetro (km)” lá, os km saem sozinhos da saída e do retorno.</Text>
             </>
           )}
-          {rodado != null && (
+          {part && kmPart != null && (
+            <View style={estilos.caixa}>
+              <Text style={estilos.destaque}>
+                Retorno {seqAtual ?? ''}: {formatarQtd(kmPart, 1)} {un} percorridos{valorCalc != null ? ` · custo ${formatarMoeda(valorCalc)}` : ''}
+              </Text>
+              <Text style={estilos.parA}>
+                Acumulado do uso nº {diaFech?.numero ?? proxNum ?? ''}: {formatarQtd(kmAcum, 1)} {un} · custo {formatarMoeda(valorAcum)}
+                {cobrarAcum > 0 ? ` · a cobrar ${formatarMoeda(cobrarAcum)}` : ''}
+              </Text>
+            </View>
+          )}
+          {rodado != null && !part && (
             <Text style={estilos.destaque}>
               Rodou {formatarQtd(rodado, 1)} {un}
               {custo?.total && !terceiro ? ` · custo estimado ${formatarMoeda(rodado * custo.total)}` : ''}

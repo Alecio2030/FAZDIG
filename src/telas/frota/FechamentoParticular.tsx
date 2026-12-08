@@ -3,16 +3,14 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../../lib/alerta';
 import Campo from '../../componentes/Campo';
 import CampoData from '../../componentes/CampoData';
-import CampoMoeda from '../../componentes/CampoMoeda';
 import Botao from '../../componentes/Botao';
 import Aviso from '../../componentes/Aviso';
 import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
-import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, paraBanco } from '../../lib/datas';
-import { formatarMoeda, formatarNumero, formatarQtd, lerNumero, moedaParaCampo } from '../../lib/formatos';
+import { formatarMoeda, formatarQtd } from '../../lib/formatos';
 import { partesBR } from '../../lib/frotaUso';
 import { cores, tam } from '../../tema';
 
@@ -24,10 +22,10 @@ function venceEm(dia: string, dias: number): string {
 }
 
 /**
- * V239: fechamento do dia do uso PARTICULAR de um veículo.
- * Soma as saídas do dia (km e valor do combustível por km). Se for cobrar: Contas a receber de quem paga,
- * a crédito da despesa de combustível do bem (ressarcimento, não receita). Sem cobrança: só registro.
- * Fechar de novo refaz; "Reabrir" desfaz o lançamento.
+ * V239/V240: encerramento do lançamento do dia do uso PARTICULAR de um veículo.
+ * A cobrança vem de cada saída (quem paga, só o combustível ou valor por km, prazo). Aqui soma km e valores e lança:
+ * um título no Contas a receber por pagador, a crédito da despesa de combustível do bem (ressarcimento, não receita).
+ * Sem encerrar, o sistema fecha sozinho às 23:59. Encerrar de novo refaz; "Reabrir" desfaz o lançamento.
  */
 export default function FechamentoParticular({
   fazendaId,
@@ -48,13 +46,9 @@ export default function FechamentoParticular({
 }) {
   const [saidas, setSaidas] = useState<any[] | null>(null);
   const [fech, setFech] = useState<any | null>(null);
-  const [cobrar, setCobrar] = useState<string[]>(['nao']);
-  const [pessoaId, setPessoaId] = useState<string | null>(null);
-  const [valor, setValor] = useState('');
   const [receber, setReceber] = useState<string[]>(['prazo']);
   const [contaId, setContaId] = useState<string | null>(null);
-  const [prazoDias, setPrazoDias] = useState('30');
-  const [venc, setVenc] = useState(venceEm(dia, 30));
+  const [venc, setVenc] = useState('');
   const [obs, setObs] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -62,11 +56,11 @@ export default function FechamentoParticular({
   useEffect(() => {
     (async () => {
       try {
-        const [us, fs, ult] = await Promise.all([
+        const [us, fs] = await Promise.all([
           consulta<any[]>(
             supabase
               .from('frota_usos')
-              .select('id, numero, inicio_em, fim_em, leitura_inicio, leitura_fim, quantidade, preco, valor, quem_usa, motorista_nome, descricao')
+              .select('id, numero, inicio_em, fim_em, leitura_inicio, leitura_fim, quantidade, preco, valor, ressarcir, cobranca, prazo_dias, quem_usa, motorista_nome, descricao, pessoa:pessoas!frota_usos_pessoa_id_fkey ( nome )')
               .eq('fazenda_id', fazendaId)
               .eq('veiculo_id', veiculoId)
               .eq('tipo', 'particular')
@@ -75,24 +69,14 @@ export default function FechamentoParticular({
               .order('inicio_em'),
           ),
           consulta<any[]>(supabase.from('frota_uso_fechamentos').select('*').eq('veiculo_id', veiculoId).eq('data', dia)),
-          consulta<any[]>(supabase.from('frota_uso_fechamentos').select('cobrar, pessoa_id').eq('veiculo_id', veiculoId).neq('data', dia).order('data', { ascending: false }).limit(1)),
         ]);
         setSaidas(us);
         const f = fs[0] ?? null;
         setFech(f);
-        const base = f ?? ult[0];
-        if (base) {
-          setCobrar([base.cobrar ? 'sim' : 'nao']);
-          setPessoaId(base.pessoa_id ?? null);
-        }
         if (f) {
-          if (Number(f.valor) !== Number(f.valor_calculado)) setValor(moedaParaCampo(f.valor));
           setReceber([f.avista ? 'avista' : 'prazo']);
           setContaId(f.conta_bancaria_id);
-          if (f.vencimento) {
-            setVenc(doBanco(f.vencimento));
-            setPrazoDias('');
-          }
+          if (f.vencimento) setVenc(doBanco(f.vencimento));
           setObs(f.observacoes ?? '');
         }
       } catch (e) {
@@ -101,11 +85,6 @@ export default function FechamentoParticular({
       }
     })();
   }, [fazendaId, veiculoId, dia]);
-
-  useEffect(() => {
-    const d = Number(prazoDias.replace(/\D/g, ''));
-    if (prazoDias.trim() !== '' && d >= 0) setVenc(venceEm(dia, d));
-  }, [prazoDias, dia]);
 
   const carregarBancos = useCallback(async (): Promise<ItemLista[]> => {
     const d = await consulta<any[]>(supabase.from('contas_bancarias').select('id, nome, banco, fazenda_id').eq('ativa', true).order('nome'));
@@ -118,16 +97,27 @@ export default function FechamentoParticular({
   const kmTotal = saidas.reduce((s, u) => s + kmDe(u), 0);
   const valorCalc = Math.round(saidas.reduce((s, u) => s + Number(u.valor ?? 0), 0) * 100) / 100;
   const fora = saidas.filter((u) => !u.fim_em);
-  const vai = cobrar[0] === 'sim';
-  const valorFinal = lerNumero(valor) ?? valorCalc;
+  // um título por pagador, pelo prazo das saídas (o maior)
+  const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
+  const pagadores: Record<string, { nome: string; valor: number; km: number; prazo: number }> = {};
+  for (const u of saidas) {
+    if (!u.ressarcir || !(Number(u.valor) > 0)) continue;
+    const k = um(u.pessoa)?.nome ?? '—';
+    const p = (pagadores[k] = pagadores[k] ?? { nome: k, valor: 0, km: 0, prazo: 0 });
+    p.valor += Number(u.valor);
+    p.km += kmDe(u);
+    p.prazo = Math.max(p.prazo, Number(u.prazo_dias ?? 30));
+  }
+  const listaPag = Object.values(pagadores);
+  const cobrado = Math.round(listaPag.reduce((s, p) => s + p.valor, 0) * 100) / 100;
+  const vai = cobrado > 0;
 
   async function fechar() {
     setErro(null);
     if (fora.length) return setErro(`A saída nº ${fora[0].numero} ainda não retornou. Dê o retorno antes de fechar o dia.`);
-    if (vai && valorFinal > 0) {
-      if (!pessoaId) return setErro('Informe quem vai pagar.');
+    if (vai) {
       if (receber[0] === 'avista' && !contaId) return setErro('Escolha o caixa ou o banco onde entrou o dinheiro.');
-      if (receber[0] === 'prazo' && !dataValida(venc)) return setErro('Informe o prazo (dias ou vencimento).');
+      if (receber[0] === 'prazo' && venc.trim() && !dataValida(venc)) return setErro('Confira o vencimento (ou deixe em branco para usar o prazo das saídas).');
     }
     setSalvando(true);
     const { data: r, error } = await supabase.rpc('fechar_particular_dia', {
@@ -135,24 +125,19 @@ export default function FechamentoParticular({
         fazenda_id: fazendaId,
         veiculo_id: veiculoId,
         data: dia,
-        cobrar: vai,
-        pessoa_id: vai ? pessoaId : null,
-        valor: vai && valor.trim() ? valorFinal : null,
         avista: receber[0] === 'avista',
         conta_bancaria_id: receber[0] === 'avista' ? contaId : null,
-        vencimento: receber[0] === 'prazo' && dataValida(venc) ? paraBanco(venc) : null,
+        vencimento: receber[0] === 'prazo' && venc.trim() && dataValida(venc) ? paraBanco(venc) : null,
         observacoes: obs,
       },
     });
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
-    const x = r as { numero: number; saidas: number; km: number; valor: number; lancado: string | null; recebido: string | null };
+    const x = r as { numero: number; saidas: number; km: number; cobrado: number; titulos: number; lancado: string | null; recebido: string | null };
     aoConcluir(
-      `Dia ${doBanco(dia)} de ${nomeVeiculo} fechado (fechamento nº ${x.numero}): ${x.saidas} saída(s), ${formatarQtd(Number(x.km), 1)} km, ${formatarMoeda(Number(x.valor))} de combustível. ` +
+      `Lançamento do dia ${doBanco(dia)} de ${nomeVeiculo} encerrado (fechamento nº ${x.numero}): ${x.saidas} saída(s), ${formatarQtd(Number(x.km), 1)} km. ` +
         (x.lancado
-          ? x.recebido
-            ? `Recebido na hora, a crédito da despesa de combustível.`
-            : `Lançado no Contas a receber, a crédito da despesa de combustível.`
+          ? `${formatarMoeda(Number(x.cobrado))} ${x.recebido ? 'recebidos na hora' : `no Contas a receber (${x.titulos} título${x.titulos === 1 ? '' : 's'})`}, a crédito da despesa de combustível.`
           : 'Sem cobrança: só registro.'),
     );
   }
@@ -175,8 +160,15 @@ export default function FechamentoParticular({
   return (
     <>
       {erro && <Aviso tipo="erro" texto={erro} />}
-      <Secao titulo={`Fechamento do dia · ${nomeVeiculo} · ${doBanco(dia)}`} />
-      {fech && <Text style={estilos.nota}>Dia já fechado (fechamento nº {fech.numero}). Fechar de novo refaz o lançamento.</Text>}
+      <Secao titulo={`Lançamento do dia · ${nomeVeiculo} · ${doBanco(dia)}`} />
+      {fech ? (
+        <Text style={estilos.nota}>
+          Já encerrado (fechamento nº {fech.numero}
+          {fech.automatico ? ', automático às 23:59' : ''}). Encerrar de novo refaz o lançamento.
+        </Text>
+      ) : (
+        <Text style={estilos.nota}>Aberto. Se não encerrar, o sistema fecha sozinho às 23:59.</Text>
+      )}
       <View style={estilos.caixa}>
         {saidas.map((u) => {
           const i = partesBR(u.inicio_em);
@@ -189,7 +181,7 @@ export default function FechamentoParticular({
                 {u.descricao ? ` · ${u.descricao}` : ''}
               </Text>
               <Text style={estilos.parB}>
-                {formatarQtd(kmDe(u), 1)} km{Number(u.valor) > 0 ? ` · ${formatarMoeda(Number(u.valor))}` : ''}
+                {formatarQtd(kmDe(u), 1)} km{Number(u.valor) > 0 ? ` · ${formatarMoeda(Number(u.valor))}${u.ressarcir ? (u.cobranca === 'km' ? ' (por km)' : ' (combustível)') : ' (não cobra)'}` : ''}
               </Text>
             </View>
           );
@@ -200,24 +192,22 @@ export default function FechamentoParticular({
             {formatarQtd(kmTotal, 1)} km · {formatarMoeda(valorCalc)}
           </Text>
         </View>
-        {saidas.some((u) => u.fim_em && !(Number(u.preco) > 0)) && <Text style={estilos.alerta}>Há saída sem combustível por km: abra a saída e informe o consumo ou o preço.</Text>}
+        {saidas.some((u) => u.fim_em && u.ressarcir && !(Number(u.valor) > 0)) && <Text style={estilos.alerta}>Há saída cobrada sem valor: abra a saída e informe o consumo/preço ou o valor por km.</Text>}
       </View>
       {fora.length > 0 && <Text style={estilos.alerta}>Ainda fora: saída nº {fora.map((u) => u.numero).join(', ')}. Dê o retorno para fechar o dia.</Text>}
 
-      <Escolha
-        rotulo="Vai cobrar o combustível?"
-        opcoes={[
-          { valor: 'sim', rotulo: 'Sim (Contas a receber)' },
-          { valor: 'nao', rotulo: 'Não (só registro)' },
-        ]}
-        valor={cobrar}
-        aoMudar={(v) => v.length && setCobrar(v)}
-      />
       {vai ? (
         <>
-          <Text style={estilos.nota}>É ressarcimento: entra a crédito da despesa de combustível do bem, não como receita.</Text>
-          <CampoPessoaBusca rotulo="Quem vai pagar *" valorId={pessoaId} aoMudar={setPessoaId} tipoNovo="cliente" />
-          <CampoMoeda rotulo={`Valor total (calculado ${formatarNumero(valorCalc, 2)}; pode alterar)`} valor={valor || moedaParaCampo(valorCalc)} aoMudar={setValor} />
+          <Secao titulo="A receber (ressarcimento de combustível)" />
+          {listaPag.map((p) => (
+            <View key={p.nome} style={estilos.par}>
+              <Text style={estilos.parA}>
+                {p.nome} · {formatarQtd(p.km, 1)} km · prazo {p.prazo} dias
+              </Text>
+              <Text style={estilos.parB}>{formatarMoeda(p.valor)}</Text>
+            </View>
+          ))}
+          <Text style={estilos.nota}>Um título por pagador, a crédito da despesa de combustível do bem (não é receita).</Text>
           <Escolha
             rotulo="Recebimento"
             opcoes={[{ valor: 'prazo', rotulo: 'A receber' }, ...(semFin ? [] : [{ valor: 'avista', rotulo: 'Recebi na hora' }])]}
@@ -227,21 +217,14 @@ export default function FechamentoParticular({
           {receber[0] === 'avista' ? (
             <SeletorLista rotulo="Onde entrou o dinheiro *" valorId={contaId} aoMudar={setContaId} carregar={carregarBancos} />
           ) : (
-            <View style={estilos.linha}>
-              <View style={{ flex: 1 }}>
-                <Campo rotulo="Prazo (dias)" value={prazoDias} onChangeText={(t) => setPrazoDias(t.replace(/\D/g, ''))} keyboardType="number-pad" />
-              </View>
-              <View style={{ flex: 1.3 }}>
-                <CampoData rotulo="Vencimento *" valor={venc} aoMudar={(v) => (setVenc(v), setPrazoDias(''))} />
-              </View>
-            </View>
+            <CampoData rotulo={`Vencimento (em branco = prazo das saídas, ${venceEm(dia, listaPag[0]?.prazo ?? 30)})`} valor={venc} aoMudar={setVenc} />
           )}
         </>
       ) : (
-        <Text style={estilos.nota}>Sem cobrança: fica só o registro dos km e do valor do combustível do dia.</Text>
+        <Text style={estilos.nota}>Nenhuma saída cobrada: fica só o registro dos km e do valor do combustível do dia.</Text>
       )}
       <Campo rotulo="Observações do fechamento" value={obs} onChangeText={setObs} />
-      <Botao titulo={fech ? 'Refazer o fechamento' : 'Fechar o dia'} onPress={fechar} carregando={salvando} />
+      <Botao titulo={fech ? 'Encerrar de novo (refazer)' : 'Encerrar o lançamento do dia'} onPress={fechar} carregando={salvando} />
       {fech && <Botao titulo="Reabrir o dia (desfazer)" tipo="perigo" onPress={reabrir} />}
       <Botao titulo="Voltar" tipo="secundario" onPress={aoVoltar} />
     </>

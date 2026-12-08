@@ -11,7 +11,7 @@ import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
 import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
-import { dataValida, doBanco, hojeBanco, mascaraHora } from '../../lib/datas';
+import { dataValida, doBanco, mascaraHora } from '../../lib/datas';
 import { agruparDigitacao, formatarMoeda, formatarNumero, formatarQtd, lerNumero, numeroParaCampo } from '../../lib/formatos';
 import { escolherImagem } from '../../lib/fotos';
 import { lerFotoDocumento } from '../../lib/documentos';
@@ -46,8 +46,8 @@ export default function UsoParticular({
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [leituras, setLeituras] = useState<Record<string, LeituraAtual>>({});
   const [veiculoId, setVeiculoId] = useState<string | null>(usoInicial?.veiculoId ?? null);
-  const [usos, setUsos] = useState<any[] | null>(null);
-  const [escolheu, setEscolheu] = useState(!!usoInicial);
+  // V245: no Lançar é sempre um uso novo; o uso aberto é escolhido na Consulta (vem em usoInicial)
+  const [escolheu, setEscolheu] = useState(true);
   const [usoId, setUsoId] = useState<string | null>(usoInicial?.usoId ?? null);
   const [uso, setUso] = useState<any | null>(null);
   const [saidas, setSaidas] = useState<any[]>([]);
@@ -85,31 +85,6 @@ export default function UsoParticular({
       .then((x) => setProxNum(x != null ? Number(x) : null))
       .catch(() => setProxNum(null));
   }, [fazendaId]);
-
-  // usos do veículo que podem receber a saída (abertos, ou de hoje)
-  useEffect(() => {
-    if (!veiculoId) return setUsos(null);
-    let vivo = true;
-    consulta<any[]>(
-      supabase
-        .from('frota_uso_fechamentos')
-        .select('id, numero, data, responsavel, encerrado, saidas:frota_usos!frota_usos_fechamento_id_fkey ( id, fim_em )')
-        .eq('fazenda_id', fazendaId)
-        .eq('veiculo_id', veiculoId)
-        .or(`encerrado.eq.false,data.eq.${hojeBanco()}`)
-        .order('numero', { ascending: false }),
-    )
-      .then((d) => {
-        if (!vivo) return;
-        setUsos(d);
-        if (!d.length && !usoId) setEscolheu(true);
-      })
-      .catch(() => vivo && (setUsos([]), setEscolheu(true)));
-    return () => {
-      vivo = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [veiculoId, fazendaId]);
 
   // o uso escolhido: cabeçalho, saídas e valores do fechamento
   const carregarUso = useCallback(async () => {
@@ -163,7 +138,7 @@ export default function UsoParticular({
   function escolherVeiculo(v: string | null) {
     setVeiculoId(v);
     setUsoId(null);
-    setEscolheu(false);
+    setEscolheu(true);
     setEd(null);
     setQuemUsa('');
     setCobrar(['nao']);
@@ -289,7 +264,6 @@ export default function UsoParticular({
           aoMensagem(`Saída ${nn(s.saida_seq)} excluída.`);
           if (saidas.length === 1) {
             setUsoId(null);
-            setEscolheu(false);
           } else await carregarUso();
           aoMudou();
         },
@@ -413,31 +387,6 @@ export default function UsoParticular({
       {erro && <Aviso tipo="erro" texto={erro} />}
       <SeletorLista rotulo="Veículo *" valorId={veiculoId} aoMudar={escolherVeiculo} carregar={carregarLista} dicaBusca="Nome, código ou placa" vazio="Nenhum veículo na Frota. Cadastre no Imobilizado marcando “Controlar na Frota”." />
 
-      {veiculo && !escolheu && (
-        <View style={estilos.caixa}>
-          <Text style={estilos.titEd}>Abrir o uso nº?</Text>
-          {usos == null ? (
-            <ActivityIndicator color={cores.primaria} />
-          ) : (
-            usos.map((f) => {
-              const s = f.saidas ?? [];
-              const foraN = s.filter((x: any) => !x.fim_em).length;
-              return (
-                <Pressable key={f.id} onPress={() => (setUsoId(f.id), setEscolheu(true), setEd(null))} style={({ pressed }) => [estilos.item, pressed && { opacity: 0.7 }]}>
-                  <Ionicons name="folder-open-outline" size={18} color={cores.primaria} />
-                  <Text style={estilos.itemTxt}>
-                    <Text style={{ fontWeight: '800' }}>Uso nº {f.numero}</Text>
-                    {` · ${doBanco(f.data)}${f.responsavel ? ` · ${f.responsavel}` : ''} · ${s.length} saída${s.length === 1 ? '' : 's'}${foraN ? ' (fora)' : ''}${f.encerrado ? ' · encerrado' : ' · USO EM ABERTO'}`}
-                  </Text>
-                </Pressable>
-              );
-            })
-          )}
-          <Botao titulo={`Pular: abrir um uso novo${proxNum ? ` (nº ${proxNum})` : ''}`} tipo="secundario" onPress={() => (setUsoId(null), setEscolheu(true))} />
-          <Text style={estilos.nota}>O uso é de um responsável só. Outra pessoa usando o veículo: abra um uso novo.</Text>
-        </View>
-      )}
-
       {veiculo && escolheu && (
         <>
           <View style={estilos.cab}>
@@ -448,6 +397,7 @@ export default function UsoParticular({
             </Text>
           </View>
 
+          {!usoId && <Text style={estilos.nota}>Uso novo. Para lançar mais saídas ou o retorno de um uso aberto, abra pela aba Consultar (USO EM ABERTO).</Text>}
           {!usoId || mudarCob ? (
             <>
               {!usoId ? (

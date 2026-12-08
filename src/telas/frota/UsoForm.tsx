@@ -28,9 +28,10 @@ import { escolherImagem } from '../../lib/fotos';
 import { lerFotoDocumento } from '../../lib/documentos';
 import { carregarProdutosEstoque, carregarVeiculos, itemVeiculo, lerLeiturasAtuais, textoLeitura, type LeituraAtual, type Veiculo } from '../../lib/frota';
 import {
-  NIVEIS_TANQUE, ROTULO_TIPO_USO, TIPOS_USO, agoraBR, custoUnitario, diasEntre, opcoesCobranca, paraTimestamp, partesBR, textoCusto, ultimoPreco,
-  type CustoUnitario, type TipoUso,
+  NIVEIS_TANQUE, ROTULO_TIPO_USO, TIPOS_USO, agoraBR, combustivelKm, custoUnitario, diaBR, diasEntre, opcoesCobranca, paraTimestamp, partesBR, textoCusto, ultimoPreco,
+  type CombustivelKm, type CustoUnitario, type TipoUso,
 } from '../../lib/frotaUso';
+import FechamentoParticular from './FechamentoParticular';
 import type { PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -56,7 +57,8 @@ function somarDias(data: string, dias: number): string {
  *  - uso próprio (só registra km/horas por centro de custo; o custo do bem já está na fazenda),
  *  - bem cedido a terceiro (com cobrança: Contas a receber),
  *  - serviço de máquina ou veículo de terceiro (despesa e Contas a pagar; o diesel da fazenda entregue a ele abate),
- *  - uso particular (ressarcido: Contas a receber; não ressarcido: o custo vai para o sócio no Particular).
+ *  - uso particular (V239): cada saída numerada com os km e o combustível por km (consumo médio × preço médio do estoque);
+ *    várias saídas no mesmo dia e, no fim do dia, o fechamento (Contas a receber a crédito do combustível, ou só registro).
  * Saída e retorno com data/hora (trazidas sozinhas) e hodômetro/horímetro (a última leitura vem sozinha, ou pela foto do painel).
  * No alto, os bens que estão fora agora: tocando, dá o retorno.
  */
@@ -113,6 +115,15 @@ export default function UsoForm() {
   const [obs, setObs] = useState('');
   const [alterarNum, setAlterarNum] = useState('');
   const [custo, setCusto] = useState<CustoUnitario | null>(null);
+  // V239: particular
+  const [motoristaNome, setMotoristaNome] = useState('');
+  const [motEditado, setMotEditado] = useState(false);
+  const [consumo, setConsumo] = useState('');
+  const [precoLitro, setPrecoLitro] = useState('');
+  const [kmManual, setKmManual] = useState('');
+  const [comb, setComb] = useState<CombustivelKm | null>(null);
+  const [pendentes, setPendentes] = useState<{ veiculoId: string; nome: string; dia: string; saidas: number; km: number; valor: number }[]>([]);
+  const [fechDia, setFechDia] = useState<{ veiculoId: string; nome: string; dia: string } | null>(null);
 
   const [carregando, setCarregando] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -123,6 +134,7 @@ export default function UsoForm() {
 
   const tp = tipo[0] as TipoUso;
   const terceiro = tp === 'terceiro';
+  const part = tp === 'particular';
   const veiculo = veiculos.find((v) => v.id === veiculoId) ?? null;
   const med = terceiro ? medidorT[0] : veiculo?.medidor ?? 'km';
   const un = med === 'horas' ? 'h' : 'km';
@@ -134,17 +146,27 @@ export default function UsoForm() {
   const rodado = n(leitIni) != null && n(leitFim) != null && n(leitFim)! >= n(leitIni)! ? r2(n(leitFim)! - n(leitIni)!) : null;
   const usoQtd = somaAponts > 0 ? somaAponts : rodado;
   const dias = aponts.length ? new Set(aponts.map((a) => a.data)).size : diasEntre(paraBanco(iniData), retornou ? paraBanco(fimData) : null);
-  const qtdCobranca = cob === 'diaria' ? dias : cob === 'km' || cob === 'hora' || cob === 'combustivel' ? usoQtd : null;
-  const valorCalc = cob === 'fechado' || cob === 'sem' ? null : qtdCobranca != null && n(preco) != null ? r2(qtdCobranca * n(preco)!) : null;
-  // V231: particular não ressarcido (empréstimo a amigo ou funcionário) é só registro: sem valor e sem lançamento
-  const naoRessarcir = tp === 'particular' && ressarcir[0] === 'nao';
-  const temValor = tp !== 'proprio' && cob !== 'sem' && !naoRessarcir;
+  // V239: particular — km da saída (hodômetro, ou digitado quando o bem não tem) × combustível por km (preço do litro ÷ consumo)
+  const kmPart = rodado ?? (med === 'nenhum' ? n(kmManual) : null);
+  const porKm = n(consumo) && n(precoLitro) ? Math.round((n(precoLitro)! / n(consumo)!) * 10000) / 10000 : null;
+  const qtdCobranca = part ? kmPart : cob === 'diaria' ? dias : cob === 'km' || cob === 'hora' || cob === 'combustivel' ? usoQtd : null;
+  const valorCalc = part
+    ? kmPart != null && porKm != null
+      ? r2(kmPart * porKm)
+      : null
+    : cob === 'fechado' || cob === 'sem'
+      ? null
+      : qtdCobranca != null && n(preco) != null
+        ? r2(qtdCobranca * n(preco)!)
+        : null;
+  const naoRessarcir = false;
+  const temValor = tp !== 'proprio' && !part && cob !== 'sem';
   const valorNum = n(valor) ?? 0;
 
   const recarregar = useCallback(async () => {
     if (!fid) return;
     try {
-      const [vs, ls, fs] = await Promise.all([
+      const [vs, ls, fs, pend] = await Promise.all([
         carregarVeiculos(fid, true),
         lerLeiturasAtuais(),
         consulta<any[]>(
@@ -155,10 +177,31 @@ export default function UsoForm() {
             .is('fim_em', null)
             .order('inicio_em'),
         ),
+        consulta<any[]>(
+          supabase
+            .from('frota_usos')
+            .select('veiculo_id, inicio_em, leitura_inicio, leitura_fim, quantidade, valor, veiculo:frota_veiculos ( nome )')
+            .eq('fazenda_id', fid)
+            .eq('tipo', 'particular')
+            .is('fechamento_id', null)
+            .not('fim_em', 'is', null)
+            .order('inicio_em'),
+        ),
       ]);
       setVeiculos(vs);
       setLeituras(ls);
       setFora(fs);
+      // V239: dias de uso particular com saídas já retornadas e ainda sem fechamento
+      const g: Record<string, { veiculoId: string; nome: string; dia: string; saidas: number; km: number; valor: number }> = {};
+      for (const u of pend) {
+        const dia = diaBR(u.inicio_em) ?? '';
+        const k = `${u.veiculo_id}|${dia}`;
+        const x = (g[k] = g[k] ?? { veiculoId: u.veiculo_id, nome: um(u.veiculo)?.nome ?? '', dia, saidas: 0, km: 0, valor: 0 });
+        x.saidas++;
+        x.km += u.leitura_inicio != null && u.leitura_fim != null ? Number(u.leitura_fim) - Number(u.leitura_inicio) : Number(u.quantidade ?? 0);
+        x.valor += Number(u.valor ?? 0);
+      }
+      setPendentes(Object.values(g));
     } catch (e) {
       setErro(traduzirErro(e));
     }
@@ -180,7 +223,7 @@ export default function UsoForm() {
 
   // preço sugerido: o último usado para o mesmo bem/terceiro; sem ele, o custo do bem (combustível ou total)
   useEffect(() => {
-    if (id || !fid || cob === 'sem' || cob === 'fechado') return;
+    if (id || !fid || part || cob === 'sem' || cob === 'fechado') return;
     let vivo = true;
     (async () => {
       const ult = await ultimoPreco(fid, cob, terceiro ? null : veiculoId, terceiro ? pessoaId : null, terceiro ? bemT.trim() || null : null).catch(() => null);
@@ -195,6 +238,24 @@ export default function UsoForm() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cob, veiculoId, pessoaId, custo, tp]);
+
+  // V239: particular — consumo médio do veículo e preço médio do combustível no estoque no momento da saída
+  useEffect(() => {
+    if (!part || !veiculoId || !fid || id) return setComb(null);
+    let vivo = true;
+    combustivelKm(veiculoId, fid, paraBanco(iniData))
+      .then((c) => {
+        if (!vivo) return;
+        setComb(c);
+        setConsumo(c?.consumo_km_l ? formatarNumero(c.consumo_km_l, 2) : '');
+        setPrecoLitro(c?.preco_litro ? formatarNumero(c.preco_litro, 4) : '');
+      })
+      .catch(() => setComb(null));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [part, veiculoId, fid, id]);
 
   // o valor acompanha o cálculo até a pessoa digitar outro
   useEffect(() => {
@@ -260,6 +321,12 @@ export default function UsoForm() {
     setDocumento('');
     setObs('');
     setCusto(null);
+    setMotoristaNome('');
+    setMotEditado(false);
+    setConsumo('');
+    setPrecoLitro('');
+    setKmManual('');
+    setComb(null);
     setErros({});
   }
 
@@ -284,6 +351,11 @@ export default function UsoForm() {
       setPessoaId(u.pessoa_id);
       setMotoristaId(u.motorista_id);
       setQuemUsa(u.quem_usa ?? '');
+      setMotoristaNome(u.motorista_nome ?? '');
+      setMotEditado(!!u.motorista_nome && u.motorista_nome !== u.quem_usa);
+      setConsumo(u.consumo_km_l != null ? formatarNumero(Number(u.consumo_km_l), 2) : '');
+      setPrecoLitro(u.preco_litro != null ? formatarNumero(Number(u.preco_litro), 4) : '');
+      setKmManual(u.medidor === 'nenhum' && u.quantidade != null ? numeroParaCampo(u.quantidade) : '');
       setRessarcir([u.ressarcir ? 'sim' : 'nao']);
       setIniData(i.data);
       setIniHora(i.hora);
@@ -398,6 +470,8 @@ export default function UsoForm() {
     if (med !== 'nenhum' && !terceiro && n(leitIni) == null) e.leitIni = `Informe o ${nomeMed.toLowerCase()} da saída.`;
     if (retornou && med !== 'nenhum' && !terceiro && n(leitFim) == null && !aponts.length) e.leitFim = `Informe o ${nomeMed.toLowerCase()} do retorno.`;
     if (rodado == null && n(leitIni) != null && n(leitFim) != null) e.leitFim = `O ${nomeMed.toLowerCase()} do retorno é menor que o da saída.`;
+    if (part && retornou && med === 'nenhum' && n(kmManual) == null) e.kmManual = 'Informe os km rodados nesta saída.';
+    if (part && retornou && porKm == null) e.consumo = 'Informe o consumo (km/L) e o preço do litro para calcular o combustível por km.';
     if (aponts.some((a) => !dataValida(a.data))) e.aponts = 'Confira a data de cada apontamento.';
     const rat = validarRateio(rateio, terceiro && retornou);
     if (rat.erro) e.rateio = rat.erro;
@@ -423,7 +497,8 @@ export default function UsoForm() {
       placa_terceiro: placaT,
       medidor: med,
       pessoa_id: tp === 'proprio' || naoRessarcir ? null : pessoaId,
-      motorista_id: motoristaId,
+      motorista_id: part ? null : motoristaId,
+      motorista_nome: part ? motoristaNome || quemUsa : null,
       quem_usa: quemUsa,
       ressarcir: ressarcir[0] === 'sim',
       inicio_em: iniTs,
@@ -440,8 +515,10 @@ export default function UsoForm() {
       rateio: tp === 'proprio' || terceiro ? rat.rateio : [],
       apontamentos: terceiro || tp === 'cedido' ? aponts.map((a) => ({ data: paraBanco(a.data), hora_inicio: a.ini || null, hora_fim: a.fim || null, quantidade: n(a.qtd), descricao: a.desc })) : [],
       cobranca: tp === 'proprio' ? 'sem' : cob,
-      preco: n(preco),
-      quantidade: qtdCobranca,
+      preco: part ? porKm : n(preco),
+      quantidade: part ? (med === 'nenhum' ? n(kmManual) : null) : qtdCobranca,
+      consumo_km_l: part ? n(consumo) : null,
+      preco_litro: part ? n(precoLitro) : null,
       valor: temValor ? valorNum : 0,
       avista: receber[0] === 'avista',
       conta_bancaria_id: receber[0] === 'avista' ? contaId : null,
@@ -470,10 +547,26 @@ export default function UsoForm() {
         `Despesa de ${formatarMoeda(res.valor)} (compra nº ${res.compra_numero})${res.diesel ? `, menos ${formatarMoeda(res.diesel)} de diesel da fazenda` : ''}: ${res.a_pagar ? `${formatarMoeda(res.a_pagar)} ${res.recebido ? 'pagos' : 'no Contas a pagar'}` : 'nada a pagar'}.`,
       );
     if (tp === 'proprio' && res.fechado) partes.push('Uso próprio: só registro (o custo do bem já está na fazenda).');
-    if (naoRessarcir && res.fechado) partes.push('Empréstimo sem ressarcimento: só registro.');
+    // V239: particular — o dinheiro vai no fechamento do dia; a cada retorno, pergunta se encerra o uso do dia
+    const rp = r as { km?: number; dia?: string; fechamento?: string | null };
+    if (part) {
+      partes.length = 0;
+      partes.push(`Saída nº ${res.numero} (particular · ${nome}) ${res.fechado ? 'retornou' : id ? 'alterada' : 'registrada: está fora, aparece no alto da tela para dar o retorno'}.`);
+      if (res.fechado && rp.km != null) partes.push(`${formatarQtd(Number(rp.km), 1)} km${res.valor ? ` · combustível ${formatarMoeda(res.valor)}` : ''}.`);
+      if (rp.fechamento === 'refeito') partes.push('O fechamento do dia foi refeito com a alteração.');
+      if (rp.fechamento === 'reaberto') partes.push('O dia estava fechado e foi reaberto (há saída fora).');
+    }
     setAviso(partes.join(' '));
+    const vid = veiculoId;
     limpar();
     recarregar();
+    if (part && res.fechado && vid && rp.dia && rp.fechamento !== 'refeito') {
+      const alvo = { veiculoId: vid, nome, dia: rp.dia };
+      Alert.alert('Encerrar o uso do dia?', `Fechar o dia ${doBanco(rp.dia)} de ${nome} (total de km e valor)? Se ainda vai sair de novo hoje, deixe para depois.`, [
+        { text: 'Ainda não', style: 'cancel' },
+        { text: 'Encerrar o dia', onPress: () => setFechDia(alvo) },
+      ]);
+    }
   }
 
   function excluir() {
@@ -502,6 +595,25 @@ export default function UsoForm() {
   }
 
   const abas = <AbasCadastro aba={aba} aoMudar={setAba} rotuloCadastrar="Lançar" />;
+  if (fechDia && fid) {
+    return (
+      <Tela>
+        <FechamentoParticular
+          fazendaId={fid}
+          veiculoId={fechDia.veiculoId}
+          nomeVeiculo={fechDia.nome}
+          dia={fechDia.dia}
+          semFin={semFin}
+          aoConcluir={(m) => {
+            setFechDia(null);
+            setAviso(m);
+            recarregar();
+          }}
+          aoVoltar={() => setFechDia(null)}
+        />
+      </Tela>
+    );
+  }
   if (aba === 'consultar') {
     return (
       <Tela>
@@ -549,9 +661,26 @@ export default function UsoForm() {
         </View>
       )}
 
+      {!id && pendentes.length > 0 && (
+        <View style={estilos.fora}>
+          <Text style={estilos.foraTitulo}>Particular a fechar ({pendentes.length}) · toque para fechar o dia</Text>
+          {pendentes.map((p) => (
+            <Pressable key={`${p.veiculoId}${p.dia}`} onPress={() => setFechDia({ veiculoId: p.veiculoId, nome: p.nome, dia: p.dia })} style={({ pressed }) => [estilos.foraItem, pressed && { opacity: 0.7 }]}>
+              <Ionicons name="lock-closed-outline" size={18} color={cores.primaria} />
+              <Text style={estilos.foraTexto}>
+                <Text style={{ fontWeight: '800' }}>
+                  {p.nome} · {doBanco(p.dia)}
+                </Text>
+                {` · ${p.saidas} saída${p.saidas === 1 ? '' : 's'} · ${formatarQtd(p.km, 1)} km · ${formatarMoeda(p.valor)}`}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
       <View style={estilos.linha}>
         <View style={estilos.numero}>
-          <Text style={estilos.numeroRotulo}>Uso nº</Text>
+          <Text style={estilos.numeroRotulo}>{part ? 'Saída nº' : 'Uso nº'}</Text>
           <Text style={estilos.numeroValor}>{id ? numero : 'novo'}</Text>
         </View>
         {id ? (
@@ -561,7 +690,7 @@ export default function UsoForm() {
         ) : (
           <>
             <View style={{ flex: 1 }}>
-              <Campo rotulo="Alterar o uso nº" value={alterarNum} onChangeText={(t) => setAlterarNum(t.replace(/\D/g, ''))} keyboardType="number-pad" />
+              <Campo rotulo={part ? 'Abrir a saída nº' : 'Alterar o uso nº'} value={alterarNum} onChangeText={(t) => setAlterarNum(t.replace(/\D/g, ''))} keyboardType="number-pad" />
             </View>
             <View style={{ width: 100, paddingTop: 26 }}>
               <Botao titulo="Abrir" tipo="secundario" onPress={abrirPorNumero} />
@@ -607,10 +736,32 @@ export default function UsoForm() {
           )}
           {custo && textoCusto(custo) && <Text style={estilos.nota}>{textoCusto(custo)}</Text>}
           {tp === 'cedido' && <CampoPessoaBusca rotulo="Cedido para (cliente) *" valorId={pessoaId} aoMudar={setPessoaId} tipoNovo="cliente" erro={erros.pessoa} />}
-          {tp === 'particular' && <Campo rotulo="Quem está usando" value={quemUsa} onChangeText={setQuemUsa} placeholder="Nome do sócio, filho, parente…" />}
+          {part && (
+            <Campo
+              rotulo="Quem está usando"
+              value={quemUsa}
+              onChangeText={(t) => {
+                setQuemUsa(t);
+                if (!motEditado) setMotoristaNome(t);
+              }}
+              placeholder="Nome do sócio, filho, parente…"
+            />
+          )}
         </>
       )}
-      <CampoPessoaBusca rotulo={terceiro ? 'Operador / motorista (se souber)' : 'Motorista / operador'} valorId={motoristaId} aoMudar={setMotoristaId} tipoNovo="funcionario" />
+      {part ? (
+        <Campo
+          rotulo="Motorista / operador"
+          value={motoristaNome}
+          onChangeText={(t) => {
+            setMotoristaNome(t);
+            setMotEditado(true);
+          }}
+          placeholder="O mesmo de quem está usando"
+        />
+      ) : (
+        <CampoPessoaBusca rotulo={terceiro ? 'Operador / motorista (se souber)' : 'Motorista / operador'} valorId={motoristaId} aoMudar={setMotoristaId} tipoNovo="funcionario" />
+      )}
       <Campo rotulo={terceiro ? 'Serviço' : 'Descrição da viagem ou do serviço'} value={descricao} onChangeText={setDescricao} multiline style={{ minHeight: 56, paddingTop: 12, textAlignVertical: 'top' }} />
 
       {/* ---------- saída ---------- */}
@@ -713,6 +864,12 @@ export default function UsoForm() {
               </View>
             </View>
           )}
+          {part && med === 'nenhum' && (
+            <>
+              <Campo rotulo="Km rodados nesta saída *" value={kmManual} onChangeText={(t) => setKmManual(agruparDigitacao(t))} keyboardType="decimal-pad" erro={erros.kmManual} />
+              <Text style={estilos.nota}>Este bem está sem hodômetro no cadastro da Frota. Marcando “Hodômetro (km)” lá, os km saem sozinhos da saída e do retorno.</Text>
+            </>
+          )}
           {rodado != null && (
             <Text style={estilos.destaque}>
               Rodou {formatarQtd(rodado, 1)} {un}
@@ -743,8 +900,39 @@ export default function UsoForm() {
         </>
       )}
 
+      {/* ---------- V239: particular — combustível por km ---------- */}
+      {part && (
+        <>
+          <Secao titulo="Combustível por km" />
+          <View style={estilos.linha}>
+            <View style={{ flex: 1 }}>
+              <Campo rotulo={`Consumo médio (${un}/L)`} value={consumo} onChangeText={(t) => setConsumo(agruparDigitacao(t))} keyboardType="decimal-pad" erro={erros.consumo} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Campo rotulo="Preço médio do litro" value={precoLitro} onChangeText={(t) => setPrecoLitro(agruparDigitacao(t))} keyboardType="decimal-pad" />
+            </View>
+          </View>
+          <Text style={estilos.destaque}>
+            {porKm != null ? `= ${formatarNumero(porKm, 4)} por ${un}` : `Combustível por ${un}: falta o consumo ou o preço`}
+            {porKm != null && kmPart != null ? `  ×  ${formatarQtd(kmPart, 1)} ${un}  =  ${formatarMoeda(r2(kmPart * porKm))}` : ''}
+          </Text>
+          {!id && comb && (
+            <Text style={estilos.nota}>
+              {comb.consumo_km_l
+                ? `Consumo pela média dos abastecimentos com hodômetro (12 meses). `
+                : `Sem abastecimentos com hodômetro para calcular o consumo: digite o consumo médio. `}
+              {comb.preco_litro
+                ? `Preço: custo médio ${comb.fonte_preco === 'estoque' ? `do ${comb.combustivel ?? 'combustível'} no estoque` : 'dos últimos abastecimentos'} hoje.`
+                : 'Sem preço do combustível no estoque: digite o preço do litro.'}{' '}
+              Pode alterar.
+            </Text>
+          )}
+          <Text style={estilos.nota}>O valor de cada saída é só cálculo. No fim do dia, o fechamento soma km e valor e, se for cobrar, lança no Contas a receber a crédito da despesa de combustível.</Text>
+        </>
+      )}
+
       {/* ---------- cobrança ---------- */}
-      {tp !== 'proprio' && (
+      {tp !== 'proprio' && !part && (
         <>
           <Secao titulo={terceiro ? 'Quanto vai pagar' : tp === 'particular' ? 'Custo do uso particular' : 'Cobrança'} />
           {tp === 'particular' && (
@@ -842,7 +1030,12 @@ export default function UsoForm() {
       )}
 
       <Campo rotulo="Observações" value={obs} onChangeText={setObs} multiline style={{ minHeight: 56, paddingTop: 12, textAlignVertical: 'top' }} />
-      <Botao titulo={id ? 'Salvar alterações' : retornou ? 'Lançar uso' : terceiro ? 'Registrar chegada' : 'Registrar saída'} onPress={salvar} carregando={salvando} />
+      <Botao titulo={id ? 'Salvar' : retornou ? (part ? 'Gravar saída e retorno' : 'Lançar uso') : terceiro ? 'Registrar chegada' : 'Registrar saída'} onPress={salvar} carregando={salvando} />
+      {part && veiculoId && !retornou && (
+        <Text style={estilos.link} onPress={() => setFechDia({ veiculoId, nome: veiculo?.nome ?? '', dia: paraBanco(iniData) ?? '' })}>
+          Ver / fechar o dia {iniData} deste veículo
+        </Text>
+      )}
       {id && <Botao titulo="Excluir uso" tipo="perigo" onPress={excluir} />}
     </Tela>
   );
@@ -993,7 +1186,7 @@ function ConsultaUsos({ aoAbrir }: { aoAbrir: (id: string) => void }) {
                   titulo={`Nº ${u.numero} · ${um(u.veiculo)?.nome ?? u.bem_terceiro} · ${ROTULO_TIPO_USO[u.tipo]}`}
                   linhas={[
                     `${i.data} ${i.hora} → ${u.fim_em ? `${f.data} ${f.hora}` : 'FORA'}${q ? ` · ${formatarQtd(q, 1)} ${unid(u)}` : ''}`,
-                    [um(u.pessoa)?.nome, u.quem_usa, um(u.motorista)?.nome, u.descricao].filter(Boolean).join(' · '),
+                    [um(u.pessoa)?.nome, u.quem_usa, u.motorista_nome && u.motorista_nome !== u.quem_usa ? u.motorista_nome : null, um(u.motorista)?.nome, u.descricao].filter(Boolean).join(' · '),
                     u.avarias_fim ? `Avarias na volta: ${u.avarias_fim}` : null,
                   ]}
                   direita={Number(u.valor) > 0 ? formatarMoeda(Number(u.valor)) : undefined}

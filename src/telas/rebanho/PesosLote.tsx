@@ -146,6 +146,86 @@ export async function buscarPesagem(fazendaId: string, numero: number) {
   return { ...x, cabecas: cab, total, medio: cab ? total / cab : null, porBrinco };
 }
 
+/** V246: pesagens ainda não usadas (em nenhum lote, venda ou movimentação), dos últimos 15 dias: as 3 mais recentes. */
+export async function pesagensEmAberto(fazendaId: string, limite = 3) {
+  const desde = new Date(Date.now() - 15 * 86400000).toISOString().slice(0, 10);
+  const pes = await consulta<any[]>(
+    supabase
+      .from('pesagens')
+      .select('id, numero, data, objetivo, itens:pesagem_itens ( quantidade, peso_bruto_kg, brinco )')
+      .eq('fazenda_id', fazendaId)
+      .gte('data', desde)
+      .order('data', { ascending: false })
+      .order('numero', { ascending: false })
+      .limit(40),
+  );
+  if (!pes.length) return [];
+  const ids = pes.map((p) => p.id);
+  const [lp, lt, mv, vd, vi] = await Promise.all([
+    consulta<any[]>(supabase.from('lote_pesos').select('pesagem_id').in('pesagem_id', ids)),
+    consulta<any[]>(supabase.from('lotes').select('pesagem_inicial_id').in('pesagem_inicial_id', ids)),
+    consulta<any[]>(supabase.from('movimentacoes').select('pesagem_id').in('pesagem_id', ids)),
+    consulta<any[]>(supabase.from('vendas').select('pesagem_id').in('pesagem_id', ids)),
+    consulta<any[]>(supabase.from('venda_itens').select('pesagem_id').in('pesagem_id', ids)),
+  ]);
+  const usadas = new Set<string>([...lp, ...mv, ...vd, ...vi].map((x) => x.pesagem_id).concat(lt.map((x) => x.pesagem_inicial_id)).filter(Boolean));
+  return pes
+    .filter((p) => !usadas.has(p.id))
+    .slice(0, limite)
+    .map((p) => {
+      const it = (p.itens ?? []) as any[];
+      const cab = it.reduce((t, i) => t + (i.quantidade ?? 0), 0);
+      const total = it.reduce((t, i) => t + Number(i.peso_bruto_kg ?? 0), 0);
+      return { id: p.id as string, numero: p.numero as number, data: p.data as string, cabecas: cab, total, medio: cab ? total / cab : null, comBrinco: it.some((i) => i.brinco) };
+    });
+}
+
+/** V246: escolher a pesagem: as 3 últimas em aberto (15 dias) e, se não for nenhuma delas, buscar outra pelo nº. */
+export function EscolherPesagem({
+  fazendaId,
+  aoEscolher,
+  carregando,
+  versao = 0,
+}: {
+  fazendaId: string;
+  aoEscolher: (numero: number) => void;
+  carregando?: boolean;
+  versao?: number;
+}) {
+  const [lista, setLista] = useState<Awaited<ReturnType<typeof pesagensEmAberto>> | null>(null);
+  const [outra, setOutra] = useState('');
+  useEffect(() => {
+    pesagensEmAberto(fazendaId)
+      .then(setLista)
+      .catch(() => setLista([]));
+  }, [fazendaId, versao]);
+  return (
+    <View style={estilos.caixa}>
+      <Text style={estilos.titulo}>Puxar a pesagem</Text>
+      {lista == null ? (
+        <ActivityIndicator color={cores.primaria} />
+      ) : lista.length ? (
+        lista.map((p) => (
+          <Text key={p.id} style={estilos.escolha} onPress={() => aoEscolher(p.numero)}>
+            Pesagem nº {p.numero} · {doBanco(p.data)} · {formatarNumero(p.cabecas)} cab. · {kg(p.total)} kg{p.medio != null ? ` · médio ${kg(p.medio)} kg` : ''}
+            {p.comBrinco ? ' · com brinco' : ''}
+          </Text>
+        ))
+      ) : (
+        <Text style={estilos.nota}>Nenhuma pesagem em aberto nos últimos 15 dias.</Text>
+      )}
+      <View style={estilos.linhaCampos}>
+        <View style={{ flex: 1 }}>
+          <Campo rotulo="Outra pesagem nº" value={outra} onChangeText={(t) => setOutra(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" />
+        </View>
+        <View style={{ width: 110, paddingTop: 26 }}>
+          <Botao titulo="Buscar" tipo="secundario" carregando={carregando} onPress={() => Number(outra) && aoEscolher(Number(outra))} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 type PropsPesagens = {
   loteId: string;
   fazendaId: string;
@@ -480,6 +560,7 @@ const estilos = StyleSheet.create({
   nota: { fontSize: tam.pequeno, color: cores.textoSuave },
   caixa: { gap: 10, padding: 12, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.cartao },
   titulo: { fontSize: tam.pequeno + 1, fontWeight: '700', color: cores.primariaEscura },
+  escolha: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '700', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: cores.borda },
   ultima: { backgroundColor: cores.sucessoFundo, borderRadius: tam.raio, padding: 10, gap: 2 },
   ultimaRot: { fontSize: tam.pequeno, fontWeight: '700', color: cores.textoSuave },
   ultimaVal: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.primariaEscura },

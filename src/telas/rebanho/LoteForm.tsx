@@ -18,7 +18,7 @@ import { CampoFerro, CampoRaca } from '../../componentes/CamposApoio';
 import SiglaFazenda from '../../componentes/SiglaFazenda';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
 import ConsultaLotes from './ConsultaLotes';
-import { PesagensLote, PesosIndividuais, buscarPesagem, confirmarMesmaData, pesagemNaData } from './PesosLote';
+import { EscolherPesagem, PesagensLote, PesosIndividuais, buscarPesagem, confirmarMesmaData, pesagemNaData } from './PesosLote';
 import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../../lib/datas';
@@ -98,6 +98,10 @@ export default function LoteForm() {
   const [numPesagem, setNumPesagem] = useState('');
   const [pesagemIni, setPesagemIni] = useState<{ id: string; numero: number; texto: string } | null>(null);
   const [puxando, setPuxando] = useState(false);
+  // V246: pesagem puxada para os pesos individuais de um lote já aberto
+  const [pesagemParcial, setPesagemParcial] = useState<{ id: string; numero: number } | null>(null);
+  const [pendente, setPendente] = useState<any | null>(null);
+  const [avisoPes, setAvisoPes] = useState<string | null>(null);
   const [individual, setIndividual] = useState<string[]>(['nao']);
   const [quantidade, setQuantidade] = useState('');
   const [sexo, setSexo] = useState<string[]>([]);
@@ -404,9 +408,10 @@ export default function LoteForm() {
   );
 
   // ---- pesagem: busca pelo nº e preenche o lote ----
-  async function puxarPesagem() {
+  async function puxarPesagem(num?: number) {
     setErros((e) => ({ ...e, pesagem: '' }));
-    const n = Number(numPesagem);
+    const n = Number(num ?? numPesagem);
+    if (num) setNumPesagem(String(num));
     if (!n || !fid) return setErros((e) => ({ ...e, pesagem: 'Informe o nº da pesagem.' }));
     setPuxando(true);
     try {
@@ -439,6 +444,53 @@ export default function LoteForm() {
       setPuxando(false);
     }
   }
+
+  // ---- V246: lote já aberto: puxa a pesagem e lança o peso de cada animal pelo brinco ----
+  async function puxarParcial(num: number) {
+    if (!fid) return;
+    setErro(null);
+    setAvisoPes(null);
+    setPuxando(true);
+    try {
+      const p = await buscarPesagem(fid, num);
+      if (!p) return setErro(`Pesagem nº ${num} não encontrada nesta fazenda.`);
+      if (!p.porBrinco.length)
+        return setErro(`A pesagem nº ${num} não tem brinco (foi pesada em grupo). Lance o peso total no Peso Bruto do lote, acima.`);
+      setDataPeso(doBanco(p.data));
+      setPendente(p);
+      setVerGrade(true);
+    } catch (e) {
+      setErro(traduzirErro(e));
+    } finally {
+      setPuxando(false);
+    }
+  }
+  useEffect(() => {
+    if (!pendente || !animaisLote) return;
+    const porBrinco = new Map<string, AnimalLote>(animaisLote.filter((a) => a.brinco).map((a) => [String(a.brinco).trim().toUpperCase(), a] as [string, AnimalLote]));
+    const fora: string[] = [];
+    let n = 0;
+    setDados((ant) => {
+      const novo = { ...ant };
+      for (const x of pendente.porBrinco as { brinco: string; peso: number }[]) {
+        const a = porBrinco.get(x.brinco.trim().toUpperCase());
+        if (!a) {
+          fora.push(x.brinco);
+          continue;
+        }
+        novo[a.id] = { ...(novo[a.id] ?? { brinco: a.brinco ?? '', ferroId: a.ferro_id, peso: '' }), peso: numeroParaCampo(x.peso) };
+        n++;
+      }
+      return novo;
+    });
+    setPesoMexido(true);
+    setPesagemParcial({ id: pendente.id, numero: pendente.numero });
+    setAvisoPes(
+      `Pesagem nº ${pendente.numero} (${doBanco(pendente.data)}): ${formatarNumero(n)} peso(s) lançado(s) pelo brinco. Confira e grave em "Salvar".` +
+        (fora.length ? ` Brincos que não estão neste lote (não serão gravados): ${fora.join(', ')}.` : ''),
+    );
+    setPendente(null);
+  }, [pendente, animaisLote]);
 
   // ---- salvar ----
   async function salvar(confirmadoData?: boolean) {
@@ -688,6 +740,7 @@ export default function LoteForm() {
                 cabecas,
                 peso_total: resumoPesos.medio * (cabecas || resumoPesos.pesados),
                 peso_medio: resumoPesos.medio,
+                pesagem_id: pesagemParcial?.id ?? null,
               }),
             );
           }
@@ -695,6 +748,8 @@ export default function LoteForm() {
         setDados({});
         setPesoMexido(false);
         setVerGrade(false);
+        setPesagemParcial(null);
+        setAvisoPes(null);
       }
     } catch (ex) {
       setSalvando(false);
@@ -907,6 +962,9 @@ export default function LoteForm() {
       {finalidade[0] === 'outra' && <Campo rotulo="Qual finalidade? *" value={finalidadeOutra} onChangeText={setFinalidadeOutra} autoCapitalize="sentences" erro={erros.finalidadeOutra} />}
 
       {/* ----- Pesagem ----- */}
+      {!id && fid ? (
+        <EscolherPesagem fazendaId={fid} aoEscolher={(nn) => puxarPesagem(nn)} carregando={puxando} />
+      ) : (
       <View style={[estilos.linha, { alignItems: 'flex-end' }]}>
         <View style={{ flex: 1 }}>
           <Campo
@@ -922,9 +980,10 @@ export default function LoteForm() {
           />
         </View>
         <View style={{ width: 120 }}>
-          <Botao titulo="Buscar" tipo="secundario" onPress={puxarPesagem} carregando={puxando} />
+          <Botao titulo="Buscar" tipo="secundario" onPress={() => puxarPesagem()} carregando={puxando} />
         </View>
       </View>
+      )}
       {pesagemIni?.texto ? <Aviso tipo="info" texto={`Pesagem nº ${pesagemIni.numero}: ${pesagemIni.texto} Os dados foram preenchidos abaixo; confira.`} /> : null}
 
       {/* ----- Animais ----- */}
@@ -1083,6 +1142,8 @@ export default function LoteForm() {
             <>
               <Secao titulo="Pesagens individuais" />
               <PesosIndividuais loteId={id} desde={paraBanco(abertura)} versao={versao} />
+              {cabecas > 0 && <EscolherPesagem fazendaId={fid} aoEscolher={puxarParcial} carregando={puxando} versao={versao} />}
+              {avisoPes && <Aviso tipo="info" texto={avisoPes} />}
               {verGrade ? (
                 <View style={{ gap: 8 }}>
                   <CampoData rotulo="Data da pesagem" valor={dataPeso} aoMudar={setDataPeso} erro={erros.dataPeso} />
@@ -1110,6 +1171,8 @@ export default function LoteForm() {
                       setVerGrade(false);
                       setDados({});
                       setPesoMexido(false);
+                      setPesagemParcial(null);
+                      setAvisoPes(null);
                     }}
                   />
                 </View>

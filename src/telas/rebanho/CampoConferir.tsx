@@ -77,7 +77,7 @@ export default function CampoConferir() {
   return (
     <Tela>
       <Text style={estilos.nota}>
-        O que o vaqueiro lança no Modo Vaqueiro chega aqui. Contagem que não confere e manga com item Ruim também viram aviso na agenda da fazenda, na hora em que chegam.
+        O que é lançado no App de Campo chega aqui. Contagem que não confere e manga com item Ruim também viram aviso na agenda da fazenda, na hora em que chegam.
       </Text>
       <Escolha rotulo="Ver" opcoes={[{ valor: 'pendente', rotulo: 'A conferir' }, { valor: 'feitos', rotulo: 'Já conferidos' }]} valor={ver} aoMudar={(v) => v.length && setVer(v)} />
       {erro && <Aviso tipo="erro" texto={erro} />}

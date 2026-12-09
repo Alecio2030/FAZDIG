@@ -6,6 +6,7 @@ import ItemMenu from '../componentes/ItemMenu';
 import CentrosDaAba from '../componentes/CentrosDaAba';
 import { MODULOS, abrirFuncao, type ChaveModulo } from '../navegacao/modulos';
 import { useSessao } from '../contexto/SessaoContext';
+import { nivelOperacao } from '../lib/acessos';
 import type { NavPilha } from '../navegacao/rotas';
 import { cores, tam } from '../tema';
 
@@ -16,7 +17,8 @@ export default function Modulo({ chave }: { chave: ChaveModulo }) {
   const { modoAdm, fazendaAtiva } = useSessao();
   // V137: no Administrativo e no Particular saem as funções que só existem nas fazendas
   const fora = modoAdm ? FORA_ADM : fazendaAtiva?.tipo === 'particular' ? FORA_PARTICULAR : null;
-  const funcoes = fora ? modulo.funcoes.filter((f) => !fora.includes(f.chave)) : modulo.funcoes;
+  // V250: só as operações liberadas para a pessoa (Mais › Usuários e acessos)
+  const funcoes = (fora ? modulo.funcoes.filter((f) => !fora.includes(f.chave)) : modulo.funcoes).filter((f) => nivelOperacao(fazendaAtiva, chave, f.chave) !== null);
   return (
     <Tela emAba>
       {/* V173: soma dos centros de custo (grau 3) da unidade em uso; tocando, abre os lançamentos */}
@@ -27,8 +29,8 @@ export default function Modulo({ chave }: { chave: ChaveModulo }) {
             <ItemMenu
               icone={f.icone}
               titulo={f.titulo}
-              descricao={f.descricao}
-              onPress={() => abrirFuncao(navegacao, f)}
+              descricao={nivelOperacao(fazendaAtiva, chave, f.chave) === 'consulta' ? `Só consulta · ${f.descricao}` : f.descricao}
+              onPress={() => abrirFuncao(navegacao, f, nivelOperacao(fazendaAtiva, chave, f.chave))}
             />
           </View>
         ))}

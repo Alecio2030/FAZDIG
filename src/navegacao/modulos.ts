@@ -26,7 +26,7 @@ export const MODULOS: Record<ChaveModulo, { titulo: string; funcoes: Funcao[] }>
       { chave: 'lotes', titulo: 'Lotes', descricao: 'Lotes próprios e de parceria', icone: 'albums-outline', tela: { rota: 'LoteForm', params: {} } },
       { chave: 'parcerias', titulo: 'Parcerias', descricao: 'Registros das parcerias: parceiro, quantidade, sexo, data, peso e idade de entrada, raça, ferro e condições; lote dos animais que entraram sem lote', icone: 'people-outline', tela: { rota: 'Parcerias' } },
       { chave: 'movimentacoes', titulo: 'Movimentações', descricao: 'Nascimento, compra, morte, parceria e transferências (a venda é em Mais › Vendas)', icone: 'swap-horizontal-outline', tela: { rota: 'MovimentacaoForm', params: {} } },
-      { chave: 'conferir_campo', titulo: 'Conferir o campo', descricao: 'O que o vaqueiro lançou no Modo Vaqueiro (contagem, vistoria das mangas, tarefas): confirmar ou rejeitar', icone: 'phone-portrait-outline', tela: { rota: 'CampoConferir' } },
+      { chave: 'conferir_campo', titulo: 'Conferir o campo', descricao: 'O que foi lançado no App de Campo (contagem, vistoria das mangas, tarefas): confirmar ou rejeitar', icone: 'phone-portrait-outline', tela: { rota: 'CampoConferir' } },
       { chave: 'estoque_fiscal', titulo: 'Estoque de gado', descricao: 'Por sexo e faixa de idade: Total, Com GTA e a Diferença; saldo inicial, GTAs (entram sozinhas), nascimentos, mortes e mudança de faixa', icone: 'clipboard-outline', tela: { rota: 'EstoqueFiscal', params: {} } },
       { chave: 'pesagens', titulo: 'Pesagens', descricao: 'Romaneio de pesagem por lote ou manga', icone: 'speedometer-outline', tela: { rota: 'PesagemForm', params: {} } },
       { chave: 'sanidade', titulo: 'Sanidade', descricao: 'Vacinas, vermífugos e tratamentos', icone: 'medkit-outline', tela: { rota: 'SanidadeForm', params: {} } },
@@ -92,6 +92,7 @@ export const MODULOS: Record<ChaveModulo, { titulo: string; funcoes: Funcao[] }>
     titulo: 'Mais',
     funcoes: [
       { chave: 'agenda', titulo: 'Agenda', descricao: 'Do Produtor, das Fazendas e do Escritório: participantes, envio de tarefas e obrigações automáticas', icone: 'calendar-outline', tela: { rota: 'Agenda' } },
+      { chave: 'app_campo', titulo: 'App de Campo', descricao: 'O app do celular para o campo (contagem, vistoria, trato, sanidade, nascimento...): funciona sem sinal', icone: 'phone-portrait-outline', tela: { rota: 'ModoVaqueiro' } },
       { chave: 'pessoas', titulo: 'Pessoas', descricao: 'Clientes, fornecedores, funcionários e parceiros', icone: 'people-outline', tela: { rota: 'PessoaForm', params: {} } },
       { chave: 'fazendas', titulo: 'Fazendas e Particular', descricao: 'Dados das fazendas, do produtor e o Particular dos sócios', icone: 'home-outline', tela: { rota: 'FazendaForm', params: {} } },
       { chave: 'compras', titulo: 'Compras', descricao: 'Produtos (estoque) e despesas sem estoque: custo, centro de custo e contas a pagar', soFinanceiro: true, icone: 'cart-outline', tela: { rota: 'CompraForm', params: {} } },
@@ -113,8 +114,10 @@ export const MODULOS: Record<ChaveModulo, { titulo: string; funcoes: Funcao[] }>
 };
 
 /** Abre a tela da função, ou "Em construção" se ainda não existir. */
-export function abrirFuncao(navegacao: NavPilha, f: Funcao) {
+export function abrirFuncao(navegacao: NavPilha, f: Funcao, nivel: 'abre' | 'consulta' | null = 'abre') {
   // push: sempre abre uma tela nova e limpa (navigate reaproveitaria uma já aberta, com os dados dela).
-  if (f.tela) (navegacao.push as (rota: string, params?: object) => void)(f.tela.rota, f.tela.params);
+  // V250: quem tem só "consulta" abre a tela só na aba Consultar (AbasCadastro lê o soConsulta).
+  const params = nivel === 'consulta' ? { ...(f.tela?.params ?? {}), soConsulta: true } : f.tela?.params;
+  if (f.tela) (navegacao.push as (rota: string, params?: object) => void)(f.tela.rota, params);
   else navegacao.navigate('EmConstrucao', { titulo: f.titulo, descricao: f.descricao });
 }

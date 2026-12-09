@@ -24,6 +24,7 @@ import {
 } from '../../lib/campo';
 import { FAIXAS_IDADE, chaveFaixa, faixaPorChave, type Sexo } from '../../lib/faixas';
 import { cores, tam } from '../../tema';
+import { nivelOperacao } from '../../lib/acessos';
 
 type NomeIcone = React.ComponentProps<typeof Ionicons>['name'];
 type Pagina =
@@ -51,7 +52,7 @@ const SEXO: Record<string, string> = { M: 'Macho', F: 'Fêmea' };
 const sexoLote = (l: LoteCampo) => (l.machos && l.femeas ? `${l.machos} M · ${l.femeas} F` : l.sexo ? (l.sexo === 'M' ? 'Machos' : 'Fêmeas') : '');
 
 /**
- * V184 – Modo Vaqueiro: o que o vaqueiro usa no campo, com ou sem sinal.
+ * V184 – App de Campo (antigo Modo Vaqueiro): o que o vaqueiro usa no campo, com ou sem sinal.
  * Consulta lotes, animais e mangas (guardados no celular); lança contagem, vistoria da manga e tarefa cumprida.
  * V188: contagem sem lote (sexo, idade provável e raça, em um ou mais grupos).
  * Os lançamentos ficam numa fila no celular e vão sozinhos quando houver sinal; no sistema, ficam pendentes até o gerente conferir.
@@ -144,7 +145,7 @@ export default function ModoVaqueiro() {
   }
 
   const titulo: Record<Pagina['p'], string> = {
-    inicio: 'Modo Vaqueiro', lotes: 'Lotes', lote: 'Lote', animais: 'Animais', animal: 'Animal', mangas: 'Mangas',
+    inicio: 'App de Campo', lotes: 'Lotes', lote: 'Lote', animais: 'Animais', animal: 'Animal', mangas: 'Mangas',
     contagem: 'Contagem', vistoria: 'Vistoria da manga', tarefas: 'Tarefas', fila: 'Lançamentos',
     sanidade: 'Sanidade', nascimento: 'Nascimento', morte: 'Morte', sumido: 'Sumido ou achado', cio: 'Cio', pesagem: 'Pesagem', transferencia: 'Transferência', trato: 'Trato do dia', chuva: 'Chuva',
   };
@@ -187,6 +188,7 @@ export default function ModoVaqueiro() {
           ir={ir}
           atualizar={() => sincronizar(true)}
           sair={() => confirmarSaida(sair)}
+          pode={(chave) => nivelOperacao(fazendaAtiva, 'campo', chave) !== null}
         />
       ) : pg.p === 'lotes' ? (
         <Lotes pacote={pacote!} abrir={(id) => ir({ p: 'lote', id })} />
@@ -235,6 +237,8 @@ export default function ModoVaqueiro() {
 function Inicio(props: {
   pacote: PacoteCampo | null; fila: RegistroCampo[]; atualizando: boolean; fazendas: { valor: string; rotulo: string }[];
   fid: string | null; trocar: (id: string) => void; ir: (p: Pagina) => void; atualizar: () => void; sair: () => void;
+  /** V250: a operação do App de Campo está liberada para a pessoa? */
+  pode: (chave: string) => boolean;
 }) {
   const { pacote, fila } = props;
   const nTar = pacote?.tarefas.length ?? 0;
@@ -254,24 +258,24 @@ function Inicio(props: {
 
       <Secao titulo="Lançar" />
       <View style={estilos.grade}>
-        <Bloco icone="calculator-outline" titulo="Contagem" detalhe="Contar o lote na manga" onPress={() => props.ir({ p: 'contagem' })} />
-        <Bloco icone="clipboard-outline" titulo="Vistoria" detalhe="Água, cocho, capim e cerca" onPress={() => props.ir({ p: 'vistoria' })} />
-        <Bloco icone="restaurant-outline" titulo="Trato do dia" detalhe={pacote?.dietas?.length ? `${pacote.dietas.length} lote(s) com dieta` : 'Dieta e cocho'} onPress={() => props.ir({ p: 'trato' })} />
-        <Bloco icone="rainy-outline" titulo="Chuva" detalhe="Pluviômetro" onPress={() => props.ir({ p: 'chuva' })} />
-        <Bloco icone="speedometer-outline" titulo="Pesagem" detalhe="Pesar o lote" onPress={() => props.ir({ p: 'pesagem' })} />
-        <Bloco icone="swap-horizontal-outline" titulo="Transferência" detalhe="Manga ou lote" onPress={() => props.ir({ p: 'transferencia' })} />
-        <Bloco icone="medkit-outline" titulo="Sanidade" detalhe="Aplicou ou viu doença" onPress={() => props.ir({ p: 'sanidade' })} />
-        <Bloco icone="heart-outline" titulo="Nascimento" detalhe="Bezerro e parto" onPress={() => props.ir({ p: 'nascimento' })} />
-        <Bloco icone="close-circle-outline" titulo="Morte" detalhe="Com foto" onPress={() => props.ir({ p: 'morte' })} />
-        <Bloco icone="help-circle-outline" titulo="Sumido / Achado" detalhe="Animal que sumiu ou apareceu" onPress={() => props.ir({ p: 'sumido' })} />
-        <Bloco icone="flower-outline" titulo="Cio" detalhe="Para inseminar ou cobrir" onPress={() => props.ir({ p: 'cio' })} />
-        <Bloco icone="checkbox-outline" titulo="Tarefas" detalhe={nTar ? `${nTar} em aberto` : 'Nenhuma em aberto'} destaque={nTar > 0} onPress={() => props.ir({ p: 'tarefas' })} />
+        {props.pode('contagem') && <Bloco icone="calculator-outline" titulo="Contagem" detalhe="Contar o lote na manga" onPress={() => props.ir({ p: 'contagem' })} />}
+        {props.pode('vistoria') && <Bloco icone="clipboard-outline" titulo="Vistoria" detalhe="Água, cocho, capim e cerca" onPress={() => props.ir({ p: 'vistoria' })} />}
+        {props.pode('trato') && <Bloco icone="restaurant-outline" titulo="Trato do dia" detalhe={pacote?.dietas?.length ? `${pacote.dietas.length} lote(s) com dieta` : 'Dieta e cocho'} onPress={() => props.ir({ p: 'trato' })} />}
+        {props.pode('chuva') && <Bloco icone="rainy-outline" titulo="Chuva" detalhe="Pluviômetro" onPress={() => props.ir({ p: 'chuva' })} />}
+        {props.pode('pesagem') && <Bloco icone="speedometer-outline" titulo="Pesagem" detalhe="Pesar o lote" onPress={() => props.ir({ p: 'pesagem' })} />}
+        {props.pode('transferencia') && <Bloco icone="swap-horizontal-outline" titulo="Transferência" detalhe="Manga ou lote" onPress={() => props.ir({ p: 'transferencia' })} />}
+        {props.pode('sanidade') && <Bloco icone="medkit-outline" titulo="Sanidade" detalhe="Aplicou ou viu doença" onPress={() => props.ir({ p: 'sanidade' })} />}
+        {props.pode('nascimento') && <Bloco icone="heart-outline" titulo="Nascimento" detalhe="Bezerro e parto" onPress={() => props.ir({ p: 'nascimento' })} />}
+        {props.pode('morte') && <Bloco icone="close-circle-outline" titulo="Morte" detalhe="Com foto" onPress={() => props.ir({ p: 'morte' })} />}
+        {props.pode('sumido') && <Bloco icone="help-circle-outline" titulo="Sumido / Achado" detalhe="Animal que sumiu ou apareceu" onPress={() => props.ir({ p: 'sumido' })} />}
+        {props.pode('cio') && <Bloco icone="flower-outline" titulo="Cio" detalhe="Para inseminar ou cobrir" onPress={() => props.ir({ p: 'cio' })} />}
+        {props.pode('tarefas') && <Bloco icone="checkbox-outline" titulo="Tarefas" detalhe={nTar ? `${nTar} em aberto` : 'Nenhuma em aberto'} destaque={nTar > 0} onPress={() => props.ir({ p: 'tarefas' })} />}
       </View>
       <Secao titulo="Consultar" />
       <View style={estilos.grade}>
-        <Bloco icone="albums-outline" titulo="Lotes" detalhe={pacote ? `${pacote.lotes.length} lotes` : ''} onPress={() => props.ir({ p: 'lotes' })} />
-        <Bloco icone="paw-outline" titulo="Animais" detalhe="Por brinco ou número" onPress={() => props.ir({ p: 'animais' })} />
-        <Bloco icone="map-outline" titulo="Mangas" detalhe={pacote ? `${pacote.mangas.length} mangas` : ''} onPress={() => props.ir({ p: 'mangas' })} />
+        {props.pode('lotes') && <Bloco icone="albums-outline" titulo="Lotes" detalhe={pacote ? `${pacote.lotes.length} lotes` : ''} onPress={() => props.ir({ p: 'lotes' })} />}
+        {props.pode('animais') && <Bloco icone="paw-outline" titulo="Animais" detalhe="Por brinco ou número" onPress={() => props.ir({ p: 'animais' })} />}
+        {props.pode('mangas') && <Bloco icone="map-outline" titulo="Mangas" detalhe={pacote ? `${pacote.mangas.length} mangas` : ''} onPress={() => props.ir({ p: 'mangas' })} />}
         <Bloco icone="cloud-upload-outline" titulo="Lançamentos" detalhe={fila.length ? `${fila.length} na fila` : 'Enviados'} destaque={fila.some((f) => f.erro)} onPress={() => props.ir({ p: 'fila' })} />
       </View>
       <Text style={estilos.nota}>

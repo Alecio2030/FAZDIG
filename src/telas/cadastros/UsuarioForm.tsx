@@ -13,7 +13,9 @@ import Secao from '../../componentes/Secao';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
 import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
-import { MODULOS_SISTEMA, NIVEIS, PERFIS, PERFIS_ADMIN_SISTEMA, TODOS_MODULOS, agruparPorPessoa, eDono, situacaoTexto, type LinhaAcesso, type Pessoa } from '../../lib/acessos';
+import { SUGESTOES_PERFIL, agruparPorPessoa, eDono, nivelOperacao, situacaoTexto, type LinhaAcesso, type MapaAcessos, type Pessoa } from '../../lib/acessos';
+import AcessosOperacoes, { ABAS_ACESSO, abasMarcadas, marcouFinanceiro, soCampo } from '../../componentes/AcessosOperacoes';
+import { Pressable } from 'react-native';
 import ConsultaUsuarios from './ConsultaUsuarios';
 import DefinirSenha from '../../componentes/DefinirSenha';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
@@ -29,21 +31,17 @@ export default function UsuarioForm() {
 
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
-  const [perfil, setPerfil] = useState<string[]>(['funcionario']);
-  const [nivel, setNivel] = useState<string[]>(['lancamento']);
+  // V250: tipo de acesso (Produtor, Administrador ou Usuário) e, para o usuário, o nome do perfil (livre) e as operações marcadas
+  const [perfil, setPerfil] = useState<string[]>(['usuario']);
+  const [cargo, setCargo] = useState('');
+  const [acessos, setAcessos] = useState<MapaAcessos>({});
   const [fazendas, setFazendas] = useState<string[]>([]);
   const [opcoesFazenda, setOpcoesFazenda] = useState<{ valor: string; rotulo: string }[]>([]);
   const [liberado, setLiberado] = useState(true);
-  // vê a aba Financeiro, os saldos e as contas a pagar e a receber (o padrão segue o perfil; dá para mudar)
-  const [financeiro, setFinanceiro] = useState(false);
   // V127: caixinhas das agendas que a pessoa abre: 'produtor', 'admin', 'escritorio', 'todas' (todas as fazendas) ou 'sua' (só as fazendas dela).
   // Enquanto o produtor não mexe, seguem o perfil.
   const [agendas, setAgendas] = useState<string[]>([]);
   const [agendasMexidas, setAgendasMexidas] = useState(false);
-  // V127: módulos do sistema que abre (Pecuária, Agrícola, Frota, Mais); o Financeiro é a caixinha "financeiro"
-  const [modulos, setModulos] = useState<string[]>(TODOS_MODULOS);
-  const [modulosMexidos, setModulosMexidos] = useState(false);
-  const [avisoBanco, setAvisoBanco] = useState<string | null>(null);
   const [pessoa, setPessoa] = useState<Pessoa | null>(null);
   // administrador do sistema: é o único que cadastra o Produtor (dono)
   const [adminSistema, setAdminSistema] = useState(false);
@@ -75,16 +73,17 @@ export default function UsuarioForm() {
           if (p) {
             setNome(p.nome ?? '');
             setEmail(p.email);
-            if (p.perfil !== 'dono' || souAdm) setPerfil([p.perfil]);
-            setNivel([p.nivel]);
-            setFinanceiro(p.financeiro);
+            if (p.perfil === 'dono' || p.perfil === 'admin') {
+              if (p.perfil !== 'dono' || souAdm) setPerfil([p.perfil]);
+            } else setPerfil(['usuario']);
+            setCargo(p.cargo ?? '');
+            // cadastro anterior à V250: marca as operações pela regra antiga (por aba)
+            setAcessos(p.acessos ?? mapaDaRegraAntiga(p));
             setFazendas(p.fazendaIds);
             setLiberado(p.situacao !== 'bloqueado');
             const ag = await consulta<{ agenda: string; fazenda_id: string | null }[]>(supabase.rpc('agendas_do_participante', { p_email: p.email }));
             setAgendas(caixinhasDasAgendas(ag, p.fazendaIds, fz.map((f) => f.id)));
             setAgendasMexidas(true);
-            setModulos(p.modulos ?? TODOS_MODULOS);
-            setModulosMexidos(true);
           }
         }
       } catch (e) {
@@ -97,13 +96,8 @@ export default function UsuarioForm() {
   // Sugestão pelo perfil: gerente abre a agenda da fazenda dele; escritório, a do Escritório e as de todas as fazendas; funcionário, nenhuma.
   useEffect(() => {
     if (agendasMexidas) return;
-    setAgendas(perfil[0] === 'gerente' || perfil[0] === 'vaqueiro' ? ['sua'] : perfil[0] === 'escritorio' ? ['escritorio', 'todas'] : []);
+    setAgendas(perfil[0] === 'usuario' ? ['sua'] : []);
   }, [perfil, agendasMexidas]);
-  // Módulos: gerente e escritório abrem todos; funcionário, os do campo (sem os cadastros do Mais).
-  useEffect(() => {
-    if (modulosMexidos) return;
-    setModulos(perfil[0] === 'vaqueiro' ? ['pecuario'] : perfil[0] === 'funcionario' ? ['pecuario', 'agricola', 'frota'] : TODOS_MODULOS);
-  }, [perfil, modulosMexidos]);
 
   function marcarAgenda(chave: string, marcado: boolean) {
     setAgendasMexidas(true);
@@ -115,17 +109,8 @@ export default function UsuarioForm() {
       return nova;
     });
   }
-  function marcarModulo(chave: string, marcado: boolean) {
-    setModulosMexidos(true);
-    setModulos((l) => (marcado ? [...l.filter((x) => x !== chave), chave] : l.filter((x) => x !== chave)));
-  }
-
-  // Gerente costuma ter acesso completo; funcionário, só lançamentos. Dá para mudar.
   function mudarPerfil(v: string[]) {
     setPerfil(v);
-    setNivel([v[0] === 'gerente' || v[0] === 'admin' || v[0] === 'dono' ? 'completo' : 'lancamento']);
-    // Produtor, Escritório e Administrador veem o Financeiro; gerente e funcionário, não (dá para mudar na chave abaixo).
-    setFinanceiro(v[0] === 'escritorio' || v[0] === 'admin' || v[0] === 'dono');
     // o Produtor é dono de todas as fazendas
     if (v[0] === 'dono') setFazendas(opcoesFazenda.map((f) => f.valor));
   }
@@ -143,9 +128,11 @@ export default function UsuarioForm() {
     if (!nome.trim()) e.nome = 'Informe o nome da pessoa.';
     if (!/^\S+@\S+\.\S+$/.test(mail)) e.email = 'E-mail inválido.';
     if (liberado && fazendasSalvar.length === 0) e.fazendas = 'Marque pelo menos uma fazenda.';
+    if (!admin && !cargo.trim()) e.cargo = 'Informe o nome do perfil (ex.: Gerente, Capataz, Vaqueiro, Veterinário).';
+    if (!admin && liberado && Object.keys(acessos).length === 0) e.acessos = 'Marque pelo menos uma operação (Consulta ou Abre).';
     setErros(e);
     if (dono && e.fazendas) return setErro('Cadastre primeiro uma fazenda (Cadastros › Fazendas): o Produtor fica dono de todas.');
-    if (Object.keys(e).length) return setErro('Confira os campos marcados em vermelho.');
+    if (Object.keys(e).length) return setErro(e.acessos && Object.keys(e).length === 1 ? e.acessos : 'Confira os campos marcados em vermelho.');
 
     setSalvando(true);
     // agendas marcadas: as fixas (Produtor, Administrador, Escritório), todas as fazendas ou só as fazendas da pessoa
@@ -156,27 +143,23 @@ export default function UsuarioForm() {
           ...(agendas.includes('todas') ? [{ agenda: 'todas_fazendas' }] : []),
           ...(agendas.includes('sua') ? fazendasSalvar.map((f) => ({ agenda: 'fazenda', fazenda_id: f })) : []),
         ];
-    const base = {
+    // V250: o tipo interno sai do que foi marcado: só App de Campo = entra direto nele; com operação de dinheiro = Escritório
+    // (vê o Financeiro, o Administrativo e o Particular); o resto = Gerente. O nome que aparece é o do perfil informado.
+    const fin = marcouFinanceiro(acessos);
+    const interno = dono ? 'dono' : admin ? 'admin' : soCampo(acessos) ? 'vaqueiro' : fin ? 'escritorio' : 'gerente';
+    const { data, error } = await supabase.rpc('salvar_acesso', {
       p_email: mail,
       p_nome: nome.trim(),
-      p_perfil: perfil[0],
-      p_nivel: admin ? 'completo' : nivel[0],
+      p_perfil: interno,
+      p_nivel: 'completo',
       p_fazendas: liberado ? fazendasSalvar : [],
       p_ativo: liberado,
-      p_financeiro: admin || financeiro,
-    };
-    let { data, error } = await supabase.rpc('salvar_acesso', { ...base, p_agendas: listaAgendas, p_modulos: admin ? null : modulos });
-    // banco ainda sem o arquivo da V127: grava como antes (sem os módulos e só as agendas antigas)
-    if (error && /p_modulos|salvar_acesso/i.test(error.message ?? '') && /function|schema cache/i.test(error.message ?? '')) {
-      const antigas = dono || admin
-        ? []
-        : [
-            ...(agendas.includes('escritorio') ? [{ agenda: 'escritorio' }] : []),
-            ...(agendas.includes('todas') ? opcoesFazenda.map((f) => f.valor) : agendas.includes('sua') ? fazendasSalvar : []).map((f) => ({ agenda: 'fazenda', fazenda_id: f })),
-          ];
-      ({ data, error } = await supabase.rpc('salvar_acesso', { ...base, p_agendas: antigas }));
-      if (!error) setAvisoBanco('Gravado sem os módulos e sem as agendas do Produtor e do Administrador: falta rodar o arquivo do banco da V127 no Supabase.');
-    }
+      p_agendas: listaAgendas,
+      p_financeiro: admin || fin,
+      p_modulos: admin ? null : abasMarcadas(acessos).filter((a) => a !== 'financeiro'),
+      p_cargo: admin ? null : cargo.trim(),
+      p_acessos: admin ? null : acessos,
+    });
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     recarregarAgendas();
@@ -204,7 +187,7 @@ export default function UsuarioForm() {
         text: 'Cancelar liberação',
         style: 'destructive',
         onPress: async () => {
-          const { error } = await supabase.rpc('salvar_acesso', { p_email: email, p_nome: nome, p_perfil: perfil[0], p_nivel: nivel[0], p_fazendas: [], p_ativo: false });
+          const { error } = await supabase.rpc('salvar_acesso', { p_email: email, p_nome: nome, p_perfil: perfil[0] === 'admin' ? 'admin' : 'gerente', p_nivel: 'completo', p_fazendas: [], p_ativo: false });
           if (error) setErro(traduzirErro(error));
           else navegacao.goBack();
         },
@@ -251,21 +234,15 @@ export default function UsuarioForm() {
     );
   }
 
-  const nivelTexto =
-    nivel[0] === 'completo'
-      ? 'Completo: lança, altera, exclui e mexe nos cadastros.'
-      : 'Só lançamentos: lança no dia a dia (animais, movimentações, atividades), mas não altera nem exclui cadastros e lançamentos.';
-
   return (
     <Tela>
       {abas}
       {!emailEditado && params?.aviso && <Aviso tipo="sucesso" texto={params.aviso} />}
       {erro && <Aviso tipo="erro" texto={erro} />}
-      {avisoBanco && <Aviso tipo="info" texto={avisoBanco} />}
       {!emailEditado && !params?.aviso && adminSistema && (
         <Aviso
           tipo="info"
-          texto='Para começar, cadastre o Produtor: perfil "Produtor (dono)" com o e-mail dele. Ele fica dono de todas as fazendas e, depois, ele mesmo libera o escritório, os gerentes e os funcionários.'
+          texto='Para começar, cadastre o Produtor: tipo de acesso "Produtor (dono)" com o e-mail dele. Ele fica dono de todas as fazendas e, depois, ele mesmo libera o escritório, os gerentes e os funcionários.'
         />
       )}
       {!emailEditado && !params?.aviso && !adminSistema && (
@@ -288,30 +265,37 @@ export default function UsuarioForm() {
         ajuda={emailEditado ? 'O e-mail identifica a pessoa e não muda.' : 'O mesmo e-mail que ela vai usar para criar a conta.'}
         erro={erros.email}
       />
-      <Escolha rotulo="Perfil" opcoes={adminSistema ? PERFIS_ADMIN_SISTEMA : PERFIS} valor={perfil} aoMudar={mudarPerfil} />
+      <Escolha
+        rotulo="Tipo de acesso"
+        opcoes={[...(adminSistema ? [{ valor: 'dono', rotulo: 'Produtor (dono)' }] : []), { valor: 'admin', rotulo: 'Administrador' }, { valor: 'usuario', rotulo: 'Usuário' }]}
+        valor={perfil}
+        aoMudar={mudarPerfil}
+      />
       {dono ? (
-        <Text style={estilos.nota}>Produtor (dono): dono de todas as fazendas, inclusive as que forem cadastradas depois. Vê e faz tudo, abre a agenda do Produtor e libera e bloqueia os acessos do escritório, dos gerentes e dos funcionários.</Text>
-      ) : perfil[0] === 'vaqueiro' ? (
-        <Text style={estilos.nota}>
-          Vaqueiro: entra só no Modo Vaqueiro, feito para o celular no campo e que funciona sem sinal. Consulta lotes, animais e mangas, faz a contagem, a vistoria das mangas e cumpre as tarefas da agenda da fazenda. O que ele lança fica pendente até o gerente conferir (Pecuário › Conferir o campo). Não vê o financeiro.
-        </Text>
+        <Text style={estilos.nota}>Produtor (dono): dono de todas as fazendas, inclusive as que forem cadastradas depois. Vê e faz tudo, abre a agenda do Produtor e libera e bloqueia os acessos de todos.</Text>
       ) : admin ? (
         <Text style={estilos.nota}>Administrador: vê e faz tudo nas fazendas marcadas, como o dono. Libera e bloqueia acessos, vê o Financeiro, consulta a Auditoria (quem lançou) e faz a cópia de segurança. Abre também a agenda do Produtor.</Text>
       ) : (
         <>
-          <Escolha rotulo="Nível de acesso" opcoes={NIVEIS} valor={nivel} aoMudar={setNivel} />
-          <Text style={estilos.nota}>{nivelTexto}</Text>
+          <Campo rotulo="Nome do perfil *" value={cargo} onChangeText={setCargo} autoCapitalize="words" erro={erros.cargo} ajuda="Como a pessoa aparece no sistema: Gerente, Capataz, Vaqueiro, Veterinário..." />
+          <View style={estilos.sugestoes}>
+            {SUGESTOES_PERFIL.map((x) => (
+              <Pressable key={x} onPress={() => setCargo(x)} style={({ pressed }) => [estilos.sugestao, cargo === x && estilos.sugestaoSel, pressed && { opacity: 0.6 }]}>
+                <Text style={[estilos.sugestaoTexto, cargo === x && { color: '#FFFFFF' }]}>{x}</Text>
+              </Pressable>
+            ))}
+          </View>
         </>
       )}
 
       {liberado && !dono && (
         <>
           <Escolha rotulo="Fazendas que pode ver *" multiplo opcoes={opcoesFazenda} valor={fazendas} aoMudar={setFazendas} erro={erros.fazendas} />
-          <Text style={estilos.nota}>O Administrativo e o Particular dos sócios abrem sozinhos para o Administrador e o Escritório. O gerente e o funcionário nunca os veem.</Text>
+          <Text style={estilos.nota}>O Administrativo e o Particular dos sócios abrem sozinhos para o Administrador e para quem tiver operações do Financeiro, de Compras, Vendas ou Notas marcadas.</Text>
         </>
       )}
 
-      {liberado && !admin && perfil[0] !== 'vaqueiro' && (
+      {liberado && !admin && (
         <>
           {/* V127: caixinhas do que a pessoa pode abrir, marcadas pelo Produtor ou pelo Administrador */}
           <Secao titulo="Agendas" />
@@ -333,20 +317,14 @@ export default function UsuarioForm() {
               : 'Sem agenda marcada: não participa das agendas (não abre nenhuma nem envia tarefa).'}
           </Text>
 
-          <Secao titulo="Sistema" />
-          <View style={estilos.caixas}>
-            {MODULOS_SISTEMA.slice(0, 3).map((m) => (
-              <Caixinha key={m.valor} rotulo={m.rotulo} marcado={modulos.includes(m.valor)} aoMudar={(x) => marcarModulo(m.valor, x)} />
-            ))}
-            <Caixinha
-              rotulo="Financeiro"
-              detalhe={financeiro ? 'Saldos de caixa e bancos, contas a pagar e a receber, compras, vendas e financiamentos' : 'Do Contas a pagar, só enxerga o que ele mesmo lançar'}
-              marcado={financeiro}
-              aoMudar={setFinanceiro}
-            />
-            <Caixinha rotulo="Mais" detalhe="Pessoas, fazendas, raças e ferros (a Agenda e o Sair aparecem sempre)" marcado={modulos.includes('mais')} aoMudar={(x) => marcarModulo('mais', x)} />
-          </View>
-          <Text style={estilos.nota}>O que não estiver marcado some das abas de baixo para esta pessoa. O Início aparece sempre.</Text>
+          {/* V250: cada operação de cada aba: Não abre, Consulta (só a aba Consultar) ou Abre (lança, altera e consulta) */}
+          <Secao titulo="Sistema e App de Campo" />
+          <AcessosOperacoes valor={acessos} aoMudar={setAcessos} />
+          {erros.acessos && <Aviso tipo="erro" texto={erros.acessos} />}
+          <Text style={estilos.nota}>
+            Toque na aba para ver as operações. Não abre: some do menu. Consulta: abre só a aba Consultar. Abre: lança, altera e consulta.
+            Quem tiver só o App de Campo entra direto nele (funciona sem sinal). Compras, Vendas, Notas e o Financeiro liberam também os saldos, o Administrativo e o Particular.
+          </Text>
         </>
       )}
 
@@ -370,6 +348,10 @@ const estilos = StyleSheet.create({
   nome: { fontSize: tam.subtitulo, fontWeight: '700', color: cores.texto },
   situacao: { fontSize: tam.texto, fontWeight: '700', color: cores.cafe },
   nota: { fontSize: tam.pequeno + 1, color: cores.textoSuave },
+  sugestoes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  sugestao: { borderWidth: 1, borderColor: cores.borda, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
+  sugestaoSel: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  sugestaoTexto: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '700' },
   caixas: { backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, paddingHorizontal: 12, paddingVertical: 6 },
 });
 
@@ -384,4 +366,11 @@ function caixinhasDasAgendas(linhas: { agenda: string; fazenda_id: string | null
     c.add(soAsSuas ? 'sua' : daFazenda.length >= todasFazendas.length ? 'todas' : 'sua');
   }
   return [...c];
+}
+
+/** V250: cadastro antigo (por aba) convertido em operações marcadas, para o Produtor ajustar. */
+function mapaDaRegraAntiga(p: Pessoa): MapaAcessos {
+  const m: MapaAcessos = {};
+  for (const a of ABAS_ACESSO) for (const o of a.ops) if (nivelOperacao(p, a.chave, o.chave)) m[`${a.chave}.${o.chave}`] = 'abre';
+  return m;
 }

@@ -17,6 +17,10 @@ export type FazendaAcesso = {
   financeiro: boolean;
   /** módulos do sistema que abre (Pecuária, Agrícola, Frota, Mais); null = todos */
   modulos: string[] | null;
+  /** V250: acesso por operação ("pecuario.animais": 'abre' | 'consulta'); null = regra antiga, por aba */
+  acessos: Record<string, 'abre' | 'consulta'> | null;
+  /** V250: nome do perfil informado no cadastro (Gerente, Capataz, Vaqueiro, Veterinário...) */
+  cargo: string | null;
   /** V137: 'fazenda' ou 'particular' (despesas e receitas dos sócios, vão ao Patrimônio Líquido) */
   tipo: 'fazenda' | 'particular';
 };
@@ -140,7 +144,9 @@ export function SessaoProvider({ children }: { children: React.ReactNode }) {
     // Acessos liberados pelo dono para este e-mail viram acesso de verdade agora.
     await supabase.rpc('aceitar_convites').then(() => undefined, () => undefined);
     const ler = (campos: string) => supabase.from('usuarios_fazenda').select(campos).eq('user_id', userId).eq('ativo', true);
-    let { data, error } = await ler('perfil, nivel, financeiro, modulos, fazendas ( id, nome, municipio, uf, ativa, tipo )');
+    let { data, error } = await ler('perfil, nivel, financeiro, modulos, acessos, cargo, fazendas ( id, nome, municipio, uf, ativa, tipo )');
+    // Banco ainda sem a atualização da V250 (acessos por operação): regra antiga, por aba.
+    if (error && /acessos|cargo/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, financeiro, modulos, fazendas ( id, nome, municipio, uf, ativa, tipo )'));
     // Banco ainda sem a atualização da V137 (coluna "tipo"): todas são fazendas.
     if (error && /tipo/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, financeiro, modulos, fazendas ( id, nome, municipio, uf, ativa )'));
     // Banco ainda sem a atualização da V127 (coluna "modulos"): entra como antes, com todos os módulos.
@@ -176,7 +182,7 @@ export function SessaoProvider({ children }: { children: React.ReactNode }) {
       const f = Array.isArray(linha.fazendas) ? linha.fazendas[0] : linha.fazendas;
       if (!f || f.ativa === false) continue;
       const chefe = linha.perfil === 'dono' || linha.perfil === 'admin';
-      lista.push({ id: f.id, nome: f.nome, municipio: f.municipio, uf: f.uf, perfil: linha.perfil, nivel: linha.nivel, financeiro: chefe || linha.financeiro !== false, modulos: chefe || !Array.isArray(linha.modulos) ? null : linha.modulos, tipo: f.tipo === 'particular' ? 'particular' : 'fazenda' });
+      lista.push({ id: f.id, nome: f.nome, municipio: f.municipio, uf: f.uf, perfil: linha.perfil, nivel: linha.nivel, financeiro: chefe || linha.financeiro !== false, modulos: chefe || !Array.isArray(linha.modulos) ? null : linha.modulos, acessos: chefe || !linha.acessos || typeof linha.acessos !== 'object' ? null : linha.acessos, cargo: linha.cargo ?? null, tipo: f.tipo === 'particular' ? 'particular' : 'fazenda' });
     }
     // as fazendas primeiro; o Particular no fim
     lista.sort((a, b) => (a.tipo === b.tipo ? a.nome.localeCompare(b.nome) : a.tipo === 'fazenda' ? -1 : 1));

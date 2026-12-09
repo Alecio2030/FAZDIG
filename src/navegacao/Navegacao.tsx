@@ -10,7 +10,8 @@ import { cores } from '../tema';
 import type { PilhaParams } from './rotas';
 import LimiteErro from '../componentes/LimiteErro';
 import { BotaoVoltar, opcoesBarra, usePC } from '../componentes/Cabecalho';
-import { podeModulo } from '../lib/acessos';
+import { abreAlgoNaAba } from '../lib/acessos';
+import { MODULOS } from './modulos';
 
 import Entrar from '../telas/auth/Entrar';
 import CriarConta from '../telas/auth/CriarConta';
@@ -172,13 +173,15 @@ function AbasPrincipais() {
   // A aba Financeiro só aparece para quem tem o Financeiro liberado na fazenda em uso;
   // Pecuário, Agrícola e Frota, para quem o Produtor marcou esses módulos (Mais › Usuários e acessos).
   const { fazendaAtiva, modoAdm } = useSessao();
-  const verFinanceiro = fazendaAtiva?.financeiro !== false;
+  // V250: a aba aparece quando a pessoa abre pelo menos uma operação dela
+  const abaTem = (aba: 'pecuario' | 'agricola' | 'frota' | 'financeiro') => abreAlgoNaAba(fazendaAtiva, aba, MODULOS[aba].funcoes.map((f) => f.chave));
+  const verFinanceiro = fazendaAtiva?.financeiro !== false && abaTem('financeiro');
   // V137: no Administrativo só Financeiro e Mais; no Particular, Financeiro, Frota e Mais; nas fazendas, tudo o que a pessoa abre
   const particular = !modoAdm && fazendaAtiva?.tipo === 'particular';
   const naFazenda = !modoAdm && !particular;
-  const verPecuario = naFazenda && podeModulo(fazendaAtiva, 'pecuario');
-  const verAgricola = naFazenda && podeModulo(fazendaAtiva, 'agricola');
-  const verFrota = !modoAdm && podeModulo(fazendaAtiva, 'frota');
+  const verPecuario = naFazenda && abaTem('pecuario');
+  const verAgricola = naFazenda && abaTem('agricola');
+  const verFrota = !modoAdm && abaTem('frota');
   // PC (navegador largo): barra mais alta, letras maiores e os botões juntos no meio (não espalhados pela tela toda).
   // Celular pelo navegador (V130): barra mais alta, letra maior e uma folga embaixo, longe da faixa do iPhone.
   const pc = usePC();
@@ -273,7 +276,7 @@ export default function Navegacao() {
         ) : fazendas.length === 0 ? (
           <Pilha.Screen name="PrimeiroAcesso" component={P(PrimeiroAcesso)} options={{ headerShown: false }} />
         ) : fazendas.every((f) => eVaqueiro(f.perfil)) ? (
-          // V184: o vaqueiro entra só no Modo Vaqueiro (funciona sem sinal)
+          // V184/V250: quem só tem o App de Campo entra direto nele (funciona sem sinal)
           <Pilha.Screen name="ModoVaqueiro" component={P(ModoVaqueiro)} options={{ headerShown: false }} />
         ) : (
           <>
@@ -282,6 +285,8 @@ export default function Navegacao() {
             <Pilha.Screen name="TitulosSemana" component={P(TitulosSemana)} />
             <Pilha.Screen name="EmConstrucao" component={P(EmConstrucao)} options={({ route }) => ({ title: route.params.titulo })} />
             <Pilha.Screen name="Agenda" component={P(Agenda)} options={{ title: 'Agenda' }} />
+            {/* V250: o App de Campo também abre pelo Mais, para quem tem operações dele junto com o sistema */}
+            <Pilha.Screen name="ModoVaqueiro" component={P(ModoVaqueiro)} options={{ title: 'App de Campo' }} />
             <Pilha.Screen name="PessoaForm" component={P(PessoaForm)} options={{ title: 'Pessoa' }} />
             <Pilha.Screen name="FazendaForm" component={P(FazendaForm)} options={{ title: 'Fazenda' }} />
             <Pilha.Screen name="ProdutorForm" component={P(ProdutorForm)} options={{ title: 'Produtor' }} />

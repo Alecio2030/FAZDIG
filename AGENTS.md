@@ -36,9 +36,10 @@ Leia antes de mexer no código. Estas regras foram definidas pelo dono do sistem
 
 ## Acessos
 
-- Perfis: Produtor, Administrador, Escritório e Gerente de fazenda.
-- O gerente **não vê o financeiro** e só vê e alimenta a agenda da sua fazenda.
-- O Produtor (e o Administrador) liberam os acessos de cada usuário por caixinhas (agendas e módulos).
+- Tipos de acesso: Produtor (dono), Administrador e Usuário. O usuário tem um **nome de perfil livre** (`cargo`: Gerente, Capataz, Vaqueiro, Veterinário...).
+- **V250 – acesso por operação**: em Mais › Usuários e acessos o Produtor marca as fazendas, as agendas e, em cada aba (Pecuária, Agrícola, Frota, Financeiro, Mais e **App de Campo**), cada operação como **Não abre / Consulta / Abre** (`acessos` jsonb, chaves `aba.funcao`, ex.: `pecuario.animais`). Consulta abre a tela só na aba Consultar (`soConsulta` nos params; `AbasCadastro` esconde o Cadastrar). Aba sem operação marcada some. Regras em `src/lib/acessos.ts` (`nivelOperacao`) e `src/componentes/AcessosOperacoes.tsx`.
+- O `perfil` do banco virou tipo interno, escolhido pelo app pelo que foi marcado: só App de Campo → `vaqueiro` (entra direto no App de Campo); com operação de dinheiro (Financeiro, Compras, Vendas, Notas...) → `escritorio` (vê saldos, Administrativo e Particular); o resto → `gerente`. O RLS do banco continua por fazenda e pelo Financeiro; as demais operações são escondidas no app.
+- **App de Campo** = antigo Modo Vaqueiro (`src/telas/vaqueiro/ModoVaqueiro.tsx`); também abre por Mais › App de Campo para quem tem o sistema e operações de campo.
 
 ## Padrão das telas
 

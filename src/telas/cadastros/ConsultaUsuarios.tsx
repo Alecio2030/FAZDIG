@@ -55,7 +55,7 @@ export default function ConsultaUsuarios() {
             inativo={p.situacao === 'bloqueado'}
             linhas={[
               p.nome ? p.email : null,
-              `${ROTULO_PERFIL[p.perfil] ?? p.perfil}, ${ROTULO_NIVEL[p.nivel] ?? p.nivel}${p.financeiro ? ', vê o Financeiro' : ', sem o Financeiro'}`,
+              p.cargo ? `${p.cargo}${p.acessos ? ` · ${Object.keys(p.acessos).length} operações liberadas` : ''}${p.financeiro ? ', vê o Financeiro' : ''}` : `${ROTULO_PERFIL[p.perfil] ?? p.perfil}, ${ROTULO_NIVEL[p.nivel] ?? p.nivel}${p.financeiro ? ', vê o Financeiro' : ', sem o Financeiro'}`,
               p.fazendas.length ? p.fazendas.join(', ') : null,
               p.modulos && !eDono(p.perfil) ? `Abre: ${['Início', ...MODULOS_SISTEMA.filter((m) => p.modulos!.includes(m.valor)).map((m) => m.rotulo), ...(p.financeiro ? ['Financeiro'] : [])].join(', ')}` : null,
               situacaoTexto(p),

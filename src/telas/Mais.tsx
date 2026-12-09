@@ -8,7 +8,7 @@ import { useSessao } from '../contexto/SessaoContext';
 import { MODULOS, abrirFuncao } from '../navegacao/modulos';
 import type { NavPilha } from '../navegacao/rotas';
 import { estilos as lista, FORA_ADM, FORA_PARTICULAR } from './Modulo';
-import { eDono, podeModulo } from '../lib/acessos';
+import { eDono, podeModulo, OPERACOES_CAMPO, nivelOperacao } from '../lib/acessos';
 import { confirmarSaida } from '../componentes/Cabecalho';
 import DefinirSenha from '../componentes/DefinirSenha';
 import { cores, tam } from '../tema';
@@ -29,10 +29,23 @@ export default function Mais() {
   // No Administrativo e no Particular saem as que só existem nas fazendas.
   const verFinanceiro = fazendaAtiva?.financeiro !== false;
   const fora = modoAdm ? FORA_ADM : fazendaAtiva?.tipo === 'particular' ? FORA_PARTICULAR : [];
+  // V250: com a marcação por operação, vale o que foi marcado; a Agenda aparece sempre; o App de Campo, para quem tem operações dele
+  const porOperacao = !!fazendaAtiva?.acessos;
+  const verCampo = OPERACOES_CAMPO.some((o) => nivelOperacao(fazendaAtiva, 'campo', o.chave) !== null);
   const funcoes = MODULOS.mais.funcoes.filter((f) =>
-    f.soFinanceiro
-      ? (verFinanceiro || verMais) && !fora.includes(f.chave)
-      : (!f.soDono || chefe) && (verMais || f.chave === 'agenda'));
+    f.chave === 'agenda'
+      ? true
+      : f.chave === 'app_campo'
+        ? verCampo
+        : f.soDono
+          ? chefe
+          : fora.includes(f.chave)
+            ? false
+            : porOperacao
+              ? nivelOperacao(fazendaAtiva, 'mais', f.chave) !== null
+              : f.soFinanceiro
+                ? verFinanceiro || verMais
+                : verMais);
 
   return (
     <Tela emAba>
@@ -41,7 +54,7 @@ export default function Mais() {
         {fazendaAtiva && (
           <Text style={estilos.perfil}>
             {/* V133: o usuário é do Grupo (o tronco); a fazenda é só onde caem os lançamentos */}
-            {PERFIS[fazendaAtiva.perfil]} {grupo ? `do ${grupo} (lançando em ${onde})` : `em ${onde}`}, com acesso {fazendaAtiva.nivel === 'completo' ? 'completo' : 'só para lançamentos'}{fazendaAtiva.financeiro ? '' : ', sem o Financeiro'}.
+            {fazendaAtiva.cargo || PERFIS[fazendaAtiva.perfil]} {grupo ? `do ${grupo} (lançando em ${onde})` : `em ${onde}`}, com acesso {fazendaAtiva.nivel === 'completo' ? 'completo' : 'só para lançamentos'}{fazendaAtiva.financeiro ? '' : ', sem o Financeiro'}.
           </Text>
         )}
       </View>
@@ -53,7 +66,7 @@ export default function Mais() {
               icone={f.icone}
               titulo={f.titulo}
               descricao={f.descricao}
-              onPress={() => abrirFuncao(navegacao, f)}
+              onPress={() => abrirFuncao(navegacao, f, f.chave === 'agenda' || f.chave === 'app_campo' || f.soDono ? 'abre' : nivelOperacao(fazendaAtiva, 'mais', f.chave))}
             />
           </View>
         ))}

@@ -136,6 +136,26 @@ export default function VendaForm() {
   }, [destinoPelaIE?.id]);
   const [documento, setDocumento] = useState('');
   const [docSerie, setDocSerie] = useState('');
+  // V248: próxima NF-e que o sistema emite por esta fazenda (série, nº e ambiente da configuração de NF-e)
+  const [proxNf, setProxNf] = useState<{ serie: number; numero: number; ambiente: number } | null>(null);
+  useEffect(() => {
+    setProxNf(null);
+    if (!fid) return;
+    let vivo = true;
+    supabase
+      .from('nfe_config')
+      .select('serie, proximo_numero, ambiente')
+      .eq('fazenda_id', fid)
+      .maybeSingle()
+      .then(({ data: c }) => {
+        if (vivo && c?.serie && c?.proximo_numero) setProxNf({ serie: c.serie, numero: c.proximo_numero, ambiente: c.ambiente === 1 ? 1 : 2 });
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [fid]);
+  const docIgualProxima =
+    !!proxNf && !!documento.trim() && Number(documento) === proxNf.numero && (!docSerie.trim() || Number(docSerie) === proxNf.serie);
   // V203: gado em itens (cada item com sexo, idade, lote, peso e preço próprios)
   const [itensGado, setItensGado] = useState<ItemGado[]>([itemGadoVazio()]);
   const lotesVenda = useLotesVenda(fid);
@@ -367,6 +387,7 @@ export default function VendaForm() {
     const iso = paraBanco(data);
     if (!iso) e.data = 'Informe a data da venda.';
     else if (iso > hojeBanco()) e.data = 'A data da venda não pode ser futura.';
+    if (docIgualProxima) e.documento = `Nº ${proxNf!.numero} série ${proxNf!.serie} é a próxima NF-e que o sistema emite: deixe o campo em branco para emitir por aqui.`;
     if (!pessoaId) e.pessoa = 'Informe o cliente.';
     else if (mesmoTitular) e.pessoa = 'O cliente é o titular desta fazenda: entre fazendas do mesmo titular é transferência (Mais › Transferências).';
     else if (fazGrupo.length && !destinoId) e.pessoa = 'Escolha a fazenda do Grupo que compra.';
@@ -639,17 +660,28 @@ export default function VendaForm() {
           aoMudar={(v) => setFatId(v[0] ?? null)}
         />
       )}
+      {/* V248: a próxima NF-e do sistema aparece sozinha; o campo abaixo é só para nota já emitida fora do sistema */}
+      {proxNf ? (
+        <View style={estilos.calculo}>
+          <Text style={estilos.nota}>
+            Próxima NF-e emitida por aqui: <Text style={{ fontWeight: '700' }}>nº {proxNf.numero} · Série {proxNf.serie}</Text>
+            {proxNf.ambiente === 1 ? ' (Produção)' : ' (Teste, sem valor fiscal)'}
+          </Text>
+        </View>
+      ) : null}
       {/* V160: número e série da Nota Fiscal (não obrigatório: se a NF-e for emitida por aqui, o número entra sozinho) */}
       <View style={estilos.linha}>
         <View style={{ flex: 2 }}>
-          <Campo rotulo="Nº da Nota Fiscal" value={documento} onChangeText={(t) => setDocumento(t.replace(/\D/g, ''))} keyboardType="number-pad" />
+          <Campo rotulo="Nº da NF já emitida fora do sistema" value={documento} onChangeText={(t) => setDocumento(t.replace(/\D/g, ''))} keyboardType="number-pad" erro={erros.documento} />
         </View>
         <View style={{ flex: 1 }}>
           <Campo rotulo="Série" value={docSerie} onChangeText={(t) => setDocSerie(t.replace(/\D/g, '').slice(0, 3))} keyboardType="number-pad" />
         </View>
       </View>
       {/* V204: nº informado = NF já emitida fora do sistema; não se pergunta nem se emite outra (evita NF em duplicidade) */}
-      {documento.trim() ? (
+      {docIgualProxima ? (
+        <Aviso tipo="erro" texto={`Nº ${proxNf!.numero} série ${proxNf!.serie} é a próxima NF-e que o sistema vai emitir. Para emitir por aqui, deixe o campo em branco: o número entra sozinho.`} />
+      ) : documento.trim() ? (
         <Aviso tipo="info" texto={`NF nº ${documento.trim()} já emitida fora do sistema: ao gravar, não pergunta da NF-e, e esta venda não entra em Emitir NF-e de vendas (assim não sai nota em duplicidade).`} />
       ) : (
         <Text style={estilos.nota}>Se ainda não tem a nota, deixe em branco: ao gravar, o sistema pergunta se quer emitir a NF-e agora, e o número entra sozinho.</Text>

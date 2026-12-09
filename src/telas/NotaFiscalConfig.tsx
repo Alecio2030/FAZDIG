@@ -289,7 +289,7 @@ export default function NotaFiscalConfig() {
             valor={[ambiente]}
             aoMudar={(v) => setAmbiente(v[0] ?? '2')}
           />
-          <Campo rotulo="Série" value={serie} onChangeText={setSerie} keyboardType="number-pad" ajuda="Produtor pessoa física (CPF): séries de 920 a 969. Use a que a contabilidade ou a Sefaz indicar." />
+          <Campo rotulo="Série" value={serie} onChangeText={setSerie} keyboardType="number-pad" ajuda="Produtor pessoa física (CPF): séries de 920 a 969. Fazendas do mesmo CPF/CNPJ precisam de séries diferentes (ex.: 920, 921, 922): o sistema não deixa repetir." />
           <Campo rotulo="Próximo número da nota" value={proximo} onChangeText={setProximo} keyboardType="number-pad" ajuda="Se a fazenda continua emitindo por outro programa, use uma série só deste sistema (ex.: 921) e comece do 1; se for a mesma série, continue do último número + 1." />
           <Escolha
             rotulo="Regime tributário"

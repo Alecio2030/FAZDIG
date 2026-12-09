@@ -77,7 +77,7 @@ begin
   end if;
 
   if v_dono and p_ativo then
-    update produtor set email = v_email where id = (select id from produtor order by created_at limit 1);
+    update produtor set email = v_email where id = (select id from produtor order by created_at limit 1) and coalesce(email, '') = '';
   end if;
 
   if v_user is null then

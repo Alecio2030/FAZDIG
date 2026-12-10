@@ -31,6 +31,7 @@ import {
   previsaoParto,
 } from '../../lib/reproducao';
 import { genealogias } from '../../lib/reproducaoDados';
+import { semenEmEstoque, type Genitor } from '../../lib/acasalamento';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -101,6 +102,13 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
   const [embrioes, setEmbrioes] = useState('');
   const [obs, setObs] = useState('');
   const [ultimoServico, setUltimoServico] = useState<string | null>(null);
+  // V253: sêmen e embrião do estoque, e o acasalamento planejado
+  const [semenId, setSemenId] = useState<string | null>(null);
+  const [semens, setSemens] = useState<Genitor[]>([]);
+  const [embriaoId, setEmbriaoId] = useState<string | null>(null);
+  const [embrioesEst, setEmbrioesEst] = useState<any[]>([]);
+  const [plano, setPlano] = useState<{ id: string; touro_id: string | null; semen_id: string | null; texto: string } | null>(null);
+  const [coletaFeita, setColetaFeita] = useState<number | null>(null);
 
   const [alterarAberto, setAlterarAberto] = useState(false);
   const [alterarNum, setAlterarNum] = useState('');
@@ -120,6 +128,89 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
       .limit(1)
       .then(({ data: d }) => setProximo(((d?.[0]?.numero as number) ?? 0) + 1));
   }, [fid, editId, aviso]);
+
+  // V253: sêmen (com saldo) e embriões em estoque da fazenda
+  useEffect(() => {
+    if (!fid || (tipo !== 'servico' && tipo !== 'coleta')) return;
+    semenEmEstoque(fid, true).then(setSemens).catch(() => setSemens([]));
+    if (tipo === 'servico')
+      supabase
+        .from('embrioes')
+        .select('id, numero, tecnica, sexo, raca, doadora_id, doadora_externa, touro_id, semen_id, touro_externo, doadora:animais!embrioes_doadora_id_fkey ( numero_interno, brinco, nome, registro ), touro:animais!embrioes_touro_id_fkey ( numero_interno, brinco, nome, registro ), semen:insumos ( nome, atributos )')
+        .eq('fazenda_id', fid)
+        .eq('situacao', 'estoque')
+        .order('numero')
+        .limit(500)
+        .then(({ data: d }) => setEmbrioesEst((d ?? []) as any[]));
+  }, [fid, tipo, aviso]);
+
+  // V253: acasalamento planejado para a fêmea
+  useEffect(() => {
+    setPlano(null);
+    if (tipo !== 'servico' || !femeaId || editId) return;
+    supabase
+      .from('acasalamentos')
+      .select('id, touro_id, semen_id, criterio, touro:animais!acasalamentos_touro_id_fkey ( numero_interno, brinco, nome, registro ), semen:insumos ( nome, atributos )')
+      .eq('femea_id', femeaId)
+      .eq('situacao', 'planejado')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .then(({ data: d }) => {
+        const x: any = d?.[0];
+        if (!x) return;
+        const t = Array.isArray(x.touro) ? x.touro[0] : x.touro;
+        const sm = Array.isArray(x.semen) ? x.semen[0] : x.semen;
+        setPlano({ id: x.id, touro_id: x.touro_id, semen_id: x.semen_id, texto: `${t ? t.registro || t.brinco || t.nome : `${sm?.atributos?.touro ?? sm?.nome} (sêmen)`}${x.criterio ? ` · escolhido por ${x.criterio}` : ''}` });
+      });
+  }, [tipo, femeaId, editId]);
+
+  function usarPlano() {
+    if (!plano) return;
+    if (plano.touro_id) {
+      setTouroFora(false);
+      setTouroId(plano.touro_id);
+      setSemenId(null);
+    } else if (plano.semen_id) {
+      escolherSemen(plano.semen_id);
+    }
+  }
+
+  function escolherSemen(id: string | null) {
+    setSemenId(id);
+    if (!id) return;
+    const sm = semens.find((x) => x.id === id);
+    setTouroFora(true);
+    setTouroId(null);
+    if (sm) setTouroExterno(sm.nome.replace(/ \(sêmen\)$/, '') + (sm.detalhe ? ` – ${sm.detalhe}` : ''));
+    const t = String(sm?.detalhe ?? '').toLowerCase();
+    if (t.includes('sexado fêmea')) setSemen(['sexado_femea']);
+    else if (t.includes('sexado macho')) setSemen(['sexado_macho']);
+  }
+
+  function escolherEmbriao(id: string | null) {
+    setEmbriaoId(id);
+    const e = embrioesEst.find((x) => x.id === id);
+    if (!e) return;
+    setDoadoraId(e.doadora_id ?? null);
+    if (e.touro_id) {
+      setTouroFora(false);
+      setTouroId(e.touro_id);
+      setSemenId(null);
+    } else {
+      const sm = Array.isArray(e.semen) ? e.semen[0] : e.semen;
+      setTouroFora(true);
+      setTouroId(null);
+      setSemenId(e.semen_id ?? null);
+      setTouroExterno(sm ? sm.atributos?.touro ?? sm.nome : e.touro_externo ?? '');
+    }
+  }
+
+  const nomeEmb = (e: any) => {
+    const um = (v: any) => (Array.isArray(v) ? v[0] : v);
+    const a = (x: any) => (x ? x.registro || x.brinco || `Nº ${x.numero_interno}` : null);
+    const sm = um(e.semen);
+    return `nº ${e.numero}: ${a(um(e.doadora)) ?? e.doadora_externa ?? '?'} × ${a(um(e.touro)) ?? sm?.atributos?.touro ?? sm?.nome ?? e.touro_externo ?? '?'}${e.sexo ? ` (${e.sexo === 'F' ? 'fêmea' : 'macho'})` : ''}`;
+  };
 
   // DG: busca o último serviço da fêmea para a previsão de parto.
   useEffect(() => {
@@ -153,6 +244,9 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
     setEmbrioes('');
     setObs('');
     setErros({});
+    setSemenId(null);
+    setEmbriaoId(null);
+    setPlano(null);
   }
 
   async function abrirParaAlterar() {
@@ -184,6 +278,8 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
     setEstruturas(e.estruturas != null ? String(e.estruturas) : '');
     setEmbrioes(e.embrioes != null ? String(e.embrioes) : '');
     setObs(e.observacoes ?? '');
+    setSemenId(e.semen_id ?? null);
+    setEmbriaoId(e.embriao_id ?? null);
   }
 
   async function salvar(conferirParentesco = true) {
@@ -195,7 +291,7 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
     const eccN = lerNumero(ecc);
     if (ecc.trim() && (eccN == null || eccN < 1 || eccN > 5)) e.ecc = 'De 1 a 5.';
     if (tipo === 'servico' && !touroId && !touroExterno.trim()) e.touro = 'Informe o touro (do rebanho ou de fora).';
-    if (precisaDoadora && !doadoraId) e.doadora = 'Escolha a doadora do embrião.';
+    if (precisaDoadora && !doadoraId && !embriaoId) e.doadora = 'Escolha a doadora do embrião (ou o embrião do estoque).';
     const dg = lerNumero(diasGest);
     if (tipo === 'dg' && diasGest.trim() && (dg == null || dg < 20 || dg > 300)) e.dias = 'De 20 a 300 dias.';
     setErros(e);
@@ -204,7 +300,7 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
     if (!fid) return;
 
     // Parentesco entre a fêmea (ou a doadora do embrião) e o touro.
-    if (conferirParentesco && (tipo === 'servico' || tipo === 'coleta') && touroId) {
+    if (conferirParentesco && (tipo === 'servico' || tipo === 'coleta') && touroId && (!precisaDoadora || doadoraId)) {
       const mae = precisaDoadora ? doadoraId! : femeaId!;
       const g = await genealogias([mae, touroId]);
       const p = g[mae] && g[touroId] ? parentesco(g[mae], g[touroId]) : null;
@@ -240,15 +336,32 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
       estruturas: tipo === 'coleta' && estruturas.trim() ? Number(estruturas) : null,
       embrioes: tipo === 'coleta' && embrioes.trim() ? Number(embrioes) : null,
       observacoes: obs.trim() || null,
+      // V253
+      semen_id: (tipo === 'servico' || tipo === 'coleta') && touroFora ? semenId : null,
+      embriao_id: precisaDoadora ? embriaoId : null,
     };
 
     setSalvando(true);
     const { data: r, error } = editId
-      ? await supabase.from('repro_eventos').update(registro).eq('id', editId).select('numero').single()
-      : await supabase.from('repro_eventos').insert(registro).select('numero').single();
+      ? await supabase.from('repro_eventos').update(registro).eq('id', editId).select('id, numero').single()
+      : await supabase.from('repro_eventos').insert(registro).select('id, numero').single();
+    if (error) {
+      setSalvando(false);
+      return setErro(traduzirErro(error));
+    }
+    // V253: o embrião usado sai do estoque; o acasalamento planejado da fêmea fica como feito
+    let extra = '';
+    if (precisaDoadora && embriaoId) {
+      const { error: eE } = await supabase.from('embrioes').update({ situacao: 'transferido', receptora_id: femeaId, servico_id: r.id, data_saida: dataIso }).eq('id', embriaoId);
+      extra += eE ? ` ATENÇÃO: o embrião não saiu do estoque (${traduzirErro(eE)}).` : ' O embrião saiu do estoque.';
+    }
+    if (tipo === 'servico' && !editId && femeaId) {
+      const { data: feitos } = await supabase.from('acasalamentos').update({ situacao: 'feito', servico_id: r.id }).eq('femea_id', femeaId).eq('situacao', 'planejado').select('id');
+      if (feitos?.length) extra += ' Acasalamento planejado marcado como feito.';
+    }
     setSalvando(false);
-    if (error) return setErro(traduzirErro(error));
-    setAviso(`Lançamento nº ${r.numero} ${editId ? 'alterado' : 'gravado'}.${tipo === 'parto' && sub !== 'aborto' ? ' Para cadastrar a cria: Pecuário › Movimentações › Nascimento.' : ''}`);
+    setAviso(`Lançamento nº ${r.numero} ${editId ? 'alterado' : 'gravado'}.${tipo === 'parto' && sub !== 'aborto' ? ' Para cadastrar a cria: Pecuário › Movimentações › Nascimento.' : ''}${extra}`);
+    setColetaFeita(tipo === 'coleta' && !editId && Number(registro.embrioes ?? 0) > 0 ? r.numero : null);
     limpar();
   }
 
@@ -271,6 +384,9 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
   return (
     <>
       {aviso && <Aviso tipo="sucesso" texto={aviso} />}
+      {coletaFeita != null && (
+        <Botao titulo={`Pôr os embriões da coleta nº ${coletaFeita} no estoque`} tipo="secundario" onPress={() => navegacao.navigate('EmbrioesForm', { coleta: coletaFeita })} />
+      )}
       {erro && <Aviso tipo="erro" texto={erro} />}
 
       <View style={estilos.linha}>
@@ -302,11 +418,27 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
 
       {tipo === 'servico' && (
         <>
+          {plano && (
+            <View style={estilos.plano}>
+              <Text style={estilos.planoTexto}>Acasalamento planejado: {plano.texto}</Text>
+              <Text style={estilos.link} onPress={usarPlano}>
+                Usar este touro
+              </Text>
+            </View>
+          )}
           <Escolha rotulo="Tipo de serviço" opcoes={SERVICOS} valor={subtipo} aoMudar={setSubtipo} />
           {precisaDoadora && (
             <>
-              <Text style={estilos.nota}>Receptora é a fêmea acima. Informe a doadora e o touro do embrião.</Text>
-              <CampoAnimal rotulo="Doadora do embrião *" valorId={doadoraId} aoMudar={setDoadoraId} sexo="F" erro={erros.doadora} />
+              <Text style={estilos.nota}>Receptora é a fêmea acima. Escolha o embrião do estoque, ou informe a doadora e o touro do embrião.</Text>
+              {embrioesEst.length > 0 && (
+                <Escolha
+                  rotulo={`Embrião do estoque (${embrioesEst.length})`}
+                  opcoes={embrioesEst.map((x) => ({ valor: x.id, rotulo: nomeEmb(x) }))}
+                  valor={embriaoId ? [embriaoId] : []}
+                  aoMudar={(v) => escolherEmbriao(v[0] === embriaoId ? null : v[0] ?? null)}
+                />
+              )}
+              <CampoAnimal rotulo={embriaoId ? 'Doadora do embrião' : 'Doadora do embrião *'} valorId={doadoraId} aoMudar={setDoadoraId} sexo="F" erro={erros.doadora} />
             </>
           )}
         </>
@@ -323,6 +455,14 @@ function FormEvento({ tipo }: { tipo: 'servico' | 'dg' | 'parto' | 'coleta' }) {
             valor={[touroFora ? 'fora' : 'rebanho']}
             aoMudar={(v) => setTouroFora(v[0] === 'fora')}
           />
+          {touroFora && semens.length > 0 && (
+            <Escolha
+              rotulo="Sêmen do estoque"
+              opcoes={semens.map((x) => ({ valor: x.id, rotulo: `${x.nome.replace(/ \(sêmen\)$/, '')} · ${formatarQtd(x.saldo ?? 0)} pal.` }))}
+              valor={semenId ? [semenId] : []}
+              aoMudar={(v) => escolherSemen(v[0] === semenId ? null : v[0] ?? null)}
+            />
+          )}
           {touroFora ? (
             <Campo rotulo="Touro (nome, registro e central)" value={touroExterno} onChangeText={setTouroExterno} autoCapitalize="characters" placeholder="Ex.: REM ARMADOR – CRV" erro={erros.touro} />
           ) : (
@@ -389,4 +529,6 @@ const estilos = StyleSheet.create({
   link: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '600' },
   nota: { fontSize: tam.pequeno, color: cores.textoSuave, lineHeight: 20 },
   destaque: { fontSize: tam.texto, fontWeight: '700', color: cores.cafe },
+  plano: { borderWidth: 1.5, borderColor: cores.cafe, borderRadius: tam.raio, padding: 10, gap: 4 },
+  planoTexto: { fontSize: tam.pequeno + 1, fontWeight: '700', color: cores.cafe },
 });

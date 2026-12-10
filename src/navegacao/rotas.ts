@@ -185,6 +185,8 @@ export type PilhaParams = {
   DietaDetalhe: { id: string };
   AlimentoForm: { id?: string } & Abertura;
   ReproducaoForm: ({ tipo?: string; iatfId?: string } & Abertura) | undefined;
+  AcasalamentoForm: Abertura | undefined;
+  EmbrioesForm: ({ coleta?: number } & Abertura) | undefined;
   ReproFemea: { id: string };
   IatfDetalhe: { id: string };
 };

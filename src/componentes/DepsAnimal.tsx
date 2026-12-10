@@ -14,12 +14,16 @@ type Props = {
   aoMudarSumario: (t: string) => void;
   valores: ValoresDep;
   aoMudarValores: (v: ValoresDep) => void;
+  /** V253: sêmen e embrião não pedem a edição do sumário */
+  semSumario?: boolean;
+  /** V253: texto quando nenhum programa está escolhido */
+  dica?: string;
 };
 
 const VAZIO = { dep: '', ac: '', classe: '' };
 
 /** DEPs oficiais do animal: escolhe o programa e o sistema apresenta as características para informar. */
-export default function DepsAnimal({ programa, aoMudarPrograma, sumario, aoMudarSumario, valores, aoMudarValores }: Props) {
+export default function DepsAnimal({ programa, aoMudarPrograma, sumario, aoMudarSumario, valores, aoMudarValores, semSumario, dica }: Props) {
   const [lista, setLista] = useState<Caracteristica[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -45,12 +49,12 @@ export default function DepsAnimal({ programa, aoMudarPrograma, sumario, aoMudar
         valor={programa ? [programa] : []}
         aoMudar={(v) => aoMudarPrograma(v[0] === programa ? null : v[0])}
       />
-      {!programa && <Text style={estilos.nota}>Escolha o programa do sumário do animal: as DEPs oficiais dele aparecem para informar. Tocando de novo, desmarca.</Text>}
+      {!programa && <Text style={estilos.nota}>{dica ?? 'Escolha o programa do sumário do animal: as DEPs oficiais dele aparecem para informar. Tocando de novo, desmarca.'}</Text>}
       {erro && <Aviso tipo="erro" texto={erro} />}
       {programa && !lista && !erro && <ActivityIndicator color={cores.primaria} />}
       {programa && lista && (
         <>
-          <Campo rotulo="Sumário (edição)" value={sumario} onChangeText={aoMudarSumario} placeholder="Ex.: 2026/1" autoCapitalize="characters" />
+          {!semSumario && <Campo rotulo="Sumário (edição)" value={sumario} onChangeText={aoMudarSumario} placeholder="Ex.: 2026/1" autoCapitalize="characters" />}
           <View style={estilos.cabecalho}>
             <Text style={[estilos.cab, { flex: 1 }]}>Característica</Text>
             <Text style={[estilos.cab, estilos.cDep]}>DEP</Text>

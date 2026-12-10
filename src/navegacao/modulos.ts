@@ -35,6 +35,8 @@ export const MODULOS: Record<ChaveModulo, { titulo: string; funcoes: Funcao[] }>
       { chave: 'alimentos', titulo: 'Alimentos', descricao: 'Composição (MS, PB, NDT, FDN, EE e minerais) com a base brasileira, ração pronta pelo rótulo e mistura da fazenda', icone: 'leaf-outline', tela: { rota: 'AlimentoForm', params: {} } },
       { chave: 'medicamentos', titulo: 'Medicamentos e vacinas', descricao: 'Cadastro e dose recomendada (o saldo fica em Mais › Estoque)', icone: 'flask-outline', tela: { rota: 'InsumoForm', params: { grupo: 'veterinario' } } },
       { chave: 'reproducao', titulo: 'Reprodução', descricao: 'IATF, cobertura, IA, TE/FIV, diagnóstico e parto', icone: 'git-branch-outline', tela: { rota: 'ReproducaoForm', params: {} } },
+      { chave: 'acasalamento', titulo: 'Acasalamento', descricao: 'Pela matriz ou pelo touro/sêmen, pelas DEPs: os melhores pares, DEP esperada da cria e aviso de parentesco', icone: 'heart-half-outline', tela: { rota: 'AcasalamentoForm', params: {} } },
+      { chave: 'embrioes', titulo: 'Embriões', descricao: 'Estoque de embriões (da coleta ou comprados) com as DEPs; a TE dá baixa sozinha', icone: 'ellipse-outline', tela: { rota: 'EmbrioesForm', params: {} } },
       { chave: 'mangas', titulo: 'Mangas (pastos)', descricao: 'Áreas de pasto e capim', icone: 'map-outline', tela: { rota: 'AreaForm', params: { tipo: 'manga' } } },
       { chave: 'capins', titulo: 'Capins', descricao: 'Produção, GMD, descanso e alturas para a estimativa das mangas', icone: 'leaf-outline', tela: { rota: 'Capins' } },
       { chave: 'visao_pasto', titulo: 'Visão do Pasto', descricao: 'Mapa das mangas e ocupação: ocupado, descanso e vedado', icone: 'navigate-circle-outline', tela: { rota: 'VisaoPasto' } },

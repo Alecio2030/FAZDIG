@@ -16,6 +16,8 @@ import Secao from '../../componentes/Secao';
 import CampoData from '../../componentes/CampoData';
 import { dataValida, doBanco, hojeBanco, paraBanco } from '../../lib/datas';
 import AtributosProduto, { DEFS, type Atributos } from '../../componentes/AtributosProduto';
+import DepsAnimal from '../../componentes/DepsAnimal';
+import { DEPS_SEMEN, gravarDepsDe, lerDepsDe, validarDeps, type ValoresDep } from '../../lib/deps';
 import { formatarMoeda, lerNumero, numeroParaCampo } from '../../lib/formatos';
 import ConsultaInsumos from './ConsultaInsumos';
 import { useSessao } from '../../contexto/SessaoContext';
@@ -64,6 +66,9 @@ export default function InsumoForm() {
   const [validade, setValidade] = useState(''); // V224: dd/mm/aaaa
   const [obsCad, setObsCad] = useState(''); // V224: observações do cadastro
   const [atributos, setAtributos] = useState<Atributos>({});
+  // V253: DEPs do touro do sêmen (para o acasalamento)
+  const [depPrograma, setDepPrograma] = useState<string | null>(null);
+  const [depValores, setDepValores] = useState<ValoresDep>({});
   const [custos, setCustos] = useState<{ ultimo: number | null; medio: number | null }>({ ultimo: null, medio: null });
 
   // Produto carregado (pela consulta ou achado pelo nome)
@@ -106,6 +111,8 @@ export default function InsumoForm() {
     setValidade(data.validade ? doBanco(data.validade) : '');
     setObsCad(data.observacoes ?? '');
     setAtributos(data.atributos ?? {});
+    setDepPrograma(data.dep_programa ?? null);
+    setDepValores(data.categoria === 'semen' ? await lerDepsDe(DEPS_SEMEN, insumoId).catch(() => ({})) : {});
     setErros({});
     setFalhas([]);
     setSaldo(null);
@@ -138,6 +145,8 @@ export default function InsumoForm() {
     setValidade('');
     setObsCad('');
     setAtributos({});
+    setDepPrograma(null);
+    setDepValores({});
     setCustos({ ultimo: null, medio: null });
     setUnidadeMexida(false);
     setPar(parcialVazio(categoria[0] ?? 'medicamento'));
@@ -235,6 +244,9 @@ export default function InsumoForm() {
         return setFalhas([`Já existe outro produto chamado "${nome.trim()}". Mude o nome.`]);
       }
 
+      const semen = categoria[0] === 'semen';
+      const errDep = semen ? validarDeps(depValores) : null;
+      if (errDep) return setFalhas([`DEPs do touro: ${errDep}.`]);
       const campos = DEFS[categoria[0]]?.campos.map((c) => c.chave) ?? [];
       const attrs = Object.fromEntries(Object.entries(atributos).filter(([k, v]) => campos.includes(k) && String(v).trim()).map(([k, v]) => [k, String(v).trim()]));
       const dados = {
@@ -251,6 +263,7 @@ export default function InsumoForm() {
         atributos: attrs,
         validade: veterinario && validade.trim() ? paraBanco(validade) : null,
         observacoes: obsCad.trim() || null,
+        dep_programa: semen ? depPrograma : null,
       };
       // .select() devolve o que ficou gravado: confere que o banco gravou mesmo.
       const { data: gravado, error } = id
@@ -260,6 +273,10 @@ export default function InsumoForm() {
       if (!gravado || gravado.length === 0) return setFalhas(['Não gravou: seu acesso não permite alterar cadastros (peça acesso completo ao dono).']);
       const g = gravado[0];
       if (veterinario && Number(g.dose_recomendada) !== Number(dados.dose_recomendada)) return setFalhas(['O banco não gravou a dose recomendada. Tente de novo; se repetir, me avise.']);
+      if (semen) {
+        const eD = await gravarDepsDe(DEPS_SEMEN, [g.id], depPrograma, depValores);
+        if (eD) return setFalhas([`O sêmen foi gravado, mas as DEPs não: ${eD}`]);
+      }
 
       const acao = id ? (incompleto ? 'completado' : 'alterado') : 'cadastrado';
       if (veioDaConsulta) navegacao.goBack();
@@ -380,6 +397,21 @@ export default function InsumoForm() {
           <Campo rotulo="Código de barras / GTIN" value={codigoBarras} onChangeText={(t) => setCodigoBarras(t.replace(/[^\dA-Za-z]/g, ''))} keyboardType="number-pad" />
           <Campo rotulo="NCM (para vender com nota)" value={ncm} onChangeText={(t) => setNcm(t.replace(/\D/g, '').slice(0, 8))} keyboardType="number-pad" ajuda="8 números. Vem na nota de compra do fornecedor; só é preciso para vender este produto com NF-e." />
           {DEFS[categoria[0]] && <AtributosProduto categoria={categoria[0]} valor={atributos} aoMudar={setAtributos} />}
+          {categoria[0] === 'semen' && (
+            <>
+              <Secao titulo="DEPs do touro (para o acasalamento)" />
+              <DepsAnimal
+                programa={depPrograma}
+                aoMudarPrograma={setDepPrograma}
+                sumario=""
+                aoMudarSumario={() => undefined}
+                valores={depValores}
+                aoMudarValores={setDepValores}
+                semSumario
+                dica="Escolha o programa do catálogo da central (PMGZ, ANCP ou Geneplus) e informe as DEPs do touro: o acasalamento usa estes números."
+              />
+            </>
+          )}
           <Secao titulo={veterinario ? "Reposição e validade" : "Reposição"} />
           <Campo
             rotulo={`Estoque mínimo${un.compra[0] ? ` (${nomeUnidade(un.compra[0])})` : ''} – alerta de reposição`}

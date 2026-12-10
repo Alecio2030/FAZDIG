@@ -10,13 +10,13 @@ export const PROGRAMAS_DEP = [
 /** Como cada programa classifica o animal: DECA (1 a 10) no PMGZ, TOP % nos outros. */
 export const rotuloClasse = (programa: string | null) => (programa === 'PMGZ' ? 'DECA' : 'TOP %');
 
-export type Caracteristica = { id: string; programa: string; sigla: string; nome: string; unidade: string | null; indice: boolean };
+export type Caracteristica = { id: string; programa: string; sigla: string; nome: string; unidade: string | null; indice: boolean; menor_melhor?: boolean };
 export type ValorDep = { dep: string; ac: string; classe: string };
 export type ValoresDep = Record<string, ValorDep>;
 
 export async function caracteristicasDep(programa: string): Promise<Caracteristica[]> {
   return consulta<Caracteristica[]>(
-    supabase.from('dep_caracteristicas').select('id, programa, sigla, nome, unidade, indice').eq('programa', programa).eq('ativo', true).order('ordem'),
+    supabase.from('dep_caracteristicas').select('*').eq('programa', programa).eq('ativo', true).order('ordem'),
   );
 }
 
@@ -59,3 +59,32 @@ export function validarDeps(valores: ValoresDep): string | null {
   }
   return null;
 }
+
+// ---------- V253: DEPs do sêmen (insumo_deps) e do embrião (embriao_deps) ----------
+type TabelaDeps = { tabela: 'insumo_deps' | 'embriao_deps'; chave: 'insumo_id' | 'embriao_id' };
+export const DEPS_SEMEN: TabelaDeps = { tabela: 'insumo_deps', chave: 'insumo_id' };
+export const DEPS_EMBRIAO: TabelaDeps = { tabela: 'embriao_deps', chave: 'embriao_id' };
+
+export async function lerDepsDe(t: TabelaDeps, id: string): Promise<ValoresDep> {
+  const d = await consulta<any[]>(supabase.from(t.tabela).select('caracteristica_id, dep, acuracia, classe').eq(t.chave, id));
+  return Object.fromEntries(d.map((x) => [x.caracteristica_id, { dep: paraCampo(x.dep), ac: paraCampo(x.acuracia), classe: paraCampo(x.classe) }]));
+}
+
+/** Grava as DEPs de um ou mais registros (ex.: os embriões de uma coleta saem com as mesmas DEPs). */
+export async function gravarDepsDe(t: TabelaDeps, ids: string[], programa: string | null, valores: ValoresDep): Promise<string | null> {
+  if (!ids.length) return null;
+  const { error: e1 } = await supabase.from(t.tabela).delete().in(t.chave, ids);
+  if (e1) return e1.message;
+  if (!programa) return null;
+  const doPrograma = new Set((await caracteristicasDep(programa)).map((c) => c.id));
+  const base = Object.entries(valores)
+    .filter(([id]) => doPrograma.has(id))
+    .map(([id, v]) => ({ caracteristica_id: id, dep: lerDep(v.dep), acuracia: lerDep(v.ac), classe: lerDep(v.classe) }))
+    .filter((l) => l.dep != null || l.acuracia != null || l.classe != null);
+  if (!base.length) return null;
+  const linhas = ids.flatMap((id) => base.map((l) => ({ ...l, [t.chave]: id })));
+  const { error } = await supabase.from(t.tabela).insert(linhas);
+  return error ? error.message : null;
+}
+
+export const temDepPreenchida = (v: ValoresDep) => Object.values(v).some((x) => x.dep.trim() || x.ac.trim() || x.classe.trim());

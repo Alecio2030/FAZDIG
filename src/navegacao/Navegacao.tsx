@@ -109,6 +109,8 @@ import DietaForm from '../telas/rebanho/DietaForm';
 import DietaDetalhe from '../telas/rebanho/DietaDetalhe';
 import AlimentoForm from '../telas/rebanho/AlimentoForm';
 import ReproducaoForm from '../telas/reproducao/ReproducaoForm';
+import AcasalamentoForm from '../telas/reproducao/AcasalamentoForm';
+import EmbrioesForm from '../telas/reproducao/EmbrioesForm';
 import ReproFemea from '../telas/reproducao/ReproFemea';
 import IatfDetalhe from '../telas/reproducao/IatfDetalhe';
 import SanidadeForm from '../telas/rebanho/SanidadeForm';
@@ -389,6 +391,8 @@ export default function Navegacao() {
             <Pilha.Screen name="DietaDetalhe" component={P(DietaDetalhe)} options={{ title: 'Dieta' }} />
             <Pilha.Screen name="AlimentoForm" component={P(AlimentoForm)} options={{ title: 'Alimentos' }} />
             <Pilha.Screen name="ReproducaoForm" component={P(ReproducaoForm)} options={{ title: 'Reprodução' }} />
+            <Pilha.Screen name="AcasalamentoForm" component={P(AcasalamentoForm)} options={{ title: 'Acasalamento' }} />
+            <Pilha.Screen name="EmbrioesForm" component={P(EmbrioesForm)} options={{ title: 'Embriões' }} />
             <Pilha.Screen name="ReproFemea" component={P(ReproFemea)} options={{ title: 'Fêmea' }} />
             <Pilha.Screen name="IatfDetalhe" component={P(IatfDetalhe)} options={{ title: 'IATF' }} />
           </>

@@ -29,6 +29,9 @@ async function pelaPonte(url: string, envelope: string, acao: string, certPem: s
     return { erro: 'timeout ao falar com a ponte (Netlify)' };
   }
   const tipo = r.headers.get('content-type') ?? '';
+  if (r.status === 401) {
+    throw new Error('O site do app no Netlify está privado (Project configuration › Visitor access): deixe a produção pública para a ponte com a Receita funcionar.');
+  }
   if (r.status === 404 || !tipo.includes('json')) {
     throw new Error('A ponte com a Receita para as NF-e ainda não está publicada no Netlify: ligue o Netlify ao GitHub FAZDIG (passo a passo no LEIA-ME da V223). Os CT-e já funcionam.');
   }

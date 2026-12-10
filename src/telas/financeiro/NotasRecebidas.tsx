@@ -16,6 +16,7 @@ import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { formatarMoeda, mascaraCpfCnpj, somenteDigitos } from '../../lib/formatos';
 import { perguntar } from '../../lib/perguntar';
+import { escolherXmls, importarXmls } from '../../lib/importarXml';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -125,6 +126,9 @@ export default function NotasRecebidas() {
   const [fornecedor, setFornecedor] = useState<Emitente | null>(null);
   const [emitentes, setEmitentes] = useState<Emitente[]>([]);
   const [verResumo, setVerResumo] = useState(false);
+  // V255: importar XMLs
+  const [importando, setImportando] = useState<string | null>(null);
+  const [jaConferidas, setJaConferidas] = useState<string[]>(['nao']);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -219,6 +223,36 @@ export default function NotasRecebidas() {
     carregar();
   }
 
+  async function importar() {
+    setErro(null);
+    setAviso(null);
+    try {
+      setImportando('Abrindo os arquivos…');
+      const r = await escolherXmls();
+      if (!r) return setImportando(null);
+      if (!r.xmls.length) {
+        setImportando(null);
+        return setErro('Nenhum XML de NF-e ou CT-e nos arquivos escolhidos. Escolha os .xml ou o .zip que a contabilidade exportou.');
+      }
+      setImportando(`Importando ${r.xmls.length} XML…`);
+      const t = await importarXmls(r.xmls, jaConferidas[0] === 'sim', (feitos) => setImportando(`Importando… ${feitos} de ${r.xmls.length}`));
+      setImportando(null);
+      const partes = [
+        `${t.novas} nota(s) nova(s)`,
+        t.atualizadas ? `${t.atualizadas} já estavam no sistema` : null,
+        t.canceladas ? `${t.canceladas} cancelamento(s) aplicado(s)` : null,
+        t.fora ? `${t.fora} de outro CPF/CNPJ (não são das fazendas, ficaram de fora)` : null,
+        t.invalidos ? `${t.invalidos} arquivo(s) que não são NF-e/CT-e` : null,
+      ].filter(Boolean);
+      if (t.erros.length) setErro(`Parou no meio: ${t.erros[0]} (o que já foi importado ficou gravado; pode importar de novo, não duplica).`);
+      setAviso(`Importação: ${partes.join(' · ')}.`);
+      carregar();
+    } catch (e: any) {
+      setImportando(null);
+      setErro(`Não foi possível ler os arquivos: ${String(e?.message ?? e)}`);
+    }
+  }
+
   async function mudarSituacao(d: Doc, situacao: Doc['situacao']) {
     setTrabalhando(d.id);
     const { error } = await supabase.from('dfe_documentos').update({ situacao, updated_at: new Date().toISOString() }).eq('id', d.id);
@@ -311,6 +345,23 @@ export default function NotasRecebidas() {
         <Aviso tipo="info" texto="Esta fazenda está sem CPF/CNPJ no cadastro (Mais › Fazendas): sem ele a Receita não tem o que buscar." />
       )}
       <Botao titulo="Buscar agora na Receita" tipo="secundario" onPress={buscarAgora} carregando={buscando} />
+
+      <Secao titulo="Importar XMLs (notas antigas)" />
+      <Text style={estilos.nota}>
+        Para as notas que a Receita já não entrega (mais de 3 meses) ou que outro programa já baixou: escolha os XML ou o ZIP exportado pela contabilidade ou baixado do portal da
+        SEFAZ. Pode escolher vários de uma vez. Cada nota vai para a fazenda pela Inscrição Estadual; a mesma nota não entra duas vezes.
+      </Text>
+      <Escolha
+        rotulo="As notas importadas entram como"
+        opcoes={[
+          { valor: 'nao', rotulo: 'A conferir' },
+          { valor: 'sim', rotulo: 'Já conferidas (só histórico)' },
+        ]}
+        valor={jaConferidas}
+        aoMudar={(v) => v[0] && setJaConferidas(v)}
+      />
+      {importando && <Text style={estilos.forn}>{importando}</Text>}
+      <Botao titulo="Importar XMLs" onPress={importar} carregando={!!importando} />
 
       <Secao titulo="Pesquisar as notas" />
       {opcoesAlvo.length > 0 && <Escolha rotulo="Emitidas contra" opcoes={opcoesAlvo} valor={alvo} aoMudar={(v) => v[0] && setAlvo(v)} />}

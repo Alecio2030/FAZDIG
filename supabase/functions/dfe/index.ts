@@ -8,7 +8,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { lerCertificado, type Certificado } from './certificado.ts';
 import { decifrar } from './cifra.ts';
 import { CODIGO_UF } from './sefaz.ts';
-import { distribuir, interpretar, manifestar, type FazendaIE, type Registro, type TipoDfe, type TipoManifestacao } from './distribuicao.ts';
+import { distribuir, interpretar, manifestar, tag, type FazendaIE, type Registro, type TipoDfe, type TipoManifestacao } from './distribuicao.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -212,7 +212,7 @@ async function rodar(lista: Interessado[], maxChamadas: number, segundos: number
   return resultados;
 }
 
-type Corpo = { acao?: string; fazenda_ids?: string[]; id?: string; tipo?: TipoManifestacao; justificativa?: string };
+type Corpo = { acao?: string; fazenda_ids?: string[]; id?: string; tipo?: TipoManifestacao; justificativa?: string; xmls?: string[]; conferidas?: boolean };
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -249,6 +249,78 @@ Deno.serve(async (req: Request) => {
       const lista = await interessados(liberadas);
       if (!lista.length) return resposta({ erro: 'Nenhuma destas fazendas tem o certificado A1 enviado (Mais › Notas fiscais) ou o CPF/CNPJ e a UF no cadastro.' }, 422);
       return resposta({ ok: true, interessados: await rodar(lista, 10, 110) });
+    }
+
+    // ---- V255: importar XMLs (notas antigas exportadas pela contabilidade ou baixadas do portal) ----
+    if (corpo.acao === 'importar') {
+      const xmls = (corpo.xmls ?? []).filter((x) => typeof x === 'string').slice(0, 100);
+      if (!xmls.length) return resposta({ erro: 'Nenhum XML de NF-e ou CT-e nos arquivos.' }, 400);
+      // as fazendas que a pessoa vê (o RLS limita) agrupadas por CPF/CNPJ
+      const { data: fz } = await usuario.from('fazendas').select('id, cpf_cnpj, inscricao_estadual, tipo');
+      const porDoc = new Map<string, FazendaIE[]>();
+      for (const f of (fz as any[]) ?? []) {
+        const d = soNum(f.cpf_cnpj);
+        if ((d.length !== 11 && d.length !== 14) || f.tipo === 'particular') continue;
+        porDoc.set(d, [...(porDoc.get(d) ?? []), { id: f.id, ie: soNum(f.inscricao_estadual) }]);
+      }
+      if (!porDoc.size) return resposta({ erro: 'As fazendas estão sem CPF/CNPJ no cadastro.' }, 422);
+      const docDe = (b: string | null) => soNum(tag(b, 'CNPJ') ?? tag(b, 'CPF'));
+      const regs: Registro[] = [];
+      let fora = 0;
+      let invalidos = 0;
+      const cancelar: { tipo: TipoDfe; chave: string }[] = [];
+      for (const xml of xmls) {
+        try {
+          if (/<(?:\w+:)?infNFe\b/.test(xml)) {
+            const emit = docDe(tag(xml, 'emit'));
+            const dest = docDe(tag(xml, 'dest'));
+            const documento = porDoc.has(dest) ? dest : porDoc.has(emit) ? emit : null;
+            if (!documento) {
+              fora++;
+              continue;
+            }
+            const l = interpretar('nfe', documento, porDoc.get(documento)!, { nsu: 'importado', schema: 'procNFe', xml });
+            if (l.registro?.chave && String(l.registro.chave).length === 44) regs.push(l.registro);
+            else invalidos++;
+          } else if (/<(?:\w+:)?infCte\b/.test(xml)) {
+            const partes = ['emit', 'rem', 'dest', 'exped', 'receb', 'toma4', 'toma'].map((b) => docDe(tag(xml, b))).filter(Boolean);
+            const documento = partes.find((d) => porDoc.has(d)) ?? null;
+            if (!documento) {
+              fora++;
+              continue;
+            }
+            const l = interpretar('cte', documento, porDoc.get(documento)!, { nsu: 'importado', schema: 'procCTe', xml });
+            if (l.registro?.chave && String(l.registro.chave).length === 44) regs.push(l.registro);
+            else invalidos++;
+          } else if (tag(xml, 'tpEvento') === '110111') {
+            const ch = soNum(tag(xml, 'chNFe') ?? tag(xml, 'chCTe'));
+            if (ch.length === 44) cancelar.push({ tipo: tag(xml, 'chCTe') ? 'cte' : 'nfe', chave: ch });
+            else invalidos++;
+          } else invalidos++;
+        } catch {
+          invalidos++;
+        }
+      }
+      // novas × já existentes
+      const chaves = [...new Set(regs.map((r) => r.chave))];
+      const { data: ja } = chaves.length ? await admin.from('dfe_documentos').select('chave').in('chave', chaves) : { data: [] as any[] };
+      const existentes = new Set(((ja as any[]) ?? []).map((x) => x.chave));
+      for (let i = 0; i < regs.length; i += 50) {
+        const { error } = await admin.rpc('dfe_gravar', { p: regs.slice(i, i + 50) });
+        if (error) throw new Error(error.message);
+      }
+      const novas = chaves.filter((c) => !existentes.has(c));
+      if (corpo.conferidas && novas.length) await admin.from('dfe_documentos').update({ situacao: 'conferida' }).in('chave', novas).eq('situacao', 'nova');
+      let canceladas = 0;
+      for (const c of cancelar) {
+        const { data: alvo } = await admin.from('dfe_documentos').select('documento').eq('tipo', c.tipo).eq('chave', c.chave);
+        for (const a of (alvo as any[]) ?? []) {
+          if (!porDoc.has(a.documento)) continue;
+          await admin.rpc('dfe_cancelada', { p_documento: a.documento, p_tipo: c.tipo, p_chave: c.chave });
+          canceladas++;
+        }
+      }
+      return resposta({ ok: true, novas: novas.length, atualizadas: chaves.length - novas.length, canceladas, fora, invalidos });
     }
 
     if (corpo.acao === 'manifestar') {

@@ -20,7 +20,7 @@ export type ExtratoLido = {
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 /** base64 -> bytes (sem depender do atob do aparelho). */
-function deBase64(b64: string): Uint8Array {
+export function deBase64(b64: string): Uint8Array {
   const limpo = b64.replace(/[^A-Za-z0-9+/]/g, '');
   const saida = new Uint8Array(Math.floor((limpo.length * 3) / 4));
   let j = 0;

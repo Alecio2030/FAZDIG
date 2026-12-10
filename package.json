@@ -22,6 +22,7 @@
     "expo-image-picker": "~57.0.20",
     "expo-location": "~57.0.20",
     "expo-status-bar": "~57.0.1",
+    "fflate": "^0.8.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",

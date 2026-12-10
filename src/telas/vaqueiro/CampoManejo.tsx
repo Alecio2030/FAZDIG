@@ -6,8 +6,8 @@ import Campo from '../../componentes/Campo';
 import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import { formatarNumero, lerNumero } from '../../lib/formatos';
-import { lancar, type AnimalCampo, type PacoteCampo } from '../../lib/campo';
-import { BuscaAnimal, type PropsLancar } from './CampoAnimais';
+import { lancar, type AnimalCampo, type FotoLocal, type PacoteCampo } from '../../lib/campo';
+import { BuscaAnimal, FotosCampo, type PropsLancar } from './CampoAnimais';
 import { cores, tam } from '../../tema';
 
 /** V186 – Modo Vaqueiro: Pesagem e Transferências (manga e lote). Funcionam sem sinal. */
@@ -26,6 +26,7 @@ export function PesagemCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
   const [qtd, setQtd] = useState('1');
   const [peso, setPeso] = useState('');
   const [obs, setObs] = useState('');
+  const [fotos, setFotos] = useState<FotoLocal[]>([]); // V252: foto em todas as abas
   const [salvando, setSalvando] = useState(false);
   const [lido, setLido] = useState(false);
   const lote = pacote.lotes.find((l) => String(l.numero) === numLote.trim()) ?? null;
@@ -82,7 +83,7 @@ export function PesagemCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
       dados: { lote_id: lote.id, objetivo: objetivo[0], objetivo_outro: outro.trim(), peso_arroba: kgArroba, obs: obs.trim(), itens: pesadas.map((p) => ({ brinco: p.brinco || null, quantidade: p.quantidade, peso: p.peso })) },
       fotos: [],
       resumo: `Pesagem do lote ${lote.numero}: ${cab} cab., ${formatarNumero(kg, 1)} kg`,
-    });
+    }, fotos);
     await AsyncStorage.removeItem(CHAVE_RASCUNHO).catch(() => undefined);
     setSalvando(false);
     aoLancar(`Pesagem do lote ${lote.numero}: ${cab} cab., ${formatarNumero(kg, 1)} kg (média ${formatarNumero(kg / cab, 1)} kg). Ao confirmar, ganha o número e os pesos ficam nos animais com brinco.`, r.enviado);
@@ -151,6 +152,7 @@ export function PesagemCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
       )}
       <Campo rotulo="Observação" value={obs} onChangeText={setObs} multiline />
       <Text style={estilos.nota}>A lista fica guardada no celular enquanto você pesa: se o app fechar, continua de onde parou.</Text>
+      <FotosCampo fotos={fotos} aoMudar={setFotos} aoErro={(m) => aoErro(m)} rotulo="Foto do animal ou do grupo" />
       <Botao titulo="Lançar pesagem" onPress={salvar} carregando={salvando} />
       {pesadas.length > 0 && (
         <Botao titulo="Começar de novo" tipo="secundario" onPress={() => setPesadas([])} />
@@ -170,6 +172,7 @@ export function TransferenciaCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
   const [sexo, setSexo] = useState<string[]>(['todos']);
   const [escolhidos, setEscolhidos] = useState<AnimalCampo[]>([]);
   const [obs, setObs] = useState('');
+  const [fotos, setFotos] = useState<FotoLocal[]>([]); // V252: foto em todas as abas
   const [salvando, setSalvando] = useState(false);
   const origem = pacote.lotes.find((l) => String(l.numero) === numOrigem.trim()) ?? null;
   const destino = pacote.lotes.find((l) => String(l.numero) === numDestino.trim()) ?? null;
@@ -184,7 +187,7 @@ export function TransferenciaCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
       if (!m) return aoErro('Escolha a manga para onde o lote vai.');
       if (m.id === origem.manga_id) return aoErro(`O lote ${origem.numero} já está na manga ${m.nome}.`);
       setSalvando(true);
-      const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'transferencia', dados: { modo: 'manga', lote_origem: origem.id, manga_destino: m.id, obs: obs.trim() }, fotos: [], resumo: `Troca de manga – lote ${origem.numero} para a manga ${m.nome}` });
+      const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'transferencia', dados: { modo: 'manga', lote_origem: origem.id, manga_destino: m.id, obs: obs.trim() }, fotos: [], resumo: `Troca de manga – lote ${origem.numero} para a manga ${m.nome}` }, fotos);
       setSalvando(false);
       return aoLancar(`Lote ${origem.numero} para a manga ${m.nome}. Ao confirmar, o sistema muda o lote de manga.`, r.enviado);
     }
@@ -205,7 +208,7 @@ export function TransferenciaCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
       dados: { modo: 'lote', lote_origem: origem.id, lote_destino: destino.id, animais: porBrinco ? escolhidos.map((a) => a.id) : [], quantidade: porBrinco ? 0 : n, sexo: sx, obs: obs.trim() },
       fotos: [],
       resumo: `Troca de lote – ${n} cab. do lote ${origem.numero} para o lote ${destino.numero}`,
-    });
+    }, fotos);
     setSalvando(false);
     aoLancar(`${n} cab. do lote ${origem.numero} para o lote ${destino.numero}${destino.manga ? ` (manga ${destino.manga})` : ''}. Ao confirmar, o sistema faz a troca.`, r.enviado);
   }
@@ -265,6 +268,7 @@ export function TransferenciaCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
         </>
       )}
       {!!modo[0] && <Campo rotulo="Observação" value={obs} onChangeText={setObs} multiline />}
+      {!!modo[0] && <FotosCampo fotos={fotos} aoMudar={setFotos} aoErro={(m) => aoErro(m)} rotulo="Foto do animal ou do grupo" />}
       {!!modo[0] && <Botao titulo="Lançar transferência" onPress={salvar} carregando={salvando} />}
     </>
   );
@@ -303,6 +307,7 @@ export function TratoCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
   const [kgs, setKgs] = useState<Record<string, string>>({});
   const [leitura, setLeitura] = useState<string[]>([]);
   const [obs, setObs] = useState('');
+  const [fotos, setFotos] = useState<FotoLocal[]>([]); // V252: foto em todas as abas
   const [salvando, setSalvando] = useState(false);
   if (!dietas.length) return <Text style={estilos.nota}>Nenhum lote com dieta de trato automático nesta fazenda. A dieta é feita no sistema (Pecuário › Dietas), com "fornecer sozinho" marcado.</Text>;
   const d = dietas.find((x) => x.lote_id === loteId[0]) ?? null;
@@ -326,7 +331,7 @@ export function TratoCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
       dados: { lote_id: d.lote_id, data, sem_trato: sem, igual, leitura: leitura[0] ?? null, itens: lista, obs: obs.trim() },
       fotos: [],
       resumo: `Trato do lote ${lote.numero}: ${sem ? 'não tratou' : igual ? 'como previsto' : 'diferente do previsto'}${leitura[0] ? ` · cocho ${leitura[0].toLowerCase()}` : ''}`,
-    });
+    }, fotos);
     setSalvando(false);
     aoLancar(`Trato do lote ${lote.numero} lançado${leitura[0] ? ` (cocho: ${leitura[0].toLowerCase()})` : ''}. ${igual ? 'O estoque já baixou pelo previsto.' : 'Ao confirmar, o sistema corrige o que foi servido e o estoque.'}`, r.enviado);
   }
@@ -369,6 +374,7 @@ export function TratoCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
               />
             ))}
           <Campo rotulo="Observação" value={obs} onChangeText={setObs} multiline placeholder={como[0] === 'nao' ? 'Por que não tratou' : 'Ex.: faltou silagem, chuva molhou o cocho'} />
+          <FotosCampo fotos={fotos} aoMudar={setFotos} aoErro={(m) => aoErro(m)} rotulo="Foto do lote ou do cocho" />
           <Botao titulo="Lançar trato" onPress={salvar} carregando={salvando} />
         </>
       )}
@@ -384,6 +390,7 @@ export function ChuvaCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
   const [local, setLocal] = useState<string[]>(locais.length === 1 ? [locais[0]] : []);
   const [outro, setOutro] = useState('');
   const [obs, setObs] = useState('');
+  const [fotos, setFotos] = useState<FotoLocal[]>([]); // V252: foto em todas as abas
   const [salvando, setSalvando] = useState(false);
   async function salvar() {
     aoErro(null);
@@ -393,7 +400,7 @@ export function ChuvaCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
     const lc = (local[0] === '__outro' ? outro : local[0] ?? '').trim();
     setSalvando(true);
     const data = dia[0] === 'ontem' ? ontemIso() : hojeIso();
-    const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'chuva', dados: { data, mm: v, local: lc, obs: obs.trim() }, fotos: [], resumo: `Chuva: ${formatarNumero(v, 1)} mm${lc ? ` (${lc})` : ''}` });
+    const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'chuva', dados: { data, mm: v, local: lc, obs: obs.trim() }, fotos: [], resumo: `Chuva: ${formatarNumero(v, 1)} mm${lc ? ` (${lc})` : ''}` }, fotos);
     setSalvando(false);
     aoLancar(`Chuva de ${formatarNumero(v, 1)} mm lançada${lc ? ` (${lc})` : ''}.`, r.enviado);
   }
@@ -404,6 +411,7 @@ export function ChuvaCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
       <Escolha rotulo="Pluviômetro" opcoes={[...locais.map((x) => ({ valor: x, rotulo: x })), { valor: '__outro', rotulo: locais.length ? 'Outro' : 'Dar um nome' }]} valor={local} aoMudar={setLocal} />
       {local[0] === '__outro' && <Campo rotulo="Nome do pluviômetro" value={outro} onChangeText={setOutro} placeholder="Ex.: Sede, Retiro, Manga do rio" />}
       <Campo rotulo="Observação" value={obs} onChangeText={setObs} />
+      <FotosCampo fotos={fotos} aoMudar={setFotos} aoErro={(m) => aoErro(m)} rotulo="Foto do pluviômetro" />
       <Botao titulo="Lançar chuva" onPress={salvar} carregando={salvando} />
     </>
   );

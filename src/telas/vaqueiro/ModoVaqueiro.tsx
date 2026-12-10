@@ -456,6 +456,7 @@ function Contagem({ pacote, loteInicial, aoLancar, aoErro }: PropsLancar & { lot
   const [grupos, setGrupos] = useState<GrupoContagem[]>([grupoVazio()]);
   const [mangaId, setMangaId] = useState<string[]>([]);
   const [obs, setObs] = useState('');
+  const [fotos, setFotos] = useState<FotoLocal[]>([]); // V252: foto do lote ou do grupo
   const [salvando, setSalvando] = useState(false);
   const semLote = !numLote.trim();
   const lote = pacote.lotes.find((l) => String(l.numero) === numLote.trim());
@@ -492,7 +493,7 @@ function Contagem({ pacote, loteInicial, aoLancar, aoErro }: PropsLancar & { lot
         return { sexo: g.sexo[0], faixa: f.rotulo, faixa_de: f.de, faixa_ate: f.ate, raca: g.raca.trim(), qtd: Number(g.qtd) };
       });
       const resumo = `Contagem sem lote${manga ? ` na manga ${manga.nome}` : ''}: ${totalGrupos} cab.`;
-      const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'contagem', dados: { lote_id: null, manga_id: manga?.id ?? null, grupos: dados, contadas: totalGrupos, obs: obs.trim() }, fotos: [], resumo });
+      const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'contagem', dados: { lote_id: null, manga_id: manga?.id ?? null, grupos: dados, contadas: totalGrupos, obs: obs.trim() }, fotos: [], resumo }, fotos);
       setSalvando(false);
       return aoLancar(`${resumo} O gerente recebe o aviso para identificar o gado.`, r.enviado);
     }
@@ -502,7 +503,7 @@ function Contagem({ pacote, loteInicial, aoLancar, aoErro }: PropsLancar & { lot
     setSalvando(true);
     const confere = n === lote.cabecas;
     const resumo = `Contagem do lote ${lote.numero}${manga ? ` na manga ${manga.nome}` : ''}: ${n} cab.`;
-    const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'contagem', dados: { lote_id: lote.id, manga_id: manga?.id ?? null, contadas: n, obs: obs.trim() }, fotos: [], resumo });
+    const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'contagem', dados: { lote_id: lote.id, manga_id: manga?.id ?? null, contadas: n, obs: obs.trim() }, fotos: [], resumo }, fotos);
     setSalvando(false);
     aoLancar(
       `Contagem do lote ${lote.numero}: ${n} cab. ${confere ? 'Confere com o sistema.' : `O sistema tem ${lote.cabecas} (${n > lote.cabecas ? 'sobram' : 'faltam'} ${Math.abs(n - lote.cabecas)}): o gerente recebe o aviso.`}`,
@@ -574,6 +575,7 @@ function Contagem({ pacote, loteInicial, aoLancar, aoErro }: PropsLancar & { lot
       <Text style={estilos.nota}>
         {semLote ? 'Gado sem lote vai como aviso para o gerente identificar e cadastrar.' : 'Conte sem olhar o número do sistema: a comparação aparece depois de lançar.'}
       </Text>
+      <FotosCampo fotos={fotos} aoMudar={setFotos} aoErro={(m) => aoErro(m)} rotulo="Foto do lote ou do grupo" />
       <Botao titulo="Lançar contagem" onPress={salvar} carregando={salvando} />
     </>
   );

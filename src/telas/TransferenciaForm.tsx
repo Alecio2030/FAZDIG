@@ -46,7 +46,7 @@ export default function TransferenciaForm() {
   const { fazendaAtiva, fazendas, modoAdm } = useSessao();
   const origem = modoAdm ? null : fazendaAtiva?.id ?? null;
   const [aba, setAba] = useState<Aba>(params?.aba ?? 'cadastrar');
-  const [tipo, setTipo] = useState<Tipo[]>([modoAdm ? 'bem' : 'estoque']);
+  const [tipo, setTipo] = useState<Tipo[]>([modoAdm ? 'bem' : params?.tipo ?? 'estoque']);
   const [para, setPara] = useState<string[]>([]);
   const [data, setData] = useState(hojeBR());
   const [destino, setDestino] = useState<string[]>(['estoque']);
@@ -235,6 +235,9 @@ export default function TransferenciaForm() {
       {erro && <Aviso tipo="erro" texto={erro} />}
       <Text style={estilos.de}>Sai de: {nomeUnidade(origem, fazendas)}</Text>
       <Text style={estilos.nota}>Tudo é do Grupo: a transferência não gera conta a pagar nem a receber, só muda onde as coisas estão e quem recebe o custo.</Text>
+      {(t === 'gado' || t === 'estoque') && (
+        <Text style={estilos.nota}>Só entre fazendas do mesmo CPF/CNPJ, cada uma com a sua Inscrição Estadual. CPF diferente é venda (Mais › Vendas).</Text>
+      )}
 
       <Escolha
         rotulo="O que vai *"

@@ -88,7 +88,7 @@ export type PilhaParams = {
   TipoLancamentoForm: Abertura | undefined;
   ImobilizadoDetalhe: { id: string };
   /** V152: transferências de bens, estoque e gado entre fazendas */
-  TransferenciaForm: { aba?: 'cadastrar' | 'consultar' } | undefined;
+  TransferenciaForm: { aba?: 'cadastrar' | 'consultar'; tipo?: 'estoque' | 'bem' | 'gado' } | undefined;
   /** V153: conciliação bancária (extrato x sistema) */
   ConciliacaoBancaria: undefined;
   TalhaoForm: Abertura | undefined;

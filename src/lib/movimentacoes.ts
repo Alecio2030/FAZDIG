@@ -3,7 +3,9 @@
 export type TipoMov =
   | 'nascimento' | 'compra' | 'entrada_parceria'
   | 'venda' | 'morte' | 'saida_parceria'
-  | 'transferencia_lote' | 'transferencia_manga';
+  | 'transferencia_lote' | 'transferencia_manga'
+  /** V252: atalho – abre Mais › Transferências (gado entre fazendas do mesmo CPF/CNPJ) */
+  | 'entre_fazendas';
 
 export const GRUPOS_MOV: { titulo: string; tipos: { valor: TipoMov; rotulo: string }[] }[] = [
   { titulo: 'Entradas', tipos: [
@@ -19,6 +21,7 @@ export const GRUPOS_MOV: { titulo: string; tipos: { valor: TipoMov; rotulo: stri
   { titulo: 'Transferências', tipos: [
     { valor: 'transferencia_lote', rotulo: 'Troca de lote' },
     { valor: 'transferencia_manga', rotulo: 'Troca de manga' },
+    { valor: 'entre_fazendas', rotulo: 'Entre fazendas' },
   ] },
 ];
 

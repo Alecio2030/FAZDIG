@@ -810,7 +810,20 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
       {erro && <Aviso tipo="erro" texto={erro} />}
 
       {grupos.map((g) => (
-        <Escolha key={g.titulo} rotulo={g.titulo} opcoes={g.tipos.filter((t) => t.valor !== 'venda')} valor={tipo ? [tipo] : []} aoMudar={(v) => v[0] && escolherTipo(v[0] as TipoMov)} />
+        <Escolha
+          key={g.titulo}
+          rotulo={g.titulo}
+          opcoes={g.tipos}
+          valor={tipo ? [tipo] : []}
+          aoMudar={(v) => {
+            const t = v[0] as TipoMov | undefined;
+            if (!t) return;
+            // V252: Venda abre a aba de vendas de gado (Mais › Vendas); Entre fazendas abre Mais › Transferências no gado
+            if (t === 'venda') return navegacao.navigate('VendaForm');
+            if (t === 'entre_fazendas') return navegacao.navigate('TransferenciaForm', { tipo: 'gado' });
+            escolherTipo(t);
+          }}
+        />
       ))}
       {tipo && !ehPar && (
         <Text style={estilos.trocar} onPress={() => recomecar()}>
@@ -823,8 +836,8 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
         </Text>
       )}
       {!tipo && !ehPar && (
-        <Text style={estilos.nota} onPress={() => navegacao.navigate('VendaForm')}>
-          Venda de animais: é lançada em Mais › Vendas, que tira os animais do rebanho e gera o contas a receber. <Text style={{ color: cores.primaria, fontWeight: '700' }}>Abrir Vendas</Text>
+        <Text style={estilos.nota}>
+          Venda: abre Vendas (gado), que tira os animais do rebanho e gera o contas a receber. Entre fazendas: abre Transferências, só entre fazendas do mesmo CPF/CNPJ e com Inscrição Estadual diferente (CPF diferente é venda).
         </Text>
       )}
 

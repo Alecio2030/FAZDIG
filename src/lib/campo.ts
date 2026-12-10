@@ -19,6 +19,8 @@ export type MangaCampo = { id: string; nome: string; capim: string | null; area_
 export type MedicamentoCampo = {
   id: string; nome: string; categoria: string; dose: number; dose_por: string | null; cada_kg: number | null;
   unidade_dose: string; unidade: string; conteudo: number | null; via: string | null; serve: string | null;
+  /** V252: princípio ativo (para achar o remédio pela doença) */
+  ativo?: string | null;
   carencia_carne: number | null; carencia_leite: number | null; saldo: number;
 };
 export type SalCampo = { id: string; nome: string; unidade: string; saldo: number };

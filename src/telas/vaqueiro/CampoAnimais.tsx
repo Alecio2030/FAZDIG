@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { paraQueServe, remediosParaDiagnostico } from '../../lib/doencas';
 import Botao from '../../componentes/Botao';
 import Campo from '../../componentes/Campo';
 import Escolha from '../../componentes/Escolha';
@@ -20,10 +21,11 @@ const nomeAnimal = (a: AnimalCampo) => a.brinco ?? a.nome ?? `Nº ${a.n}`;
 
 // ------------------------------------------------------------------ fotos (com ou sem sinal)
 export function FotosCampo({ fotos, aoMudar, aoErro, max = 3, rotulo = 'Foto' }: { fotos: FotoLocal[]; aoMudar: (f: FotoLocal[]) => void; aoErro: (m: string) => void; max?: number; rotulo?: string }) {
-  async function tirar() {
+  // V252: duas opções – tirar a foto do animal ou do grupo na hora (câmera) ou escolher uma já tirada (galeria/arquivo)
+  async function pegar(camera: boolean) {
     try {
-      const r = await escolherImagem(true, { quality: 0.5, ladoWeb: 1280 });
-      if ('negado' in r) return aoErro('Sem permissão para usar a câmera. Libere nos Ajustes do celular.');
+      const r = await escolherImagem(camera, { quality: 0.5, ladoWeb: 1280 });
+      if ('negado' in r) return aoErro(camera ? 'Sem permissão para usar a câmera. Libere nos Ajustes do celular.' : 'Sem permissão para abrir as fotos. Libere nos Ajustes do celular.');
       if (r.foto) aoMudar([...fotos, { base64: r.foto.base64, mimeType: r.foto.mimeType || 'image/jpeg' }]);
     } catch (e: any) {
       aoErro(String(e?.message ?? e));
@@ -31,6 +33,7 @@ export function FotosCampo({ fotos, aoMudar, aoErro, max = 3, rotulo = 'Foto' }:
   }
   return (
     <View style={{ gap: 8 }}>
+      <Text style={estilos.rotuloFoto}>{rotulo}{fotos.length ? ` (${fotos.length})` : ''}</Text>
       {fotos.length > 0 && (
         <View style={estilos.fotos}>
           {fotos.map((f, i) => (
@@ -44,9 +47,14 @@ export function FotosCampo({ fotos, aoMudar, aoErro, max = 3, rotulo = 'Foto' }:
         </View>
       )}
       {fotos.length < max && (
-        <Text style={estilos.link} onPress={tirar}>
-          📷 {fotos.length ? 'Mais uma foto' : rotulo}
-        </Text>
+        <View style={estilos.botoesFoto}>
+          <Pressable onPress={() => pegar(true)} style={[estilos.botaoFoto, estilos.botaoFotoPrincipal]} accessibilityRole="button">
+            <Text style={estilos.botaoFotoTextoPrincipal}>📷 {fotos.length ? 'Mais uma foto' : 'Tirar foto'}</Text>
+          </Pressable>
+          <Pressable onPress={() => pegar(false)} style={estilos.botaoFoto} accessibilityRole="button">
+            <Text style={estilos.botaoFotoTexto}>🖼 Galeria / arquivo</Text>
+          </Pressable>
+        </View>
       )}
     </View>
   );
@@ -185,6 +193,18 @@ export function SanidadeCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
     setMeds((l) => l.map((m, j) => (j === i ? { ...m, ...x } : m)));
   }
 
+  /** V252: escolheu um remédio indicado para a doença: marca que aplicou e põe na primeira linha livre */
+  function usarRemedio(m: MedicamentoCampo) {
+    setAplicou(['sim']);
+    setTipo([m.categoria === 'vacina' ? 'vacina' : tipo[0] === 'vacina' ? 'tratamento' : tipo[0]]);
+    setMeds((l) => {
+      if (l.some((x) => x.id === m.id)) return l;
+      const livre = l.findIndex((x) => !x.id);
+      if (livre >= 0) return l.map((x, j) => (j === livre ? { id: m.id, dose: '', editada: false } : x));
+      return l.length < 4 ? [...l, { id: m.id, dose: '', editada: false }] : l;
+    });
+  }
+
   async function salvar() {
     aoErro(null);
     const e = validarAlvo(alvo);
@@ -226,6 +246,7 @@ export function SanidadeCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
     <>
       <EscolherAlvo pacote={pacote} valor={alvo} aoMudar={setAlvo} />
       <Campo rotulo="Diagnóstico provável" value={diag} onChangeText={setDiag} placeholder="Ex.: bicheira, tristeza, pneumonia, casco" />
+      <RemediosIndicados diag={diag} meds={pacote.medicamentos ?? []} usar={usarRemedio} />
       <Campo
         rotulo="Peso estimado (kg)"
         value={peso}
@@ -264,6 +285,7 @@ export function SanidadeCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
                         keyboardType="decimal-pad"
                         ajuda={calc == null ? 'Informe o peso estimado para o sistema calcular' : l.editada ? `Calculada: ${numeroParaCampo(calc)} ${m.unidade_dose}` : 'Calculada pelo peso'}
                       />
+                      {dose != null && dose > 0 && <DosePiscando texto={`${formatarNumero(dose, 2)} ${m.unidade_dose}`} detalhe={`por cabeça${m.via ? ` · ${m.via}` : ''}${cab > 1 ? ` · ${cab} cabeças` : ''}`} />}
                       {gasto > Number(m.saldo) + 0.0001 && <Text style={estilos.alerta}>Atenção: no estoque havia {formatarNumero(Number(m.saldo), 2)} {m.unidade} (na última atualização).</Text>}
                       {(m.carencia_carne || m.carencia_leite) && (
                         <Text style={estilos.alerta}>
@@ -288,6 +310,81 @@ export function SanidadeCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
       <FotosCampo fotos={fotos} aoMudar={setFotos} aoErro={(m) => aoErro(m)} />
       <Botao titulo={aplicou[0] === 'nao' ? 'Mandar o aviso' : 'Lançar a aplicação'} onPress={salvar} carregando={salvando} />
     </>
+  );
+}
+
+// ------------------------------------------------------------------ V252: dose em vermelho, piscando
+function DosePiscando({ texto, detalhe }: { texto: string; detalhe: string }) {
+  const brilho = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const nativo = Platform.OS !== 'web';
+    const laco = Animated.loop(
+      Animated.sequence([
+        Animated.timing(brilho, { toValue: 0.15, duration: 550, useNativeDriver: nativo }),
+        Animated.timing(brilho, { toValue: 1, duration: 550, useNativeDriver: nativo }),
+      ]),
+    );
+    laco.start();
+    return () => laco.stop();
+  }, [brilho]);
+  return (
+    <View style={estilos.doseCaixa}>
+      <Text style={estilos.doseRotulo}>DOSE A APLICAR</Text>
+      <Animated.Text style={[estilos.doseValor, { opacity: brilho }]}>{texto}</Animated.Text>
+      <Text style={estilos.doseRotulo}>{detalhe}</Text>
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ V252: remédios do estoque para a doença
+function RemediosIndicados({ diag, meds, usar }: { diag: string; meds: MedicamentoCampo[]; usar: (m: MedicamentoCampo) => void }) {
+  const [verTodos, setVerTodos] = useState(false);
+  const { doencas, indicados } = useMemo(() => remediosParaDiagnostico(diag, meds), [diag, meds]);
+  const comEstoque = useMemo(() => meds.filter((m) => Number(m.saldo) > 0), [meds]);
+  const temDiag = diag.trim().length >= 3;
+  const linha = (m: MedicamentoCampo, extras?: string[]) => {
+    const serve = [...new Set([...(extras ?? []), ...paraQueServe(m)])];
+    const tem = Number(m.saldo) > 0;
+    return (
+      <View key={m.id} style={estilos.sugItem}>
+        <Text style={estilos.sugNome}>{m.nome}</Text>
+        {!!m.ativo && <Text style={estilos.nota}>Princípio ativo: {m.ativo}</Text>}
+        <Text style={tem ? estilos.comEstoque : estilos.semEstoque}>
+          {tem ? `Tem no estoque: ${formatarNumero(Number(m.saldo), 2)} ${m.unidade}` : 'SEM ESTOQUE'}
+        </Text>
+        {(!!m.serve || serve.length > 0) && <Text style={estilos.nota}>Indicado para: {[m.serve, ...serve].filter(Boolean).join(' · ')}</Text>}
+        {tem && (
+          <Text style={estilos.link} onPress={() => usar(m)}>
+            Usar este remédio
+          </Text>
+        )}
+      </View>
+    );
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      {temDiag && (
+        <View style={estilos.sugestoes}>
+          <Text style={estilos.sugTitulo}>
+            {indicados.length ? `Remédios do estoque para "${diag.trim()}"` : `Nenhum remédio do cadastro indicado para "${diag.trim()}"`}
+          </Text>
+          {doencas.length > 0 && <Text style={estilos.nota}>Entendi: {doencas.map((d) => d.nome).join(', ')}</Text>}
+          {indicados.slice(0, 8).map((x) => linha(x.med, x.doencas))}
+          {indicados.length > 0 && indicados.every((x) => !(Number(x.med.saldo) > 0)) && (
+            <Text style={estilos.semEstoque}>Nenhum deles tem estoque: avise o gerente para comprar.</Text>
+          )}
+          <Text style={estilos.nota}>É sugestão pelo cadastro e pela bula: na dúvida, fale com o veterinário.</Text>
+        </View>
+      )}
+      <Text style={estilos.link} onPress={() => setVerTodos((v) => !v)}>
+        {verTodos ? 'Fechar a lista de remédios' : `Ver para que serve cada remédio do estoque (${comEstoque.length})`}
+      </Text>
+      {verTodos && (
+        <View style={estilos.sugestoes}>
+          {comEstoque.length ? comEstoque.map((m) => linha(m)) : <Text style={estilos.nota}>Nenhum remédio com estoque nos dados guardados.</Text>}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -423,13 +520,14 @@ export function CioCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
   const [femea, setFemea] = useState<AnimalCampo | null>(null);
   const [inicio, setInicio] = useState<string[]>(['agora']);
   const [obs, setObs] = useState('');
+  const [fotos, setFotos] = useState<FotoLocal[]>([]); // V252: foto em todas as abas
   const [salvando, setSalvando] = useState(false);
   async function salvar() {
     aoErro(null);
     if (!femea) return aoErro('Escolha a fêmea.');
     setSalvando(true);
     const quando = inicio[0] === 'manha' ? 'cio desde de manhã' : inicio[0] === 'tarde' ? 'cio desde a tarde' : 'cio visto agora';
-    const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'cio', dados: { animal_id: femea.id, inicio: inicio[0], obs: [quando, obs.trim()].filter(Boolean).join('. ') }, fotos: [], resumo: `Cio – ${nomeAnimal(femea)}` });
+    const r = await lancar({ fazenda_id: pacote.fazenda.id, tipo: 'cio', dados: { animal_id: femea.id, inicio: inicio[0], obs: [quando, obs.trim()].filter(Boolean).join('. ') }, fotos: [], resumo: `Cio – ${nomeAnimal(femea)}` }, fotos);
     setSalvando(false);
     aoLancar(`Cio de ${nomeAnimal(femea)} lançado: o gerente recebe o aviso para inseminar ou cobrir.`, r.enviado);
   }
@@ -439,6 +537,7 @@ export function CioCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
       <Escolha rotulo="Desde quando" opcoes={[{ valor: 'agora', rotulo: 'Vi agora' }, { valor: 'manha', rotulo: 'De manhã' }, { valor: 'tarde', rotulo: 'À tarde' }]} valor={inicio} aoMudar={(v) => v.length && setInicio(v)} />
       <Campo rotulo="Observação" value={obs} onChangeText={setObs} multiline placeholder="Ex.: aceitando monta, muco" />
       <Text style={estilos.nota}>Pela regra AM/PM, a inseminação é feita umas 12 horas depois do início do cio.</Text>
+      <FotosCampo fotos={fotos} aoMudar={setFotos} aoErro={(m) => aoErro(m)} rotulo="Foto do animal ou do grupo" />
       <Botao titulo="Lançar cio" onPress={salvar} carregando={salvando} />
     </>
   );
@@ -451,6 +550,21 @@ const estilos = StyleSheet.create({
   link: { fontSize: tam.pequeno + 2, color: cores.primaria, fontWeight: '700' },
   linkSuave: { fontSize: tam.pequeno + 1, color: cores.textoSuave, fontWeight: '600' },
   fotos: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  rotuloFoto: { fontSize: tam.pequeno + 1, color: cores.texto, fontWeight: '700' },
+  botoesFoto: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  botaoFoto: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1.5, borderColor: cores.primaria, backgroundColor: '#fff' },
+  botaoFotoPrincipal: { backgroundColor: cores.primaria },
+  botaoFotoTexto: { fontSize: tam.pequeno + 2, color: cores.primaria, fontWeight: '700' },
+  botaoFotoTextoPrincipal: { fontSize: tam.pequeno + 2, color: '#fff', fontWeight: '800' },
+  doseCaixa: { borderWidth: 2, borderColor: '#C62828', borderRadius: 10, padding: 10, backgroundColor: '#FFEBEE', alignItems: 'center' },
+  doseRotulo: { fontSize: tam.pequeno + 1, color: '#C62828', fontWeight: '700' },
+  doseValor: { fontSize: 30, color: '#C62828', fontWeight: '900' },
+  sugestoes: { borderWidth: 1, borderColor: cores.borda, borderRadius: 10, padding: 10, gap: 8, backgroundColor: '#FAFCF9' },
+  sugTitulo: { fontSize: tam.pequeno + 1, fontWeight: '800', color: cores.texto },
+  sugItem: { borderTopWidth: 1, borderTopColor: cores.borda, paddingTop: 8, gap: 2 },
+  sugNome: { fontSize: tam.pequeno + 2, fontWeight: '800', color: cores.primaria },
+  semEstoque: { fontSize: tam.pequeno + 1, fontWeight: '800', color: '#C62828' },
+  comEstoque: { fontSize: tam.pequeno + 1, fontWeight: '800', color: '#2E7D32' },
   miniatura: { width: 96, height: 96, borderRadius: 8, backgroundColor: '#DDD' },
   escolhido: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: cores.sucessoFundo, borderRadius: tam.raio, padding: 12 },
   escolhidoTitulo: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.texto },

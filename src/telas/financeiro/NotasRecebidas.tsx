@@ -1,10 +1,12 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Tela from '../../componentes/Tela';
 import Aviso from '../../componentes/Aviso';
 import Botao from '../../componentes/Botao';
 import Campo from '../../componentes/Campo';
+import CampoData from '../../componentes/CampoData';
+import { dataValida, hojeBR, paraBanco } from '../../lib/datas';
 import Escolha from '../../componentes/Escolha';
 import Linha from '../../componentes/Linha';
 import Lista from '../../componentes/Lista';
@@ -73,6 +75,19 @@ const dataHora = (iso: string | null) => {
 const dia = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
 const chaveLegivel = (c: string) => (c.match(/.{1,4}/g) ?? []).join(' ');
 
+/** V254: dd/mm/aaaa de 3 meses atrás (o que a Receita ainda guarda para distribuir) */
+function tresMesesAtras(): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() - 3);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
+function diaSeguinte(iso: string): string {
+  const [a, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+type FazDoc = { id: string; nome: string; doc: string; ie: string };
+type Emitente = { doc: string; nome: string };
+
 async function chamarDfe(corpo: Record<string, unknown>): Promise<any> {
   const { data, error } = await supabase.functions.invoke('dfe', { body: corpo });
   if (error) {
@@ -100,30 +115,85 @@ export default function NotasRecebidas() {
   const [buscando, setBuscando] = useState(false);
   const [trabalhando, setTrabalhando] = useState<string | null>(null);
   const [motivo, setMotivo] = useState('');
+  // V254: busca por CPF/CNPJ ou IE, período e fornecedor (um ou todos)
+  const [fazendasDoc, setFazendasDoc] = useState<FazDoc[]>([]);
+  const [alvo, setAlvo] = useState<string[]>([]);
+  const [de, setDe] = useState(tresMesesAtras());
+  const [ate, setAte] = useState(hojeBR());
+  const [fornModo, setFornModo] = useState<string[]>(['todos']);
+  const [fornBusca, setFornBusca] = useState('');
+  const [fornecedor, setFornecedor] = useState<Emitente | null>(null);
+  const [emitentes, setEmitentes] = useState<Emitente[]>([]);
+  const [verResumo, setVerResumo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+
+  // as fazendas (com CPF/CNPJ e IE) que a pessoa vê: viram as opções "contra quem"
+  useEffect(() => {
+    consulta<any[]>(supabase.from('fazendas').select('id, nome, cpf_cnpj, inscricao_estadual, tipo').order('nome'))
+      .then((l) => {
+        const fz = l.filter((x) => x.tipo !== 'particular' && somenteDigitos(x.cpf_cnpj ?? '')).map((x) => ({ id: x.id, nome: x.nome, doc: somenteDigitos(x.cpf_cnpj), ie: somenteDigitos(x.inscricao_estadual ?? '') }));
+        setFazendasDoc(fz);
+        if (fid && !alvo.length) setAlvo([fz.some((x) => x.id === fid) ? `faz:${fid}` : fz[0] ? `doc:${fz[0].doc}` : '']);
+      })
+      .catch(() => setFazendasDoc([]));
+  }, [fid]);
+
+  const opcoesAlvo = useMemo(() => {
+    const docs = [...new Set(fazendasDoc.map((f) => f.doc))];
+    return docs.flatMap((d) => {
+      const fz = fazendasDoc.filter((f) => f.doc === d);
+      return [
+        { valor: `doc:${d}`, rotulo: `${d.length === 11 ? 'CPF' : 'CNPJ'} ${mascaraCpfCnpj(d)} (todas as inscrições)` },
+        ...fz.map((f) => ({ valor: `faz:${f.id}`, rotulo: `IE ${f.ie || 'sem IE'} · ${f.nome}` })),
+      ];
+    });
+  }, [fazendasDoc]);
+
+  const alvoAtual = alvo[0] ?? '';
+  const docAlvo = alvoAtual.startsWith('doc:') ? alvoAtual.slice(4) : fazendasDoc.find((f) => `faz:${f.id}` === alvoAtual)?.doc ?? null;
+  const fazAlvo = alvoAtual.startsWith('faz:') ? alvoAtual.slice(4) : null;
+
+  // fornecedores (emitentes) que já mandaram nota contra este CPF/CNPJ ou IE
+  useEffect(() => {
+    if (!docAlvo && !fazAlvo) return setEmitentes([]);
+    let q = supabase.from('dfe_documentos').select('emitente_doc, emitente_nome').limit(10000);
+    q = fazAlvo ? q.eq('fazenda_id', fazAlvo) : q.eq('documento', docAlvo!);
+    consulta<any[]>(q)
+      .then((l) => {
+        const m = new Map<string, Emitente>();
+        for (const x of l) if (x.emitente_doc && !m.has(x.emitente_doc)) m.set(x.emitente_doc, { doc: x.emitente_doc, nome: x.emitente_nome ?? '' });
+        setEmitentes([...m.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')));
+      })
+      .catch(() => setEmitentes([]));
+  }, [docAlvo, fazAlvo]);
 
   const carregar = useCallback(async () => {
     if (!fid) return;
     setErro(null);
+    if (!dataValida(de) || !dataValida(ate)) return;
+    if (!docAlvo && !fazAlvo) return;
     try {
-      const { data: f } = await supabase.from('fazendas').select('cpf_cnpj').eq('id', fid).maybeSingle();
-      const doc = somenteDigitos((f as any)?.cpf_cnpj ?? '');
+      const doc = docAlvo ?? '';
       setDocFazenda(doc || null);
+      setDocs(null);
       let q = supabase
         .from('dfe_documentos')
         .select('id, documento, tipo, chave, fazenda_id, natureza, numero, serie, emitente_doc, emitente_nome, data_emissao, valor, situacao_sefaz, completo, manifestacao, manifestacao_erro, situacao, observacao, compra:compras ( numero )')
         .order('data_emissao', { ascending: false })
-        .limit(300);
-      // desta fazenda e as do mesmo CPF/CNPJ que ainda não têm fazenda
-      q = doc ? q.or(`fazenda_id.eq.${fid},and(fazenda_id.is.null,documento.eq.${doc})`) : q.eq('fazenda_id', fid);
+        .gte('data_emissao', paraBanco(de)!)
+        .lt('data_emissao', diaSeguinte(paraBanco(ate)!))
+        .limit(3000);
+      // V254: contra o CPF/CNPJ (todas as inscrições) ou contra uma inscrição (a fazenda)
+      q = fazAlvo ? q.eq('fazenda_id', fazAlvo) : q.eq('documento', doc);
+      if (fornModo[0] === 'um' && fornecedor) q = q.eq('emitente_doc', fornecedor.doc);
       const lista = await consulta<any[]>(q);
       setDocs(lista.map((d) => ({ ...d, valor: d.valor != null ? Number(d.valor) : null })));
       if (doc) setControle(await consulta<Controle[]>(supabase.from('dfe_controle').select('tipo, ultimo_em, proxima_em, ultimo_cstat, ultimo_motivo').eq('documento', doc)));
     } catch (e) {
       setErro(traduzirErro(e));
     }
-  }, [fid]);
+  }, [fid, docAlvo, fazAlvo, de, ate, fornModo[0], fornecedor?.doc]);
 
   useFocusEffect(
     useCallback(() => {
@@ -136,7 +206,8 @@ export default function NotasRecebidas() {
     setErro(null);
     setAviso(null);
     setBuscando(true);
-    const r = await chamarDfe({ acao: 'buscar', fazenda_ids: [fid] });
+    const ids = fazAlvo ? [fazAlvo] : fazendasDoc.filter((f) => f.doc === docAlvo).map((f) => f.id);
+    const r = await chamarDfe({ acao: 'buscar', fazenda_ids: ids.length ? ids : [fid] });
     setBuscando(false);
     if (r?.erro) return setErro(r.erro);
     const partes: string[] = [];
@@ -197,6 +268,22 @@ export default function NotasRecebidas() {
   }
 
   const mostrados = (docs ?? []).filter((d) => filtro[0] === 'todas' || d.situacao === filtro[0]);
+  const ativas = mostrados.filter((d) => d.situacao_sefaz === 'autorizada');
+  const totalValor = ativas.reduce((s, d) => s + (d.valor ?? 0), 0);
+  const resumo = (() => {
+    const m = new Map<string, { nome: string; doc: string; qtd: number; valor: number }>();
+    for (const d of ativas) {
+      const k = d.emitente_doc ?? d.emitente_nome ?? '?';
+      const x = m.get(k) ?? { nome: d.emitente_nome ?? 'Emitente', doc: d.emitente_doc ?? '', qtd: 0, valor: 0 };
+      x.qtd += 1;
+      x.valor += d.valor ?? 0;
+      m.set(k, x);
+    }
+    return [...m.values()].sort((a, b) => b.valor - a.valor);
+  })();
+  const tFor = fornBusca.trim().toUpperCase();
+  const tForNum = somenteDigitos(fornBusca);
+  const sugestoesFor = tFor.length >= 2 ? emitentes.filter((e) => e.nome.toUpperCase().includes(tFor) || (tForNum.length >= 3 && e.doc.includes(tForNum))).slice(0, 8) : [];
   const contagem = (s: string) => (docs ?? []).filter((d) => d.situacao === s).length;
   const ctrl = (t: string) => controle.find((c) => c.tipo === t);
   const linhaCtrl = (t: string, rotulo: string) => {
@@ -213,7 +300,7 @@ export default function NotasRecebidas() {
 
       <Text style={estilos.nota}>
         O sistema busca sozinho, de hora em hora, as NF-e e os CT-e emitidos para {docFazenda ? mascaraCpfCnpj(docFazenda) : 'o CPF/CNPJ desta fazenda'} (a Receita guarda os
-        últimos 3 meses). Nada é lançado sem você conferir.
+        últimos 3 meses; o que já veio fica guardado aqui para sempre). A Receita entrega tudo o que foi emitido contra o CPF/CNPJ: a pesquisa abaixo separa por inscrição, período e fornecedor. Nada é lançado sem você conferir.
       </Text>
       {docFazenda ? (
         <View style={estilos.caixa}>
@@ -224,6 +311,86 @@ export default function NotasRecebidas() {
         <Aviso tipo="info" texto="Esta fazenda está sem CPF/CNPJ no cadastro (Mais › Fazendas): sem ele a Receita não tem o que buscar." />
       )}
       <Botao titulo="Buscar agora na Receita" tipo="secundario" onPress={buscarAgora} carregando={buscando} />
+
+      <Secao titulo="Pesquisar as notas" />
+      {opcoesAlvo.length > 0 && <Escolha rotulo="Emitidas contra" opcoes={opcoesAlvo} valor={alvo} aoMudar={(v) => v[0] && setAlvo(v)} />}
+      <View style={estilos.linha}>
+        <View style={{ flex: 1 }}>
+          <CampoData rotulo="De" valor={de} aoMudar={setDe} erro={de && !dataValida(de) ? 'Data inválida' : null} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <CampoData rotulo="Até" valor={ate} aoMudar={setAte} erro={ate && !dataValida(ate) ? 'Data inválida' : null} />
+        </View>
+      </View>
+      <Escolha
+        rotulo="Fornecedor"
+        opcoes={[
+          { valor: 'todos', rotulo: `Todos os fornecedores${emitentes.length ? ` (${emitentes.length})` : ''}` },
+          { valor: 'um', rotulo: 'Um fornecedor' },
+        ]}
+        valor={fornModo}
+        aoMudar={(v) => {
+          if (!v[0]) return;
+          setFornModo(v);
+          if (v[0] === 'todos') setFornecedor(null);
+        }}
+      />
+      {fornModo[0] === 'um' &&
+        (fornecedor ? (
+          <View style={estilos.caixa}>
+            <Text style={estilos.forn}>{fornecedor.nome}</Text>
+            <Text style={estilos.nota}>{mascaraCpfCnpj(fornecedor.doc)}</Text>
+            <Text style={estilos.link} onPress={() => setFornecedor(null)}>
+              Trocar o fornecedor
+            </Text>
+          </View>
+        ) : (
+          <>
+            <Campo rotulo="Nome ou CPF/CNPJ do fornecedor" value={fornBusca} onChangeText={setFornBusca} placeholder="Digite 2 letras" />
+            {sugestoesFor.map((e) => (
+              <Text
+                key={e.doc}
+                style={estilos.sugestao}
+                onPress={() => {
+                  setFornecedor(e);
+                  setFornBusca('');
+                }}
+              >
+                {e.nome} · {mascaraCpfCnpj(e.doc)}
+              </Text>
+            ))}
+            {tFor.length >= 2 && !sugestoesFor.length && <Text style={estilos.nota}>Nenhum fornecedor com "{fornBusca}" nas notas deste CPF/CNPJ.</Text>}
+          </>
+        ))}
+      {docs && (
+        <View style={estilos.caixa}>
+          <Text style={estilos.forn}>
+            {ativas.length} {ativas.length === 1 ? 'nota' : 'notas'} no período · {formatarMoeda(totalValor)}
+          </Text>
+          {mostrados.length > ativas.length && <Text style={estilos.nota}>Fora do total: {mostrados.length - ativas.length} cancelada(s) ou denegada(s).</Text>}
+          {fornModo[0] === 'todos' && resumo.length > 1 && (
+            <>
+              <Text style={estilos.link} onPress={() => setVerResumo((x) => !x)}>
+                {verResumo ? 'Fechar o total por fornecedor' : `Ver o total por fornecedor (${resumo.length})`}
+              </Text>
+              {verResumo &&
+                resumo.map((r) => (
+                  <Text
+                    key={r.doc || r.nome}
+                    style={estilos.sugestao}
+                    onPress={() => {
+                      if (!r.doc) return;
+                      setFornModo(['um']);
+                      setFornecedor({ doc: r.doc, nome: r.nome });
+                    }}
+                  >
+                    {r.nome}: {r.qtd} {r.qtd === 1 ? 'nota' : 'notas'} · {formatarMoeda(r.valor)}
+                  </Text>
+                ))}
+            </>
+          )}
+        </View>
+      )}
 
       <Escolha
         opcoes={FILTROS.map((f) => ({ ...f, rotulo: f.valor === 'todas' ? f.rotulo : `${f.rotulo} (${contagem(f.valor)})` }))}
@@ -318,4 +485,8 @@ const estilos = StyleSheet.create({
   caixa: { backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 10, gap: 4 },
   acoes: { gap: 8, marginTop: 8 },
   chave: { fontSize: tam.pequeno, color: cores.texto, fontFamily: 'monospace' },
+  linha: { flexDirection: 'row', gap: 12 },
+  forn: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
+  link: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '700' },
+  sugestao: { fontSize: tam.pequeno + 1, color: cores.primariaEscura, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: cores.borda },
 });

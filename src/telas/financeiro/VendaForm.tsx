@@ -14,7 +14,7 @@ import Aviso from '../../componentes/Aviso';
 import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
-import { lerFotoNotaVenda } from '../../lib/notaVenda';
+import { lerFotoNotaVenda, type ItemNotaVenda } from '../../lib/notaVenda';
 import { abrirFotoDocumento } from '../../lib/documentos';
 import GtasVenda, { BotoesFoto, conferirGtas, gtaVazia, gtasParaBanco, type GtaLinha, type Quantidades } from '../../componentes/GtasVenda';
 import ItensVendaGado, { itemGadoVazio, itensGadoParaBanco, calcItem, cabecasItem, sexoItem, useLotesVenda, validarItensGado, type ItemGado, type SaldoFaixa } from '../../componentes/ItensVendaGado';
@@ -78,6 +78,8 @@ export default function VendaForm() {
   const [fotoNf, setFotoNf] = useState<string | null>(null);
   const [lendoNf, setLendoNf] = useState(false);
   const [avisoNf, setAvisoNf] = useState<{ texto: string; erro: boolean } | null>(null);
+  // V257: itens lidos da NF (quantidade, sexo, idade, preço), para trocar os itens já digitados se a pessoa quiser
+  const [itensNf, setItensNf] = useState<ItemNotaVenda[] | null>(null);
   useEffect(() => {
     if (!fid) return;
     supabase
@@ -412,6 +414,25 @@ export default function VendaForm() {
     return d.filter((c) => centroDaUnidade(c, fid)).map((c) => ({ id: c.id, titulo: c.nome, detalhe: c.banco }));
   }, [fid]);
 
+  // ---- V257: itens da NF viram os itens da venda (cabeças, sexo, idade, forma do preço, preço e peso) ----
+  function itensDaNota(l: ItemNotaVenda[]): ItemGado[] {
+    return l.map((x) => ({
+      ...itemGadoVazio(),
+      quantidade: x.cabecas ? String(x.cabecas) : '',
+      sexo: x.sexo,
+      faixa: x.faixa,
+      forma: x.forma,
+      preco: x.preco === null ? '' : Math.round(x.preco * 100) === x.preco * 100 ? moedaParaCampo(x.preco) : numeroParaCampo(x.preco),
+      peso: x.peso !== null ? numeroParaCampo(x.peso) : '',
+      kgArroba: '30',
+    }));
+  }
+  const itensVazios = itensGado.every((it) => !it.quantidade.trim() && !it.lote.trim() && !it.pesagem && !it.animais.length && !it.preco.trim());
+  function usarItensNf(l: ItemNotaVenda[]) {
+    setItensGado(itensDaNota(l));
+    setItensNf(null);
+  }
+
   // ---- V256: foto da NF emitida em outro sistema (lida pela IA e conferida aqui, antes de gravar) ----
   async function fotografarNf(camera: boolean) {
     setAvisoNf(null);
@@ -425,8 +446,19 @@ export default function VendaForm() {
     if (r.serie) setDocSerie(r.serie);
     setFotoNf(r.arquivo);
     const avisos = [...r.avisos];
-    if (deAnimais && r.quantidade != null && cab > 0 && Math.round(r.quantidade) !== cab) avisos.push(`a NF tem ${formatarNumero(r.quantidade)} cabeças e a venda, ${formatarNumero(cab)}`);
-    if (r.valor != null && bruto > 0 && Math.abs(r.valor - bruto) > 0.05) avisos.push(`o total da NF é ${formatarMoeda(r.valor)} e o da venda, ${formatarMoeda(bruto)}`);
+    // V257: os itens da NF (quantidade, sexo, idade, valor unitário e total) entram na venda
+    setItensNf(null);
+    if (deAnimais && r.itens.length) {
+      if (itensVazios) usarItensNf(r.itens);
+      else setItensNf(r.itens);
+      const semIdade = r.itens.filter((x) => !x.sexo || !x.faixa).length;
+      if (semIdade) avisos.push(`${semIdade === 1 ? '1 item ficou' : `${semIdade} itens ficaram`} sem sexo ou idade certa (a NF não diz, ou fêmeas "0 a 12 meses", que aqui são 0-2, 3-8 ou 9-12): escolha no item`);
+      const semCab = r.itens.filter((x) => !x.cabecas).length;
+      if (semCab) avisos.push('a NF está em kg ou arroba sem o número de cabeças: informe a quantidade no item');
+      if (r.itens.some((x) => x.forma !== 'cabeca')) avisos.push('confira o peso bruto e os kg da arroba do item');
+    }
+    if (deAnimais && !r.itens.length && r.quantidade != null && cab > 0 && Math.round(r.quantidade) !== cab) avisos.push(`a NF tem ${formatarNumero(r.quantidade)} cabeças e a venda, ${formatarNumero(cab)}`);
+    if (!r.itens.length && r.valor != null && bruto > 0 && Math.abs(r.valor - bruto) > 0.05) avisos.push(`o total da NF é ${formatarMoeda(r.valor)} e o da venda, ${formatarMoeda(bruto)}`);
     // GTAs citadas na NF: entram nos quadros vazios (as quantidades se conferem pela foto de cada GTA)
     if (deAnimais && r.gtas.length) {
       setGtas((l) => {
@@ -765,6 +797,15 @@ export default function VendaForm() {
       <BotoesFoto rotulo={fotoNf ? 'Fotografar a NF de novo' : 'Foto da NF emitida fora'} aoEscolher={fotografarNf} lendo={lendoNf} />
       {lendoNf ? <Text style={estilos.nota}>A IA está lendo a NF… (uns 20 segundos)</Text> : null}
       {avisoNf ? <Aviso tipo={avisoNf.erro ? 'erro' : 'info'} texto={avisoNf.texto} /> : null}
+      {itensNf ? (
+        <View style={{ gap: 6 }}>
+          <Text style={estilos.nota}>
+            A NF tem {itensNf.length} {itensNf.length === 1 ? 'item' : 'itens'}:{' '}
+            {itensNf.map((x) => `${x.cabecas ?? '?'} ${x.sexo === 'M' ? 'machos' : x.sexo === 'F' ? 'fêmeas' : 'cab.'}${x.total !== null ? ` (${formatarMoeda(x.total)})` : ''}`).join('; ')}. Os itens já digitados foram mantidos.
+          </Text>
+          <Botao titulo="Trocar os itens pelos da NF" tipo="secundario" onPress={() => usarItensNf(itensNf)} />
+        </View>
+      ) : null}
       {fotoNf ? (
         <Text style={estilos.link} onPress={() => abrirFotoDocumento(fotoNf)}>
           Ver a foto da NF

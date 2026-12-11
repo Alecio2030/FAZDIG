@@ -3,6 +3,52 @@
 import { escolherImagem } from './fotos';
 import { lerFotoDocumento } from './documentos';
 import { mascaraCpfCnpj, somenteDigitos } from './formatos';
+import { FAIXAS_IDADE, faixaDaIdade, type Sexo } from './faixas';
+import type { FormaPreco } from './vendas';
+
+/** V257: um item da NF já convertido para o item da venda de gado (cabeças, sexo, idade e preço). */
+export type ItemNotaVenda = {
+  descricao: string;
+  cabecas: number | null;
+  sexo: Sexo | '';
+  /** início da faixa de idade ("0", "13"...); '' se a NF não diz ou não dá para saber (fêmeas "0 a 12") */
+  faixa: string;
+  forma: FormaPreco;
+  preco: number | null;
+  /** peso bruto em kg (NF em kg ou em arroba) */
+  peso: number | null;
+  total: number | null;
+};
+
+const num = (v: any) => (v === null || v === undefined || v === '' || !isFinite(Number(v)) ? null : Number(v));
+
+/** Converte a linha da NF: unidade cabeça → preço por cabeça; KG → preço por kg vivo; arroba → preço por arroba (30 kg). */
+function itemDaNota(x: any): ItemNotaVenda {
+  const un = String(x?.unidade ?? '').toUpperCase().replace(/[^A-Z@]/g, '');
+  const qtd = num(x?.quantidade);
+  const forma: FormaPreco = un === 'KG' || un === 'KGS' ? 'kg' : un === '@' || un.startsWith('ARR') ? 'arroba' : 'cabeca';
+  const sexo: Sexo | '' = x?.sexo === 'M' || x?.sexo === 'F' ? x.sexo : '';
+  let faixa = '';
+  const de = num(x?.idade_de);
+  const ate = num(x?.idade_ate);
+  if (sexo && de !== null) {
+    // a faixa da NF tem de caber numa faixa do sistema (fêmeas "0 a 12" são três faixas aqui: fica para escolher)
+    const f = faixaDaIdade(sexo, de);
+    const cabe = ate === null ? f.ate === null : f.ate !== null && ate <= f.ate;
+    if (cabe || FAIXAS_IDADE[sexo].some((y) => y.de === de && y.ate === ate)) faixa = String(f.de);
+  }
+  const cab = num(x?.cabecas) ?? (forma === 'cabeca' ? qtd : null);
+  return {
+    descricao: String(x?.descricao ?? ''),
+    cabecas: cab !== null ? Math.round(cab) : null,
+    sexo,
+    faixa,
+    forma,
+    preco: num(x?.valor_unitario),
+    peso: forma === 'kg' ? qtd : forma === 'arroba' && qtd !== null ? Math.round(qtd * 30 * 100) / 100 : null,
+    total: num(x?.valor_total),
+  };
+}
 
 export type ConferirNotaVenda = {
   /** CPF/CNPJ de quem fatura (a fazenda ou o produtor) */
@@ -20,6 +66,7 @@ export type NotaVendaLida = {
   quantidade: number | null;
   valor: number | null;
   gtas: { numero: string; serie: string; uf: string }[];
+  itens: ItemNotaVenda[];
   arquivo: string | null;
   avisos: string[];
 };
@@ -56,6 +103,7 @@ export async function lerFotoNotaVenda(camera: boolean, c: ConferirNotaVenda): P
     quantidade: d.quantidade_total != null ? Number(d.quantidade_total) : null,
     valor: d.valor_total != null ? Number(d.valor_total) : null,
     gtas,
+    itens: (Array.isArray(d.itens) ? d.itens : []).map(itemDaNota),
     arquivo: res.arquivo,
     avisos,
   };

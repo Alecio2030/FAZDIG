@@ -60,6 +60,8 @@ Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem crases, nes
  "numero": string|null, "serie": string|null, "chave": string|null, "data_emissao": "aaaa-mm-dd"|null,
  "emitente": {"nome": string|null, "cnpj_cpf": string|null, "ie": string|null},
  "destinatario": {"nome": string|null, "cnpj_cpf": string|null, "ie": string|null},
+ "itens": [{"descricao": string, "unidade": string|null, "quantidade": number|null, "valor_unitario": number|null, "valor_total": number|null,
+   "cabecas": number|null, "sexo": "M"|"F"|null, "idade_de": number|null, "idade_ate": number|null}],
  "quantidade_total": number|null,
  "valor_total": number|null,
  "gtas": [{"numero": string, "serie": string|null, "uf": string|null}],
@@ -69,7 +71,11 @@ Regras:
 - "chave": a CHAVE DE ACESSO de 44 dígitos, só os dígitos, e só se estiver inteira e legível.
 - "data_emissao": o campo "DATA DA EMISSÃO".
 - "emitente": o quadro do alto (quem vendeu). "destinatario": o quadro DESTINATÁRIO/REMETENTE (quem comprou). CPF/CNPJ e Inscrição Estadual só com os dígitos, copiados dígito a dígito; com dígito borrado, null.
-- "quantidade_total": a soma da coluna QUANT. dos produtos (cabeças de gado). "valor_total": o VALOR TOTAL DA NOTA.
+- "itens": cada linha da tabela de produtos é UM item (não junte nem repita linhas). "descricao" como está escrita; "unidade" = coluna UN./UNID. (ex.: CB, CAB, UN, KG, @, ARR); "quantidade" = coluna QUANT.; "valor_unitario" = coluna V. UNIT.; "valor_total" = coluna V. TOTAL da linha. Confira: quantidade × valor_unitario ≈ valor_total.
+- "cabecas": quantas cabeças tem o item. Se a unidade for cabeça (CB, CAB, UN, CBÇ), é a própria quantidade; se for KG ou arroba, procure o número de cabeças na descrição ou nas informações complementares (ex.: "20 CABEÇAS", "20 CAB"); sem isso, null.
+- "sexo": "M" para macho, boi, garrote, novilho, touro, bezerro, tourinho; "F" para fêmea, vaca, novilha, bezerra, matriz; null se não disser.
+- "idade_de" e "idade_ate": a faixa de idade em meses escrita na descrição (ex.: "13 A 24 MESES" → 13 e 24; "DE 0 A 12 MESES" → 0 e 12; "ACIMA DE 36 MESES" ou "+36" → 37 e null; "ATÉ 12 MESES" → 0 e 12). Sem idade escrita, null e null.
+- "quantidade_total": a soma das cabeças dos itens. "valor_total": o VALOR TOTAL DA NOTA.
 - "gtas": as GTAs citadas nas INFORMAÇÕES COMPLEMENTARES/dados adicionais (ex.: "GTA nº 834032 série D/ES", "GTA ES 816265 D"): número só com os dígitos, série (letra), UF. Sem GTA escrita, [].
 - Números com ponto decimal (1234.56), sem separador de milhar.
 - Não invente: o que não conseguir ler fica null e o nome do campo vai em "nao_lido" (em português: "número da nota", "série", "comprador", "CPF/CNPJ do comprador", "data", "valor total", "quantidade").`,

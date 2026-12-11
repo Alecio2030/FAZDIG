@@ -22,8 +22,31 @@ export type NotaConferencia = {
   transporte: Transporte;
   pagamento: { indicador: 0 | 1; tipo: string; descricao?: string | null };
   gta: { numero: string; serie: string; uf: string } | null;
+  /** V256: várias GTAs (um carro = uma GTA), lidas do banco na emissão */
+  gtas?: { numero: string; serie: string | null; uf: string | null; quantidades: Record<string, number> }[];
   info_complementar: string;
 };
+
+/** V256: as GTAs das vendas, na ordem das vendas. */
+async function gtasDasVendas(admin: SupabaseClient, ids: string[]) {
+  const { data } = await admin.from('venda_gtas').select('venda_id, ordem, numero, serie, uf, quantidades').in('venda_id', ids);
+  return ((data ?? []) as any[])
+    .sort((a, b) => ids.indexOf(a.venda_id) - ids.indexOf(b.venda_id) || a.ordem - b.ordem)
+    .map((g) => ({ numero: String(g.numero), serie: g.serie ?? null, uf: g.uf ?? null, quantidades: (g.quantidades ?? {}) as Record<string, number> }));
+}
+
+/** "10 M 13-24, 5 F 0-12": fêmeas 0-2, 3-8 e 9-12 somam 0-12, como no papel da GTA. */
+function textoIdades(q: Record<string, number>): string {
+  const faixa: Record<string, string> = { '0': '0-12', '3': '0-12', '9': '0-12', '13': '13-24', '25': '25-36', '37': '+36' };
+  const soma = new Map<string, number>();
+  for (const [k, v] of Object.entries(q)) {
+    const n = Number(v) || 0;
+    if (n <= 0) continue;
+    const r = `${k[0]} ${faixa[k.slice(1)] ?? k.slice(1)}`;
+    soma.set(r, (soma.get(r) ?? 0) + n);
+  }
+  return [...soma.entries()].map(([r, n]) => `${n} ${r}`).join(', ');
+}
 
 const um = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const r2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
@@ -408,6 +431,10 @@ function validar(n: NotaConferencia, crt: number, produtoGado: boolean, ufEmiten
 }
 
 function infCompleta(n: NotaConferencia): string {
+  if (n.gtas && n.gtas.length > 1) {
+    const l = n.gtas.map((g) => `nº ${g.numero}${g.serie ? ` série ${g.serie}` : ''}${g.uf ? `/${g.uf}` : ''}${textoIdades(g.quantidades) ? ` (${textoIdades(g.quantidades)})` : ''}`);
+    return [`GTAs ${l.join('; ')}.`, n.info_complementar?.trim()].filter(Boolean).join(' ');
+  }
   const gta = n.gta?.numero?.trim() ? `GTA nº ${n.gta.numero.trim()}${n.gta.serie?.trim() ? ` série ${n.gta.serie.trim()}` : ''}${n.gta.uf ? `/${n.gta.uf}` : ''}.` : '';
   return [gta, n.info_complementar?.trim()].filter(Boolean).join(' ');
 }
@@ -421,7 +448,19 @@ export async function emitir(admin: SupabaseClient, vendaIds: string[], conf: No
   const cfg = await lerConfig(admin, v.fazenda_id);
   const ambiente = (cfg.ambiente === 1 ? 1 : 2) as 1 | 2;
   const { data: fz } = await admin.from('fazendas').select('uf').eq('id', v.fazenda_id).maybeSingle();
+  // V256: as GTAs vêm do banco (cada carro com a sua); todas para o comprador e a fazenda dele (as vendas já são do mesmo cliente e da mesma IE)
+  if (v.tipo === 'animais') {
+    const gl = await gtasDasVendas(admin, ids);
+    if (gl.length) {
+      conf.gtas = gl;
+      if (gl.length > 1 || !conf.gta?.numero?.trim()) conf.gta = { numero: gl[0].numero, serie: gl[0].serie ?? '', uf: gl[0].uf ?? '' };
+    }
+  }
   const erros = validar(conf, cfg.crt, v.tipo === 'animais' && ambiente === 1, String(fz?.uf ?? '').toUpperCase());
+  if (v.tipo === 'animais' && ambiente === 1 && (conf.gtas?.length ?? 0) > 1) {
+    const { data: dif } = await admin.rpc('gtas_conferencia', { p_vendas: ids });
+    if (dif) erros.push(`As GTAs não batem com o gado da venda (${dif}): corrija na consulta da venda.`);
+  }
   if (erros.length) throw new Error(`Confira antes de emitir: ${erros.join(' ')}`);
 
   const anteriores = await notasDasVendas(admin, ids);

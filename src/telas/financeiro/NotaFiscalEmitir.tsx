@@ -1,3 +1,4 @@
+import { textoQuantidades } from '../../componentes/GtasVenda';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -46,6 +47,8 @@ export default function NotaFiscalEmitir() {
   const [dest, setDest] = useState({ doc: '', nome: '', ie: '', email: '', telefone: '', logradouro: '', numero: '', complemento: '', bairro: '', cep: '', municipio: '', uf: '' });
   const [itens, setItens] = useState<ItemTela[]>([]);
   const [gta, setGta] = useState<{ numero: string; serie: string; uf: string } | null>(null);
+  // V256: as GTAs das vendas (um carro = uma GTA); com mais de uma, vão todas na nota e se corrigem na consulta da venda
+  const [gtasVendas, setGtasVendas] = useState<{ numero: string; serie: string | null; uf: string | null; quantidades: Record<string, number> }[]>([]);
   const [frete, setFrete] = useState('9');
   const [transp, setTransp] = useState({ nome: '', doc: '', uf: '', placa: '', uf_placa: '' });
   const [vol, setVol] = useState({ quantidade: '', especie: '', peso_bruto: '', peso_liquido: '' });
@@ -100,6 +103,9 @@ export default function NotaFiscalEmitir() {
             ? { numero: vv.gta_numero, serie: vv.gta_serie ?? '', uf: vv.gta_uf ?? '' }
             : null,
       );
+      const { data: gl } = await supabase.from('venda_gtas').select('numero, serie, uf, quantidades, venda_id, ordem').in('venda_id', ids).order('ordem');
+      const ordemVenda = (vid: string) => ids.indexOf(vid);
+      setGtasVendas(((gl ?? []) as any[]).sort((a, b) => ordemVenda(a.venda_id) - ordemVenda(b.venda_id) || a.ordem - b.ordem));
       const fc = Array.isArray(vv?.faturamento) ? vv.faturamento[0] : vv?.faturamento;
       const sanit = fc?.inscricao_sanitaria?.trim()
         ? `Destino: ${fc.nome_fazenda?.trim() ? `${fc.nome_fazenda.trim()}, ` : ''}inscrição no órgão de defesa sanitária nº ${fc.inscricao_sanitaria.trim()}.`
@@ -149,7 +155,7 @@ export default function NotaFiscalEmitir() {
     };
     setEnviando(true);
     // a GTA informada aqui fica gravada também na venda
-    if (gta?.numero.trim()) for (const vid of ids) await supabase.rpc('informar_gta_venda', { p_venda: vid, p_numero: gta.numero.trim(), p_serie: gta.serie ?? '', p_uf: gta.uf ?? '' });
+    if (gta?.numero.trim() && gtasVendas.length <= 1) for (const vid of ids) await supabase.rpc('informar_gta_venda', { p_venda: vid, p_numero: gta.numero.trim(), p_serie: gta.serie ?? '', p_uf: gta.uf ?? '' });
     const r = await chamarNfe<any>({ acao: 'emitir', venda_id: params.vendaId, venda_ids: ids, nota });
     setEnviando(false);
     if ('erro' in r && r.erro) return setErro(r.erro);
@@ -253,7 +259,20 @@ export default function NotaFiscalEmitir() {
       ))}
       <Text style={estilos.total}>Total da nota: {formatarMoeda(total)}</Text>
 
-      {gta && (
+      {gta && gtasVendas.length > 1 && (
+        <>
+          <Secao titulo={`GTAs (${gtasVendas.length} carros)`} />
+          {gtasVendas.map((g, i) => (
+            <Text key={i} style={estilos.nota}>
+              GTA nº {g.numero}
+              {g.serie ? ` série ${g.serie}` : ''}
+              {g.uf ? `/${g.uf}` : ''}: {textoQuantidades(g.quantidades ?? {}) || 'todo o gado'}
+            </Text>
+          ))}
+          <Text style={estilos.nota}>Todas vão nas informações complementares da nota. Para corrigir, abra a consulta da venda.</Text>
+        </>
+      )}
+      {gta && gtasVendas.length <= 1 && (
         <>
           <Secao titulo="GTA (Guia de Trânsito Animal)" />
           <View style={estilos.linha}>

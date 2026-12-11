@@ -7,7 +7,7 @@ import Linha from '../../componentes/Linha';
 import Lista from '../../componentes/Lista';
 import Secao from '../../componentes/Secao';
 import Botao from '../../componentes/Botao';
-import GtaVenda from '../../componentes/GtaVenda';
+import { GtasVendaGravadas } from '../../componentes/GtasVenda';
 import { Alert } from '../../lib/alerta';
 import { excluirComEstorno } from '../../lib/excluir';
 import { useSessao } from '../../contexto/SessaoContext';
@@ -207,13 +207,15 @@ export default function VendaDetalhe() {
         </Text>
       ) : null}
       <Dado rotulo="Nota Fiscal" valor={v.numero_documento ? `nº ${v.numero_documento}${v.documento_serie ? ` série ${v.documento_serie}` : ''}` : null} />
-      {v.tipo === 'animais' ? <Dado rotulo="GTA" valor={v.gta_numero ? `nº ${v.gta_numero}${v.gta_serie ? ` série ${v.gta_serie}` : ''}${v.gta_uf ? `/${v.gta_uf}` : ''}` : null} /> : null}
-      {/* V161: a GTA pode ser informada depois (é obrigatória para o transporte e na NF-e do gado) */}
-      {v.tipo === 'animais' && v.fazenda_id === fazendaAtiva?.id ? (
+      {/* V256: várias GTAs na venda (uma por carro), cada uma com as idades; informar ou corrigir só pela fazenda em uso */}
+      {v.tipo === 'animais' ? (
         <>
-          <GtaVenda key={v.gta_numero ?? 'sem'} vendaId={v.id} atual={v} aoGravar={(g) => setV({ ...v, ...g })} />
-          {/* V163: ficha pronta para emitir a e-GTA no Siapec e leitura da GTA emitida */}
-          <Botao titulo={v.gta_numero ? 'Abrir a GTA' : 'Preparar a GTA (Siapec)'} tipo="secundario" onPress={() => navegacao.navigate('GtaForm', { vendaId: v.id })} />
+          <Secao titulo="GTAs (uma por carro)" />
+          <GtasVendaGravadas vendaId={v.id} ufPadrao={v.gta_uf ?? undefined} podeAlterar={v.fazenda_id === fazendaAtiva?.id} />
+          {v.fazenda_id === fazendaAtiva?.id ? (
+            // V163: ficha pronta para emitir a e-GTA no Siapec e leitura da GTA emitida
+            <Botao titulo="Preparar uma GTA (Siapec)" tipo="secundario" onPress={() => navegacao.navigate('GtaForm', { vendaId: v.id })} />
+          ) : null}
         </>
       ) : null}
 

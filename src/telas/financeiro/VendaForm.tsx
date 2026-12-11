@@ -14,6 +14,7 @@ import Aviso from '../../componentes/Aviso';
 import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
+import GtasVenda, { conferirGtas, gtaVazia, gtasParaBanco, type GtaLinha, type Quantidades } from '../../componentes/GtasVenda';
 import ItensVendaGado, { itemGadoVazio, itensGadoParaBanco, calcItem, cabecasItem, sexoItem, useLotesVenda, validarItensGado, type ItemGado, type SaldoFaixa } from '../../componentes/ItensVendaGado';
 import { faixaDaIdade } from '../../lib/faixas';
 import { mesesEntre } from '../../lib/rebanho';
@@ -90,9 +91,14 @@ export default function VendaForm() {
   // V159: fazenda do cliente (produtor rural) para onde vai a mercadoria, e a GTA da venda de gado
   const [fazCliente, setFazCliente] = useState<FazendaCliente[]>([]);
   const [fatId, setFatId] = useState<string | null>(null);
-  const [gtaNum, setGtaNum] = useState('');
-  const [gtaSerie, setGtaSerie] = useState('');
+  // V256: várias GTAs na mesma venda (um carro = uma GTA), cada uma com as idades
+  const [gtas, setGtas] = useState<GtaLinha[]>([gtaVazia()]);
   const [gtaUf, setGtaUf] = useState('');
+  useEffect(() => {
+    if (gtaUf) setGtas((l) => l.map((g) => (g.uf ? g : { ...g, uf: gtaUf })));
+  }, [gtaUf]);
+  const gtasInformadas = gtasParaBanco(gtas);
+  const gtaNum = gtasInformadas[0]?.numero ?? '';
   useEffect(() => {
     setFatId(null);
     if (!pessoaId) return setFazCliente([]);
@@ -334,6 +340,22 @@ export default function VendaForm() {
     : estoqueRebanho;
   const nomeEstoque = estoqueGado ? (comGta ? 'No Estoque de gado (com GTA)' : 'No Estoque de gado') : 'No rebanho';
   const saldosGado: SaldoFaixa[] | null = estoque ? estoque.map((x) => ({ sexo: x.sexo, idade_de: x.idade_de, cabecas: x.cabecas })) : null;
+  // V256: o gado da venda por sexo e faixa de idade (para a grade das GTAs); null se algum item não tem a idade
+  const faixasVenda: Quantidades | null = (() => {
+    const iso = paraBanco(data) ?? hojeBanco();
+    const q: Quantidades = {};
+    for (const it of itensGado) {
+      const c = cabecasItem(it);
+      if (!c) continue;
+      const l = it.lote.trim() ? lotesVenda.find((y) => String(y.numero) === it.lote.trim()) ?? null : null;
+      const sx = sexoItem(it, lotesVenda);
+      const de = it.faixa ? Number(it.faixa) : sx && l?.nascimento_ref ? faixaDaIdade(sx, mesesEntre(l.nascimento_ref, iso)).de : null;
+      if (!sx || de === null) return null;
+      q[`${sx}${de}`] = (q[`${sx}${de}`] ?? 0) + c;
+    }
+    return Object.keys(q).length ? q : null;
+  })();
+  const fazClienteEscolhida = fazCliente.find((f) => f.id === fatId) ?? null;
 
   // ---- outros produtos e serviços ----
   const mudar = (k: string, campos: Partial<Item>) => setItens((l) => l.map((i) => (i.chave === k ? { ...i, ...campos } : i)));
@@ -396,6 +418,8 @@ export default function VendaForm() {
     if (deAnimais) {
       Object.assign(e, validarItensGado(itensGado, lotesVenda, saldosGado, !(estoqueGado && aceitaNegativo), nomeEstoque));
       if (gadoFica && fazGrupo.length) e.gadoFica = 'Venda para fazenda do Grupo não usa "o gado fica na fazenda".';
+      const eGta = conferirGtas(gtas, faixasVenda, cab);
+      if (eGta) e.gta = eGta;
     } else if (deCafe) {
       if (!cafeMarcado.length) e.cafe = 'Marque o café que foi vendido.';
       else if (contratoAtivo && sacasCafe > faltaContrato + 0.005) e.cafe = `O contrato nº ${contratoAtivo.numero} só tem ${textoSacas(faltaContrato)} a entregar. O que passar vai em outra venda, sem contrato.`;
@@ -442,9 +466,9 @@ export default function VendaForm() {
       fazenda_destino_id: fazGrupo.length ? destinoId ?? '' : '',
       observacoes: obs,
       pessoa_faturamento_id: fatId ?? '',
-      gta_numero: deAnimais ? gtaNum.trim() : '',
-      gta_serie: deAnimais ? gtaSerie.trim() : '',
-      gta_uf: deAnimais ? gtaUf.trim() : '',
+      gta_numero: deAnimais ? gtaNum : '',
+      gta_serie: deAnimais ? gtasInformadas[0]?.serie ?? '' : '',
+      gta_uf: deAnimais ? gtasInformadas[0]?.uf || gtaUf.trim() : '',
       // V203: gado em itens; "o gado fica na fazenda" vira estoque de terceiros do comprador
       itens_gado: deAnimais ? itensGadoParaBanco(itensGado, lotesVenda) : [],
       gado_fica: deAnimais && gadoFica,
@@ -479,7 +503,7 @@ export default function VendaForm() {
       parcelas: juntarParcelas(parcelas, pagto[0] !== 'avista' ? interm : []),
     };
     // V161: a venda grava sem a GTA, mas avisa que o gado só pode ser transportado com ela (e com a NF, onde for obrigatória)
-    if (deAnimais && !gtaNum.trim() && semGtaConfirmado !== true) {
+    if (deAnimais && !gtaNum && semGtaConfirmado !== true) {
       Alert.alert(
         'Venda sem GTA',
         'O gado só pode ser transportado com a GTA (e com a nota fiscal, no estado em que ela for obrigatória). Você pode gravar a venda agora e informar a GTA depois, na consulta da venda.',
@@ -495,6 +519,16 @@ export default function VendaForm() {
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     const res = r as { numero: number; liquido: number; cabecas: number | null; compensado?: number; contrato?: number; saldo_sacas?: number };
+    // V256: a lista de GTAs (cada carro com a sua) e as idades de cada uma
+    let avisoGtas = '';
+    if (deAnimais && gtasInformadas.length) {
+      let vid: string | null = (r as any)?.id ?? null;
+      if (!vid) vid = ((await supabase.from('vendas').select('id').eq('fazenda_id', fid!).eq('numero', res.numero).maybeSingle()).data as any)?.id ?? null;
+      const { data: rg, error: eg } = vid ? await supabase.rpc('salvar_gtas_venda', { p_venda: vid, p_gtas: gtasInformadas }) : { data: null, error: null };
+      if (eg) avisoGtas = ` As GTAs não foram gravadas (${traduzirErro(eg)}): informe na consulta da venda.`;
+      else if ((rg as any)?.diferenca) avisoGtas = ` Confira as GTAs na consulta da venda: ${(rg as any).diferenca}.`;
+      else if (gtasInformadas.length > 1) avisoGtas = ` ${gtasInformadas.length} GTAs gravadas.`;
+    }
     const comp = Number(res.compensado ?? 0);
     const textoContrato = contratoAtivo
       ? ` Contrato nº ${contratoAtivo.numero}: ${Number(res.saldo_sacas ?? 0) > 0 ? `faltam ${textoSacas(Number(res.saldo_sacas))}` : 'concluído'}${comp > 0 ? `; ${formatarMoeda(comp)} ${contratoAtivo.tipo === 'troca' ? 'quitaram a compra dos insumos' : 'foram abatidos do adiantamento'} sem movimentar dinheiro; fica a receber ${formatarMoeda(Math.max(0, Number(res.liquido) - comp))}` : ''}.`
@@ -502,7 +536,7 @@ export default function VendaForm() {
     const nInt = pagto[0] !== 'avista' ? interm.length : 0;
     const receber = parcelas.length + nInt === 1 ? '1 título no contas a receber' : nInt ? `${nInt} intermediária${nInt > 1 ? 's' : ''} e ${parcelas.length} parcela${parcelas.length > 1 ? 's' : ''} no contas a receber` : `${parcelas.length} parcelas no contas a receber`;
     const textoAviso = deAnimais
-        ? `Venda nº ${res.numero} gravada: ${itensGado.length} ${itensGado.length === 1 ? 'item' : 'itens'}, ${formatarNumero(res.cabecas ?? cab)} ${(res.cabecas ?? cab) === 1 ? 'cabeça saiu' : 'cabeças saíram'} do rebanho${gadoFica ? ' (ficam na fazenda, no estoque de terceiros do comprador)' : ''}, ${formatarMoeda(Number(res.liquido))} a receber (${receber}).`
+        ? `Venda nº ${res.numero} gravada: ${itensGado.length} ${itensGado.length === 1 ? 'item' : 'itens'}, ${formatarNumero(res.cabecas ?? cab)} ${(res.cabecas ?? cab) === 1 ? 'cabeça saiu' : 'cabeças saíram'} do rebanho${gadoFica ? ' (ficam na fazenda, no estoque de terceiros do comprador)' : ''}, ${formatarMoeda(Number(res.liquido))} a receber (${receber}).${avisoGtas}`
         : deCafe
           ? `Venda nº ${res.numero} gravada: ${textoSacas(sacasCafe)} de café saíram do armazém, ${formatarMoeda(Number(res.liquido))} ${comp > 0 ? 'no total' : 'a receber'} (${receber}).${textoContrato}`
           : `Venda nº ${res.numero} gravada: ${formatarMoeda(Number(res.liquido))} a receber (${receber}).`;
@@ -1034,20 +1068,18 @@ export default function VendaForm() {
       <Campo rotulo="Observações" value={obs} onChangeText={setObs} multiline style={{ minHeight: 72, paddingTop: 12, textAlignVertical: 'top' }} />
       {deAnimais && (
         <>
-          {/* V159: venda de gado não fecha sem a GTA (ela vai junto para a nota fiscal) */}
+          {/* V256: uma GTA por carro; cada uma com as idades. Todas para o comprador e a fazenda dele (mesma NF) */}
           <Secao titulo="GTA (Guia de Trânsito Animal)" />
-          <View style={estilos.linha}>
-            <View style={{ flex: 2 }}>
-              <Campo rotulo="Número da GTA" value={gtaNum} onChangeText={(t) => setGtaNum(t.replace(/[^0-9A-Za-z-]/g, '').slice(0, 20))} autoCapitalize="characters" erro={erros.gta} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Campo rotulo="Série" value={gtaSerie} onChangeText={(t) => setGtaSerie(t.toUpperCase().slice(0, 5))} autoCapitalize="characters" />
-            </View>
-            <View style={{ width: 70 }}>
-              <Campo rotulo="UF" value={gtaUf} onChangeText={(t) => setGtaUf(t.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2))} autoCapitalize="characters" />
-            </View>
-          </View>
-          <Text style={estilos.nota}>A GTA é obrigatória para transportar o gado. Tire no sistema do órgão de defesa sanitária (no ES, o IDAF) e informe o número aqui, ou depois, na consulta da venda. Ela vai sozinha para a nota fiscal.</Text>
+          <GtasVenda
+            gtas={gtas}
+            setGtas={setGtas}
+            faixas={faixasVenda}
+            total={cab}
+            ufPadrao={gtaUf}
+            destino={fazClienteEscolhida ? `${fazClienteEscolhida.nome_fazenda ?? 'fazenda do cliente'}${fazClienteEscolhida.inscricao_estadual ? ` · IE ${fazClienteEscolhida.inscricao_estadual}` : ''}` : null}
+            erro={erros.gta}
+          />
+          <Text style={estilos.nota}>Cada carro leva a sua GTA. Tire no sistema do órgão de defesa sanitária (no ES, o IDAF) e informe aqui, ou depois, na consulta da venda. Todas vão para a mesma nota fiscal, que só junta GTAs do mesmo comprador (CPF/CNPJ) e da mesma fazenda dele (Inscrição).</Text>
         </>
       )}
       <Botao titulo="Gravar venda" onPress={salvar} carregando={salvando} />

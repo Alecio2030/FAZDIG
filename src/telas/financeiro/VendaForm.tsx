@@ -464,7 +464,6 @@ export default function VendaForm() {
       if (gadoFica && fazGrupo.length) e.gadoFica = 'Venda para fazenda do Grupo não usa "o gado fica na fazenda".';
       const eGta = conferirGtas(gtas, faixasVenda, cab);
       if (eGta) e.gta = eGta;
-      else if (!documento.trim() && gtas.some((g) => g.arquivo)) e.gta = 'A foto da GTA só vale em venda com NF: informe o nº da NF (ou fotografe a NF).';
     } else if (deCafe) {
       if (!cafeMarcado.length) e.cafe = 'Marque o café que foi vendido.';
       else if (contratoAtivo && sacasCafe > faltaContrato + 0.005) e.cafe = `O contrato nº ${contratoAtivo.numero} só tem ${textoSacas(faltaContrato)} a entregar. O que passar vai em outra venda, sem contrato.`;
@@ -1137,7 +1136,6 @@ export default function VendaForm() {
             ufPadrao={gtaUf}
             destino={fazClienteEscolhida ? `${fazClienteEscolhida.nome_fazenda ?? 'fazenda do cliente'}${fazClienteEscolhida.inscricao_estadual ? ` · IE ${fazClienteEscolhida.inscricao_estadual}` : ''}` : null}
             erro={erros.gta}
-            podeFoto={!!documento.trim()}
             comprador={clienteDoc ? { doc: clienteDoc, codigo: fazClienteEscolhida?.inscricao_sanitaria ?? '' } : null}
           />
           <Text style={estilos.nota}>Cada carro leva a sua GTA. Tire no sistema do órgão de defesa sanitária (no ES, o IDAF) e informe aqui, ou depois, na consulta da venda. Todas vão para a mesma nota fiscal, que só junta GTAs do mesmo comprador (CPF/CNPJ) e da mesma fazenda dele (Inscrição).</Text>

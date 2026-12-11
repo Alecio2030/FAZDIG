@@ -138,13 +138,13 @@ type Props = {
   /** "Fulano · CPF · Fazenda X (Inscrição)": para quem vão todas as GTAs */
   destino?: string | null;
   erro?: string | null;
-  /** V256: a foto da GTA só vale em venda com NF */
+  /** V257: a foto da GTA vale em toda venda de gado (a NF da venda é emitida aqui ou fora); false esconde os botões */
   podeFoto?: boolean;
   comprador?: CompradorGta | null;
 };
 
 /** Editor das GTAs da venda: um quadro por GTA (carro) com nº, série, UF e a grade de idades. */
-export default function GtasVenda({ gtas, setGtas, faixas, total, ufPadrao, destino, erro, podeFoto, comprador }: Props) {
+export default function GtasVenda({ gtas, setGtas, faixas, total, ufPadrao, destino, erro, podeFoto = true, comprador }: Props) {
   const [lendo, setLendo] = useState<string | null>(null);
   const [avisoFoto, setAvisoFoto] = useState<{ chave: string; texto: string; erro: boolean } | null>(null);
   async function fotografar(g: GtaLinha, camera: boolean) {
@@ -194,9 +194,44 @@ export default function GtasVenda({ gtas, setGtas, faixas, total, ufPadrao, dest
   const soma = somaGtas(gtas);
   const totGtas = Object.values(soma).reduce((t, v) => t + v, 0);
 
+  // V257: foto de uma GTA de cada vez: preenche o quadro vazio ou abre o quadro do carro seguinte
+  async function fotografarNova(camera: boolean) {
+    setAvisoFoto(null);
+    let falta: Quantidades | null = null;
+    if (faixas) {
+      const s = somaGtas(gtas.filter((g) => g.numero.trim()));
+      falta = Object.fromEntries(Object.entries(faixas).map(([k, v]) => [k, Math.max(0, v - (s[k] ?? 0))]));
+    }
+    setLendo('nova');
+    const r = await lerFotoGta(camera, comprador ?? null, falta);
+    setLendo(null);
+    if (!r) return;
+    if ('erro' in r) return setAvisoFoto({ chave: 'nova', texto: r.erro, erro: true });
+    const linha = r.linha;
+    if (gtas.some((g) => g.numero.trim() && g.numero.trim().toUpperCase() === String(linha.numero ?? '').toUpperCase() && (g.serie || '') === (linha.serie || '')))
+      return setAvisoFoto({ chave: 'nova', texto: `A GTA ${linha.numero} já está nesta venda.`, erro: true });
+    // um quadro vazio (ou que só trazia o gado todo da venda) recebe a GTA lida, com as idades dela
+    const vazia = gtas.findIndex((g) => !g.numero.trim() && !g.arquivo);
+    const pos = vazia >= 0 ? vazia + 1 : gtas.length + 1;
+    setGtas((l) =>
+      vazia >= 0 && vazia < l.length
+        ? l.map((g, i) => (i === vazia ? { ...g, ...linha, uf: linha.uf || g.uf, auto: false } : { ...g, auto: false }))
+        : [...l.map((g) => ({ ...g, auto: false })), { ...gtaVazia(linha.uf || ufPadrao || ''), ...linha, auto: false }],
+    );
+    setAvisoFoto({ chave: 'nova', texto: `${r.aviso ?? `GTA ${linha.numero} lida.`} Ficou no quadro GTA ${pos}. Confira as idades; para o próximo carro, tire a foto da outra GTA.`, erro: false });
+  }
+
   return (
     <View style={{ gap: 10 }}>
       {destino ? <Text style={estilos.destino}>Todas as GTAs desta venda são para: {destino}</Text> : null}
+      {podeFoto ? (
+        <View style={{ gap: 6 }}>
+          <Text style={estilos.sub}>Fotografe uma GTA de cada vez (uma por carro): cada foto vira um quadro abaixo.</Text>
+          <BotoesFoto rotulo={gtas.some((g) => g.numero.trim()) ? 'Foto de outra GTA' : 'Foto da GTA'} aoEscolher={fotografarNova} lendo={lendo === 'nova'} />
+          {lendo === 'nova' ? <Text style={estilos.nota}>A IA está lendo a GTA… (uns 20 segundos)</Text> : null}
+          {avisoFoto?.chave === 'nova' ? <Aviso tipo={avisoFoto.erro ? 'erro' : 'info'} texto={avisoFoto.texto} /> : null}
+        </View>
+      ) : null}
       {gtas.map((g, i) => (
         <View key={g.chave} style={estilos.cartao}>
           <View style={estilos.topo}>
@@ -219,10 +254,8 @@ export default function GtasVenda({ gtas, setGtas, faixas, total, ufPadrao, dest
             </View>
           </View>
           {podeFoto ? (
-            <BotoesFoto rotulo={g.arquivo ? 'Fotografar de novo' : 'Foto da GTA'} aoEscolher={(c) => fotografar(g, c)} lendo={lendo === g.chave} />
-          ) : (
-            <Text style={estilos.nota}>A foto da GTA entra quando a venda tiver NF (informe o nº da NF acima).</Text>
-          )}
+            <BotoesFoto rotulo={g.arquivo ? 'Fotografar de novo' : 'Foto desta GTA'} aoEscolher={(c) => fotografar(g, c)} lendo={lendo === g.chave} />
+          ) : null}
           {lendo === g.chave ? <Text style={estilos.nota}>A IA está lendo a GTA… (uns 20 segundos)</Text> : null}
           {avisoFoto?.chave === g.chave ? <Aviso tipo={avisoFoto.erro ? 'erro' : 'info'} texto={avisoFoto.texto} /> : null}
           {g.arquivo ? (
@@ -293,7 +326,6 @@ type GtaGravada = { numero: string; serie: string | null; uf: string | null; qua
 
 /** Consulta da venda: as GTAs gravadas e a opção de informar ou corrigir (venda ainda sem NF-e autorizada). */
 export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoGravar, comprador }: { vendaId: string; ufPadrao?: string; destino?: string | null; podeAlterar: boolean; aoGravar?: () => void; comprador?: CompradorGta | null }) {
-  const [temNf, setTemNf] = useState(false);
   const [lista, setLista] = useState<GtaGravada[] | null>(null);
   const [faixas, setFaixas] = useState<Quantidades | null>(null);
   const [aberto, setAberto] = useState(false);
@@ -303,12 +335,10 @@ export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoG
   const [gravando, setGravando] = useState(false);
 
   async function carregar() {
-    const [g, f, nf] = await Promise.all([
+    const [g, f] = await Promise.all([
       supabase.from('venda_gtas').select('numero, serie, uf, quantidades, arquivo').eq('venda_id', vendaId).order('ordem'),
       supabase.rpc('venda_chaves_gado', { p_venda: vendaId }),
-      supabase.rpc('venda_tem_nf', { p_venda: vendaId }),
     ]);
-    setTemNf(nf.data === true);
     const l = ((g.data ?? []) as any[]).map((x) => ({ ...x, quantidades: x.quantidades ?? {} })) as GtaGravada[];
     setLista(l);
     const fx = (f.data ?? {}) as Quantidades;
@@ -386,7 +416,7 @@ export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoG
       )}
       {aberto && (
         <>
-          <GtasVenda gtas={gtas} setGtas={(f) => setGtas(f)} faixas={faixas} total={total} ufPadrao={ufPadrao} destino={destino} erro={erro} podeFoto={temNf} comprador={comprador} />
+          <GtasVenda gtas={gtas} setGtas={(f) => setGtas(f)} faixas={faixas} total={total} ufPadrao={ufPadrao} destino={destino} erro={erro} comprador={comprador} />
           <View style={estilos.linha}>
             <View style={{ flex: 1 }}>
               <Botao titulo="Gravar as GTAs" onPress={gravar} carregando={gravando} />

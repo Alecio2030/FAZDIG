@@ -15,6 +15,9 @@ create table if not exists public.venda_gtas (
   created_by uuid default auth.uid(),
   created_at timestamptz not null default now()
 );
+-- foto da GTA (só em venda com NF) e foto da NF emitida fora do sistema
+alter table public.venda_gtas add column if not exists arquivo text;
+alter table public.vendas add column if not exists foto_nf text;
 create index if not exists venda_gtas_venda_idx on public.venda_gtas (venda_id, ordem);
 alter table public.venda_gtas enable row level security;
 drop policy if exists venda_gtas_ler on public.venda_gtas;
@@ -57,6 +60,27 @@ begin
   return case when cardinality(v_dif) = 0 then null else array_to_string(v_dif, '; ') end;
 end $$;
 
+/** A venda tem NF: nº da NF emitida fora do sistema ou NF-e autorizada por aqui. */
+create or replace function public.venda_tem_nf(p_venda uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from vendas where id = p_venda and nullif(trim(numero_documento), '') is not null)
+      or exists (select 1 from nfe_notas n where n.situacao = 'autorizada'
+                   and (n.venda_id = p_venda or n.id in (select nota_id from nfe_nota_vendas where venda_id = p_venda)));
+$$;
+
+/** Foto da NF emitida fora do sistema (só com o nº da NF na venda). */
+create or replace function public.venda_foto_nf(p_venda uuid, p_arquivo text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v record;
+begin
+  select id, fazenda_id, numero_documento into v from vendas where id = p_venda;
+  if not found or not public.acesso_fazenda(v.fazenda_id) then raise exception 'Venda não encontrada.'; end if;
+  if nullif(trim(v.numero_documento), '') is null and nullif(trim(p_arquivo), '') is not null then
+    raise exception 'Informe primeiro o nº da NF da venda.';
+  end if;
+  update vendas set foto_nf = nullif(trim(p_arquivo), '') where id = p_venda;
+end $$;
+
 /** Grava a lista de GTAs da venda (substitui a anterior). p_gtas: [{numero, serie, uf, quantidades:{M13: 10, ...}}]. */
 create or replace function public.salvar_gtas_venda(p_venda uuid, p_gtas jsonb)
 returns json language plpgsql security definer set search_path = public as $$
@@ -84,8 +108,12 @@ begin
     if v_q = '{}'::jsonb and jsonb_array_length(p_gtas) = 1 then v_q := coalesce(v_chaves, '{}'); end if;
     select coalesce(sum((value #>> '{}')::int), 0) into v_tot from jsonb_each(v_q);
     if v_tot <= 0 then raise exception 'GTA nº %: informe quantos animais vão nela, por sexo e idade.', v_num; end if;
-    insert into venda_gtas (venda_id, fazenda_id, ordem, numero, serie, uf, quantidades)
-    values (p_venda, v.fazenda_id, i, v_num, nullif(upper(trim(g->>'serie')), ''), nullif(upper(trim(g->>'uf')), ''), v_q);
+    -- a foto da GTA só vale em venda com NF
+    if nullif(trim(g->>'arquivo'), '') is not null and not public.venda_tem_nf(p_venda) then
+      raise exception 'GTA nº %: a foto da GTA só entra em venda com NF. Informe a NF da venda primeiro.', v_num;
+    end if;
+    insert into venda_gtas (venda_id, fazenda_id, ordem, numero, serie, uf, quantidades, arquivo)
+    values (p_venda, v.fazenda_id, i, v_num, nullif(upper(trim(g->>'serie')), ''), nullif(upper(trim(g->>'uf')), ''), v_q, nullif(trim(g->>'arquivo'), ''));
   end loop;
   -- a 1ª GTA continua nos campos da venda (estoque de gado, consultas e telas antigas)
   update vendas s set gta_numero = g1.numero, gta_serie = g1.serie, gta_uf = coalesce(g1.uf, s.gta_uf)
@@ -109,7 +137,8 @@ begin
     raise exception 'A venda tem % GTAs: corrija na consulta da venda.', v_n;
   end if;
   perform public.salvar_gtas_venda(p_venda, jsonb_build_array(jsonb_build_object('numero', p_numero, 'serie', p_serie, 'uf', p_uf,
-    'quantidades', coalesce((select quantidades from venda_gtas where venda_id = p_venda limit 1), '{}'::jsonb))));
+    'quantidades', coalesce((select quantidades from venda_gtas where venda_id = p_venda limit 1), '{}'::jsonb),
+    'arquivo', (select arquivo from venda_gtas where venda_id = p_venda limit 1))));
 end $$;
 
 -- GTA emitida (Mais › GTA) ligada a uma venda: tem de ser para o comprador da venda e a fazenda dele, e entra na lista
@@ -134,9 +163,9 @@ begin
     if m is not null then v_uf := m[1]; v_num := m[2]; v_serie := nullif(m[3], '');
     else v_num := upper(regexp_replace(new.numero, '[^0-9A-Za-z-]', '', 'g')); end if;
     if not exists (select 1 from venda_gtas where venda_id = new.venda_id and numero = v_num) then
-      insert into venda_gtas (venda_id, fazenda_id, ordem, numero, serie, uf, quantidades)
+      insert into venda_gtas (venda_id, fazenda_id, ordem, numero, serie, uf, quantidades, arquivo)
       values (new.venda_id, v.fazenda_id, coalesce((select max(ordem) from venda_gtas where venda_id = new.venda_id), 0) + 1,
-              v_num, v_serie, v_uf, coalesce(new.quantidades, '{}'::jsonb));
+              v_num, v_serie, v_uf, coalesce(new.quantidades, '{}'::jsonb), case when public.venda_tem_nf(new.venda_id) then new.arquivo end);
     end if;
     update vendas set gta_numero = v_num, gta_serie = v_serie, gta_uf = coalesce(v_uf, gta_uf)
      where id = new.venda_id and nullif(trim(gta_numero), '') is null;
@@ -146,6 +175,8 @@ begin
 end $$;
 
 grant execute on function public.salvar_gtas_venda(uuid, jsonb) to authenticated;
+grant execute on function public.venda_tem_nf(uuid) to authenticated;
+grant execute on function public.venda_foto_nf(uuid, text) to authenticated;
 grant execute on function public.gtas_conferencia(uuid[]) to authenticated;
 grant execute on function public.venda_chaves_gado(uuid) to authenticated;
 

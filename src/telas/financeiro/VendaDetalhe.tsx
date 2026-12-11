@@ -7,7 +7,9 @@ import Linha from '../../componentes/Linha';
 import Lista from '../../componentes/Lista';
 import Secao from '../../componentes/Secao';
 import Botao from '../../componentes/Botao';
-import { GtasVendaGravadas } from '../../componentes/GtasVenda';
+import { BotoesFoto, GtasVendaGravadas } from '../../componentes/GtasVenda';
+import { lerFotoNotaVenda } from '../../lib/notaVenda';
+import { abrirFotoDocumento } from '../../lib/documentos';
 import { Alert } from '../../lib/alerta';
 import { excluirComEstorno } from '../../lib/excluir';
 import { useSessao } from '../../contexto/SessaoContext';
@@ -43,6 +45,30 @@ export default function VendaDetalhe() {
   const [notas, setNotas] = useState<any[]>([]);
   // V206: gado vendido que ficou na fazenda: parcerias já registradas para esta venda
   const [parcerias, setParcerias] = useState<{ numero: number; cabecas_entrada: number }[] | null>(null);
+  // V256: foto da NF emitida fora (conferida com a venda: nº, quem fatura e o comprador)
+  const [lendoNf, setLendoNf] = useState(false);
+  const [avisoNf, setAvisoNf] = useState<{ texto: string; erro: boolean } | null>(null);
+  async function fotografarNf(camera: boolean) {
+    if (!v) return;
+    setAvisoNf(null);
+    setLendoNf(true);
+    const r = await lerFotoNotaVenda(camera, { emitente: um(v.fazenda)?.cpf_cnpj ?? null, comprador: um(v.pessoa)?.cpf_cnpj ?? null, ieComprador: um(v.faturamento)?.inscricao_estadual ?? null });
+    if (!r) return setLendoNf(false);
+    if ('erro' in r) {
+      setLendoNf(false);
+      return setAvisoNf({ texto: r.erro, erro: true });
+    }
+    const nVenda = String(v.numero_documento ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    if (r.numero !== nVenda) {
+      setLendoNf(false);
+      return setAvisoNf({ texto: `A foto é da NF nº ${r.numero}, e esta venda tem a NF nº ${nVenda}. A foto não foi guardada.`, erro: true });
+    }
+    const { error } = await supabase.rpc('venda_foto_nf', { p_venda: v.id, p_arquivo: r.arquivo });
+    setLendoNf(false);
+    if (error) return setAvisoNf({ texto: traduzirErro(error), erro: true });
+    setV({ ...v, foto_nf: r.arquivo });
+    setAvisoNf({ texto: `Foto da NF nº ${r.numero} guardada.${r.avisos.length ? ` Confira: ${r.avisos.join('; ')}.` : ''}`, erro: false });
+  }
   const [abrindoParceria, setAbrindoParceria] = useState(false);
 
   useLayoutEffect(() => {
@@ -57,7 +83,7 @@ export default function VendaDetalhe() {
             supabase
               .from('vendas')
               .select(
-                '*, fazenda:fazendas ( nome, razao_social, cpf_cnpj ), pessoa:pessoas ( nome ), conta:plano_contas ( nome ), banco:contas_bancarias ( nome ), lote:lotes ( numero, descricao ), pesagem:pesagens ( numero ), contrato:cafe_contratos ( id, numero, tipo ),' +
+                '*, fazenda:fazendas ( nome, razao_social, cpf_cnpj ), pessoa:pessoas ( nome, cpf_cnpj ), faturamento:pessoas_faturamento ( nome_fazenda, inscricao_estadual, inscricao_sanitaria ), conta:plano_contas ( nome ), banco:contas_bancarias ( nome ), lote:lotes ( numero, descricao ), pesagem:pesagens ( numero ), contrato:cafe_contratos ( id, numero, tipo ),' +
                   ' itens:venda_itens ( id, tipo_item, descricao, quantidade, unidade, valor_unitario, valor_total, custo_unitario, custo_total, cafe_lote_id, insumo:insumos ( nome ), cafe:cafe_lotes ( numero, especie, tipo, peneira ), armazem:pc_locais ( nome ),' +
                   '   ordem, cabecas, sexo, idade_de, idade_ate, raca_id, ferro_id, movimentacao_id, peso_kg, peso_liquido_kg, barriga_tipo, barriga_valor, kg_arroba, arrobas, forma_preco, lote_item:lotes ( numero ), raca:racas ( nome ), pesagem_item:pesagens ( numero ) ),' +
                   ' rateio:venda_rateios ( percentual, centro:centros_custo ( codigo, nome ) ),' +
@@ -207,11 +233,30 @@ export default function VendaDetalhe() {
         </Text>
       ) : null}
       <Dado rotulo="Nota Fiscal" valor={v.numero_documento ? `nº ${v.numero_documento}${v.documento_serie ? ` série ${v.documento_serie}` : ''}` : null} />
+      {/* V256: foto da NF emitida fora do sistema (só com o nº da NF na venda) */}
+      {v.foto_nf ? (
+        <Text style={{ fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '600' }} onPress={() => abrirFotoDocumento(v.foto_nf)}>
+          Ver a foto da NF ›
+        </Text>
+      ) : null}
+      {v.numero_documento && v.fazenda_id === fazendaAtiva?.id ? (
+        <>
+          <BotoesFoto rotulo={v.foto_nf ? 'Fotografar a NF de novo' : 'Foto da NF'} aoEscolher={fotografarNf} lendo={lendoNf} />
+          {avisoNf ? <Aviso tipo={avisoNf.erro ? 'erro' : 'sucesso'} texto={avisoNf.texto} /> : null}
+        </>
+      ) : null}
       {/* V256: várias GTAs na venda (uma por carro), cada uma com as idades; informar ou corrigir só pela fazenda em uso */}
       {v.tipo === 'animais' ? (
         <>
           <Secao titulo="GTAs (uma por carro)" />
-          <GtasVendaGravadas vendaId={v.id} ufPadrao={v.gta_uf ?? undefined} podeAlterar={v.fazenda_id === fazendaAtiva?.id} />
+          <GtasVendaGravadas
+            key={v.numero_documento ?? 'sem-nf'}
+            vendaId={v.id}
+            ufPadrao={v.gta_uf ?? undefined}
+            podeAlterar={v.fazenda_id === fazendaAtiva?.id}
+            comprador={um(v.pessoa)?.cpf_cnpj ? { doc: um(v.pessoa).cpf_cnpj, codigo: um(v.faturamento)?.inscricao_sanitaria ?? '' } : null}
+            destino={um(v.faturamento) ? `${um(v.pessoa)?.nome ?? ''} · ${um(v.faturamento).nome_fazenda ?? ''}${um(v.faturamento).inscricao_estadual ? ` · IE ${um(v.faturamento).inscricao_estadual}` : ''}` : null}
+          />
           {v.fazenda_id === fazendaAtiva?.id ? (
             // V163: ficha pronta para emitir a e-GTA no Siapec e leitura da GTA emitida
             <Botao titulo="Preparar uma GTA (Siapec)" tipo="secundario" onPress={() => navegacao.navigate('GtaForm', { vendaId: v.id })} />

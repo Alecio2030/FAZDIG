@@ -4,16 +4,20 @@ import { Ionicons } from '@expo/vector-icons';
 import Aviso from './Aviso';
 import Botao from './Botao';
 import Campo from './Campo';
-import { LINHAS_GTA } from '../lib/gta';
+import { LINHAS_GTA, lerGta, partesNumeroGta } from '../lib/gta';
 import { supabase, traduzirErro } from '../lib/supabase';
-import { formatarNumero } from '../lib/formatos';
+import { formatarNumero, mascaraCpfCnpj, somenteDigitos } from '../lib/formatos';
+import { escolherImagem } from '../lib/fotos';
+import { abrirFotoDocumento } from '../lib/documentos';
 import { cores, tam } from '../tema';
 
 /**
  * V256: várias GTAs na mesma venda (cada carro tem a sua GTA), cada uma com as quantidades por sexo e faixa de idade.
  * Todas são para o comprador da venda e a fazenda dele (mesmo CPF/CNPJ e mesma Inscrição): a NF da venda leva todas.
  */
-export type GtaLinha = { chave: string; numero: string; serie: string; uf: string; q: Record<string, string>; auto?: boolean };
+export type GtaLinha = { chave: string; numero: string; serie: string; uf: string; q: Record<string, string>; auto?: boolean; /** V256: foto da GTA (só em venda com NF) */ arquivo?: string | null };
+/** Para quem a GTA tem de ser: o comprador da venda e a fazenda dele. */
+export type CompradorGta = { doc: string; codigo: string; nome?: string };
 export type Quantidades = Record<string, number>;
 
 let cont = 0;
@@ -37,7 +41,7 @@ const paraCampos = (q: Quantidades): Record<string, string> => Object.fromEntrie
 export const gtasParaBanco = (l: GtaLinha[]) =>
   l
     .filter((g) => g.numero.trim() || totalGta(g) > 0)
-    .map((g) => ({ numero: g.numero.trim(), serie: g.serie.trim(), uf: g.uf.trim(), quantidades: Object.fromEntries(Object.entries(g.q).map(([k, v]) => [k, num(v)]).filter(([, v]) => (v as number) > 0)) }));
+    .map((g) => ({ numero: g.numero.trim(), serie: g.serie.trim(), uf: g.uf.trim(), arquivo: g.arquivo ?? null, quantidades: Object.fromEntries(Object.entries(g.q).map(([k, v]) => [k, num(v)]).filter(([, v]) => (v as number) > 0)) }));
 
 /** Confere as GTAs antes de gravar. faixas = gado da venda por faixa (quando se sabe); total = cabeças da venda. */
 export function conferirGtas(l: GtaLinha[], faixas: Quantidades | null, total: number): string | null {
@@ -63,6 +67,66 @@ export function conferirGtas(l: GtaLinha[], faixas: Quantidades | null, total: n
   return null;
 }
 
+/** Botões de foto: câmera e galeria. */
+export function BotoesFoto({ rotulo, aoEscolher, lendo }: { rotulo: string; aoEscolher: (camera: boolean) => void; lendo?: boolean }) {
+  return (
+    <View style={estilos.linha}>
+      <View style={{ flex: 1 }}>
+        <Botao titulo={`📷 ${rotulo}`} tipo="secundario" onPress={() => aoEscolher(true)} carregando={lendo} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Botao titulo="Galeria / arquivo" tipo="secundario" onPress={() => aoEscolher(false)} desabilitado={lendo} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * V256: lê a foto da GTA (IA, função ler-gta) e confere se é para o comprador da venda e a fazenda dele.
+ * As fêmeas de 0 a 12 meses (uma linha no papel) são repartidas em 0-2, 3-8 e 9-12 pelo que a venda ainda tem dessas idades.
+ */
+export async function lerFotoGta(camera: boolean, comprador: CompradorGta | null, falta: Quantidades | null): Promise<{ erro: string } | { linha: Partial<GtaLinha>; aviso: string | null } | null> {
+  const r = await escolherImagem(camera, { quality: 0.8, ladoWeb: 2400 });
+  if ('negado' in r) return { erro: 'Sem permissão para usar a câmera ou as fotos. Libere nas configurações do aparelho.' };
+  if (!r.foto) return null;
+  const res = await lerGta(r.foto.base64, r.foto.mimeType);
+  if ('erro' in res) return { erro: res.erro };
+  const g = res.dados ?? {};
+  if (g.legivel === false || !g.numero) return { erro: 'Não deu para ler a GTA. Tire a foto de novo, com o papel inteiro e bem iluminado.' };
+  if (g.situacao && /CANCEL/i.test(String(g.situacao))) return { erro: `A GTA ${g.numero} está CANCELADA: não entra na venda.` };
+  // na mesma NF só GTAs para o mesmo comprador (CPF/CNPJ) e a mesma fazenda dele (Código do Estabelecimento)
+  const docLido = somenteDigitos(g.destino?.doc ?? '');
+  const codLido = somenteDigitos(g.destino?.codigo ?? '');
+  if (comprador?.doc && docLido && docLido !== somenteDigitos(comprador.doc))
+    return { erro: `A GTA ${g.numero} é para o CPF/CNPJ ${mascaraCpfCnpj(docLido)}, e o comprador desta venda é ${mascaraCpfCnpj(comprador.doc)}. Na mesma NF só entram GTAs do mesmo comprador.` };
+  if (comprador?.codigo && codLido && codLido !== somenteDigitos(comprador.codigo))
+    return { erro: `A GTA ${g.numero} é para outra fazenda (Código do Estabelecimento ${codLido}). Na mesma NF só entram GTAs para a mesma fazenda do comprador.` };
+  const partes = partesNumeroGta(String(g.numero));
+  const q: Record<string, string> = {};
+  const lidas = (g.quantidades ?? {}) as Record<string, number>;
+  for (const [k, v] of Object.entries(lidas)) {
+    const n = Math.max(0, Math.floor(Number(v) || 0));
+    if (!n) continue;
+    if (k === 'F0') {
+      let resto = n;
+      for (const fk of ['F0', 'F3', 'F9']) {
+        const usar = Math.min(resto, falta?.[fk] ?? 0);
+        if (usar > 0) q[fk] = String(Number(q[fk] ?? 0) + usar);
+        resto -= usar;
+      }
+      if (resto > 0) q.F0 = String(Number(q.F0 ?? 0) + resto);
+    } else q[k] = String(n);
+  }
+  const avisos: string[] = [];
+  if (!docLido) avisos.push('o CPF/CNPJ do destino não foi lido: confira se a GTA é para o comprador');
+  if (Array.isArray(g.nao_lido) && g.nao_lido.length) avisos.push(`não deu para ler: ${g.nao_lido.join(', ')}`);
+  if (lidas.F0 > 0) avisos.push('as fêmeas de 0 a 12 meses foram repartidas em 0-2, 3-8 e 9-12 pelo gado da venda: confira');
+  return {
+    linha: { numero: partes?.numero ?? String(g.numero).replace(/[^0-9A-Za-z-]/g, ''), serie: partes?.serie ?? '', uf: partes?.uf ?? '', q, auto: false, arquivo: res.arquivo },
+    aviso: avisos.length ? `GTA ${g.numero} lida (${avisos.join('; ')}).` : null,
+  };
+}
+
 type Props = {
   gtas: GtaLinha[];
   setGtas: (f: (l: GtaLinha[]) => GtaLinha[]) => void;
@@ -74,10 +138,31 @@ type Props = {
   /** "Fulano · CPF · Fazenda X (Inscrição)": para quem vão todas as GTAs */
   destino?: string | null;
   erro?: string | null;
+  /** V256: a foto da GTA só vale em venda com NF */
+  podeFoto?: boolean;
+  comprador?: CompradorGta | null;
 };
 
 /** Editor das GTAs da venda: um quadro por GTA (carro) com nº, série, UF e a grade de idades. */
-export default function GtasVenda({ gtas, setGtas, faixas, total, ufPadrao, destino, erro }: Props) {
+export default function GtasVenda({ gtas, setGtas, faixas, total, ufPadrao, destino, erro, podeFoto, comprador }: Props) {
+  const [lendo, setLendo] = useState<string | null>(null);
+  const [avisoFoto, setAvisoFoto] = useState<{ chave: string; texto: string; erro: boolean } | null>(null);
+  async function fotografar(g: GtaLinha, camera: boolean) {
+    setAvisoFoto(null);
+    // o que a venda ainda tem sem GTA (para repartir as fêmeas de 0 a 12)
+    let falta: Quantidades | null = null;
+    if (faixas) {
+      const s = somaGtas(gtas, g.chave);
+      falta = Object.fromEntries(Object.entries(faixas).map(([k, v]) => [k, Math.max(0, v - (s[k] ?? 0))]));
+    }
+    setLendo(g.chave);
+    const r = await lerFotoGta(camera, comprador ?? null, falta);
+    setLendo(null);
+    if (!r) return;
+    if ('erro' in r) return setAvisoFoto({ chave: g.chave, texto: r.erro, erro: true });
+    setGtas((l) => l.map((x) => (x.chave === g.chave ? { ...x, ...r.linha, uf: r.linha.uf || x.uf } : x)));
+    setAvisoFoto({ chave: g.chave, texto: r.aviso ?? 'GTA lida. Confira os dados antes de gravar.', erro: false });
+  }
   const conhecidas = faixas && Object.values(faixas).reduce((t, v) => t + v, 0) === total && total > 0;
   const [todas, setTodas] = useState(false);
   const linhas = LINHAS_GTA.filter((l) => todas || !conhecidas || (faixas?.[l.chave] ?? 0) > 0);
@@ -133,6 +218,18 @@ export default function GtasVenda({ gtas, setGtas, faixas, total, ufPadrao, dest
               <Campo rotulo="UF" value={g.uf} onChangeText={(t) => mudar(g.chave, { uf: t.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2) })} autoCapitalize="characters" />
             </View>
           </View>
+          {podeFoto ? (
+            <BotoesFoto rotulo={g.arquivo ? 'Fotografar de novo' : 'Foto da GTA'} aoEscolher={(c) => fotografar(g, c)} lendo={lendo === g.chave} />
+          ) : (
+            <Text style={estilos.nota}>A foto da GTA entra quando a venda tiver NF (informe o nº da NF acima).</Text>
+          )}
+          {lendo === g.chave ? <Text style={estilos.nota}>A IA está lendo a GTA… (uns 20 segundos)</Text> : null}
+          {avisoFoto?.chave === g.chave ? <Aviso tipo={avisoFoto.erro ? 'erro' : 'info'} texto={avisoFoto.texto} /> : null}
+          {g.arquivo ? (
+            <Text style={estilos.link} onPress={() => abrirFotoDocumento(g.arquivo!)}>
+              Ver a foto da GTA
+            </Text>
+          ) : null}
           <Text style={estilos.sub}>Animais nesta GTA, por idade</Text>
           {linhas.map((l) => (
             <View key={l.chave} style={estilos.faixa}>
@@ -192,10 +289,11 @@ export const textoQuantidades = (q: Quantidades) =>
     .map((l) => `${formatarNumero(q[l.chave])} ${ROTULO[l.chave].replace('macho,', 'machos').replace('fêmea,', 'fêmeas')}`)
     .join(', ');
 
-type GtaGravada = { numero: string; serie: string | null; uf: string | null; quantidades: Quantidades };
+type GtaGravada = { numero: string; serie: string | null; uf: string | null; quantidades: Quantidades; arquivo: string | null };
 
 /** Consulta da venda: as GTAs gravadas e a opção de informar ou corrigir (venda ainda sem NF-e autorizada). */
-export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoGravar }: { vendaId: string; ufPadrao?: string; destino?: string | null; podeAlterar: boolean; aoGravar?: () => void }) {
+export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoGravar, comprador }: { vendaId: string; ufPadrao?: string; destino?: string | null; podeAlterar: boolean; aoGravar?: () => void; comprador?: CompradorGta | null }) {
+  const [temNf, setTemNf] = useState(false);
   const [lista, setLista] = useState<GtaGravada[] | null>(null);
   const [faixas, setFaixas] = useState<Quantidades | null>(null);
   const [aberto, setAberto] = useState(false);
@@ -205,10 +303,12 @@ export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoG
   const [gravando, setGravando] = useState(false);
 
   async function carregar() {
-    const [g, f] = await Promise.all([
-      supabase.from('venda_gtas').select('numero, serie, uf, quantidades').eq('venda_id', vendaId).order('ordem'),
+    const [g, f, nf] = await Promise.all([
+      supabase.from('venda_gtas').select('numero, serie, uf, quantidades, arquivo').eq('venda_id', vendaId).order('ordem'),
       supabase.rpc('venda_chaves_gado', { p_venda: vendaId }),
+      supabase.rpc('venda_tem_nf', { p_venda: vendaId }),
     ]);
+    setTemNf(nf.data === true);
     const l = ((g.data ?? []) as any[]).map((x) => ({ ...x, quantidades: x.quantidades ?? {} })) as GtaGravada[];
     setLista(l);
     const fx = (f.data ?? {}) as Quantidades;
@@ -224,7 +324,7 @@ export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoG
     const l = lista ?? [];
     setGtas(
       l.length
-        ? l.map((x) => ({ chave: `${x.numero}${x.serie ?? ''}`, numero: x.numero, serie: x.serie ?? '', uf: x.uf ?? '', q: paraCampos(x.quantidades), auto: false }))
+        ? l.map((x) => ({ chave: `${x.numero}${x.serie ?? ''}`, numero: x.numero, serie: x.serie ?? '', uf: x.uf ?? '', q: paraCampos(x.quantidades), auto: false, arquivo: x.arquivo }))
         : [gtaVazia(ufPadrao ?? '')],
     );
     setErro(null);
@@ -267,6 +367,11 @@ export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoG
                   {g.uf ? `/${g.uf}` : ''}
                 </Text>
                 <Text style={estilos.gravadaTexto}>{textoQuantidades(g.quantidades) || 'todo o gado da venda'}</Text>
+                {g.arquivo ? (
+                  <Text style={estilos.link} onPress={() => abrirFotoDocumento(g.arquivo!)}>
+                    Ver a foto
+                  </Text>
+                ) : null}
               </View>
             ))
           ) : (
@@ -281,7 +386,7 @@ export function GtasVendaGravadas({ vendaId, ufPadrao, destino, podeAlterar, aoG
       )}
       {aberto && (
         <>
-          <GtasVenda gtas={gtas} setGtas={(f) => setGtas(f)} faixas={faixas} total={total} ufPadrao={ufPadrao} destino={destino} erro={erro} />
+          <GtasVenda gtas={gtas} setGtas={(f) => setGtas(f)} faixas={faixas} total={total} ufPadrao={ufPadrao} destino={destino} erro={erro} podeFoto={temNf} comprador={comprador} />
           <View style={estilos.linha}>
             <View style={{ flex: 1 }}>
               <Botao titulo="Gravar as GTAs" onPress={gravar} carregando={gravando} />
@@ -308,6 +413,7 @@ const estilos = StyleSheet.create({
   faixa: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   faixaRot: { flex: 1, fontSize: tam.pequeno + 1, color: cores.texto },
   totalGta: { fontSize: tam.pequeno + 1, fontWeight: '800', color: cores.texto, textAlign: 'right' },
+  nota: { fontSize: tam.pequeno, color: cores.textoSuave, lineHeight: 19 },
   link: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '600' },
   conf: { gap: 4, padding: 10, borderRadius: tam.raio, backgroundColor: cores.fundo, borderWidth: 1, borderColor: cores.borda },
   confTitulo: { fontSize: tam.pequeno, fontWeight: '700', color: cores.textoSuave },

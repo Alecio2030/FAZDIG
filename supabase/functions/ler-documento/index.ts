@@ -50,9 +50,29 @@ const MODELO = 'claude-sonnet-5-5';
 const MODELO_RESERVA = 'claude-haiku-4-5-20251001';
 
 /** Pasta do Storage por tipo de documento. */
-const PASTAS: Record<string, string> = { nota_fiscal: 'notas', bem: 'bens', comprovante: 'comprovantes', despesas_foto: 'despesas', painel: 'frota' };
+const PASTAS: Record<string, string> = { nota_fiscal: 'notas', nota_venda: 'notas-venda', bem: 'bens', comprovante: 'comprovantes', despesas_foto: 'despesas', painel: 'frota' };
 
 const PROMPTS: Record<string, string> = {
+  // V256: DANFE de VENDA emitida pelo produtor em outro sistema (venda de gado): para conferir a venda lançada aqui
+  nota_venda: `Você lê a foto de um DANFE (nota fiscal eletrônica) de VENDA emitida por um produtor rural (o EMITENTE é o vendedor, o produtor; o DESTINATÁRIO é o comprador).
+Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem crases, neste formato:
+{"legivel": true|false,
+ "numero": string|null, "serie": string|null, "chave": string|null, "data_emissao": "aaaa-mm-dd"|null,
+ "emitente": {"nome": string|null, "cnpj_cpf": string|null, "ie": string|null},
+ "destinatario": {"nome": string|null, "cnpj_cpf": string|null, "ie": string|null},
+ "quantidade_total": number|null,
+ "valor_total": number|null,
+ "gtas": [{"numero": string, "serie": string|null, "uf": string|null}],
+ "nao_lido": [string]}
+Regras:
+- "numero": o campo "Nº" do quadro do alto do DANFE, só os dígitos, sem zeros à esquerda. "serie": o campo "SÉRIE", só os dígitos.
+- "chave": a CHAVE DE ACESSO de 44 dígitos, só os dígitos, e só se estiver inteira e legível.
+- "data_emissao": o campo "DATA DA EMISSÃO".
+- "emitente": o quadro do alto (quem vendeu). "destinatario": o quadro DESTINATÁRIO/REMETENTE (quem comprou). CPF/CNPJ e Inscrição Estadual só com os dígitos, copiados dígito a dígito; com dígito borrado, null.
+- "quantidade_total": a soma da coluna QUANT. dos produtos (cabeças de gado). "valor_total": o VALOR TOTAL DA NOTA.
+- "gtas": as GTAs citadas nas INFORMAÇÕES COMPLEMENTARES/dados adicionais (ex.: "GTA nº 834032 série D/ES", "GTA ES 816265 D"): número só com os dígitos, série (letra), UF. Sem GTA escrita, [].
+- Números com ponto decimal (1234.56), sem separador de milhar.
+- Não invente: o que não conseguir ler fica null e o nome do campo vai em "nao_lido" (em português: "número da nota", "série", "comprador", "CPF/CNPJ do comprador", "data", "valor total", "quantidade").`,
   // V229: foto do painel do veículo ou da máquina (Frota › Uso): só o número do hodômetro ou do horímetro
   painel: `Você lê a foto do painel de um veículo, trator ou máquina para pegar o HODÔMETRO (km rodados no total) ou o HORÍMETRO (horas de motor no total).
 Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem crases, neste formato:
@@ -206,7 +226,11 @@ Deno.serve(async (req: Request) => {
   if (corpo.imagem.length > 6_500_000) return resposta({ erro: 'Foto grande demais. Tire de novo, com o papel ocupando a tela.' }, 413);
   const formato = ['image/jpeg', 'image/png', 'image/webp'].includes(corpo.formato ?? '') ? corpo.formato! : 'image/jpeg';
   const comprador = (corpo.comprador ?? []).filter((x) => typeof x === 'string' && /^[\d./-]{11,18}$/.test(x)).slice(0, 10);
-  const textoPrompt = comprador.length
+  const textoPrompt = tipo === 'nota_venda'
+    ? comprador.length
+      ? `${prompt}\n- O EMITENTE (vendedor) é o produtor: CPF/CNPJ ${comprador.join(', ')}. Esses números NUNCA são do destinatário (comprador).`
+      : prompt
+    : comprador.length
     ? `${prompt}\n- O COMPRADOR/PAGADOR (destinatário da nota, tomador do frete, pagador do boleto) é o produtor: CPF/CNPJ ${comprador.join(', ')}. Esses números NUNCA são do emitente nem do beneficiário; se só encontrar esses, deixe o CPF/CNPJ do emitente/beneficiário null.`
     : prompt;
   // V226: a lista de contas da unidade (só código e nome, até 400 contas) para a IA classificar

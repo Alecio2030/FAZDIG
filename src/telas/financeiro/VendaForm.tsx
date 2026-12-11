@@ -14,7 +14,9 @@ import Aviso from '../../componentes/Aviso';
 import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
-import GtasVenda, { conferirGtas, gtaVazia, gtasParaBanco, type GtaLinha, type Quantidades } from '../../componentes/GtasVenda';
+import { lerFotoNotaVenda } from '../../lib/notaVenda';
+import { abrirFotoDocumento } from '../../lib/documentos';
+import GtasVenda, { BotoesFoto, conferirGtas, gtaVazia, gtasParaBanco, type GtaLinha, type Quantidades } from '../../componentes/GtasVenda';
 import ItensVendaGado, { itemGadoVazio, itensGadoParaBanco, calcItem, cabecasItem, sexoItem, useLotesVenda, validarItensGado, type ItemGado, type SaldoFaixa } from '../../componentes/ItensVendaGado';
 import { faixaDaIdade } from '../../lib/faixas';
 import { mesesEntre } from '../../lib/rebanho';
@@ -70,6 +72,12 @@ export default function VendaForm() {
   const { sigla } = useSigla(fid);
   // Dados fiscais da fazenda: em nome de quem sai a nota desta venda.
   const [faturadoPor, setFaturadoPor] = useState<string | null>(null);
+  // V256: CPF/CNPJ de quem fatura e do comprador, para conferir a foto da NF e das GTAs
+  const [fazDoc, setFazDoc] = useState('');
+  const [clienteDoc, setClienteDoc] = useState('');
+  const [fotoNf, setFotoNf] = useState<string | null>(null);
+  const [lendoNf, setLendoNf] = useState(false);
+  const [avisoNf, setAvisoNf] = useState<{ texto: string; erro: boolean } | null>(null);
   useEffect(() => {
     if (!fid) return;
     supabase
@@ -79,6 +87,7 @@ export default function VendaForm() {
       .maybeSingle()
       .then(({ data }) => {
         setGtaUf((u) => u || String((data as any)?.uf ?? '').trim().toUpperCase());
+        setFazDoc(String((data as any)?.cpf_cnpj ?? ''));
         setFaturadoPor((data as any)?.cpf_cnpj ? `${(data as any).razao_social ?? (data as any).nome} · ${(data as any).cpf_cnpj}` : null);
       });
   }, [fid]);
@@ -117,6 +126,7 @@ export default function VendaForm() {
     setFazGrupo([]);
     setMesmoTitular(false);
     setDestinoId(null);
+    setClienteDoc('');
     if (!pessoaId || !fid) return;
     (async () => {
       const dig = (t: unknown) => String(t ?? '').replace(/\D/g, '');
@@ -125,6 +135,7 @@ export default function VendaForm() {
         supabase.from('fazendas').select('id, nome, cpf_cnpj, inscricao_estadual'),
       ]);
       const doc = dig(pe.data?.cpf_cnpj);
+      setClienteDoc(doc);
       if (!doc) return;
       const lista = ((fs.data ?? []) as any[]).filter((f) => dig(f.cpf_cnpj) === doc);
       if (lista.some((f) => f.id === fid)) return setMesmoTitular(true);
@@ -401,6 +412,38 @@ export default function VendaForm() {
     return d.filter((c) => centroDaUnidade(c, fid)).map((c) => ({ id: c.id, titulo: c.nome, detalhe: c.banco }));
   }, [fid]);
 
+  // ---- V256: foto da NF emitida em outro sistema (lida pela IA e conferida aqui, antes de gravar) ----
+  async function fotografarNf(camera: boolean) {
+    setAvisoNf(null);
+    setLendoNf(true);
+    const ie = String(fazCliente.find((f) => f.id === fatId)?.inscricao_estadual ?? '');
+    const r = await lerFotoNotaVenda(camera, { emitente: fazDoc || null, comprador: clienteDoc || null, ieComprador: ie || null });
+    setLendoNf(false);
+    if (!r) return;
+    if ('erro' in r) return setAvisoNf({ texto: r.erro, erro: true });
+    setDocumento(r.numero);
+    if (r.serie) setDocSerie(r.serie);
+    setFotoNf(r.arquivo);
+    const avisos = [...r.avisos];
+    if (deAnimais && r.quantidade != null && cab > 0 && Math.round(r.quantidade) !== cab) avisos.push(`a NF tem ${formatarNumero(r.quantidade)} cabeças e a venda, ${formatarNumero(cab)}`);
+    if (r.valor != null && bruto > 0 && Math.abs(r.valor - bruto) > 0.05) avisos.push(`o total da NF é ${formatarMoeda(r.valor)} e o da venda, ${formatarMoeda(bruto)}`);
+    // GTAs citadas na NF: entram nos quadros vazios (as quantidades se conferem pela foto de cada GTA)
+    if (deAnimais && r.gtas.length) {
+      setGtas((l) => {
+        const vazias = l.filter((g) => !g.numero.trim());
+        const ja = new Set(l.map((g) => g.numero.trim()));
+        const novas = r.gtas.filter((g) => !ja.has(g.numero));
+        if (!novas.length) return l;
+        let i = 0;
+        const preenchidas = l.map((g) => (!g.numero.trim() && i < novas.length ? { ...g, numero: novas[i].numero, serie: novas[i].serie || g.serie, uf: novas[i++].uf || g.uf } : g));
+        const resto = novas.slice(i).map((g) => ({ ...gtaVazia(g.uf || gtaUf, g.serie), numero: g.numero, auto: false }));
+        return vazias.length || resto.length ? [...preenchidas, ...resto] : l;
+      });
+      avisos.push(`${r.gtas.length === 1 ? 'a GTA citada na NF foi posta' : `as ${r.gtas.length} GTAs citadas na NF foram postas`} na seção GTA: confira as idades de cada uma (ou tire a foto delas)`);
+    }
+    setAvisoNf({ texto: `NF nº ${r.numero}${r.serie ? ` série ${r.serie}` : ''} lida. ${avisos.length ? `Confira: ${avisos.join('; ')}.` : 'Confira os dados antes de gravar.'}`, erro: false });
+  }
+
   // ---- salvar ----
   async function salvar(semGtaConfirmado?: unknown) {
     setErro(null);
@@ -409,6 +452,7 @@ export default function VendaForm() {
     const iso = paraBanco(data);
     if (!iso) e.data = 'Informe a data da venda.';
     else if (iso > hojeBanco()) e.data = 'A data da venda não pode ser futura.';
+    if (fotoNf && !documento.trim()) e.documento = 'A NF foi fotografada: informe o número dela.';
     if (docIgualProxima) e.documento = `Nº ${proxNf!.numero} série ${proxNf!.serie} é a próxima NF-e que o sistema emite: deixe o campo em branco para emitir por aqui.`;
     if (!pessoaId) e.pessoa = 'Informe o cliente.';
     else if (mesmoTitular) e.pessoa = 'O cliente é o titular desta fazenda: entre fazendas do mesmo titular é transferência (Mais › Transferências).';
@@ -420,6 +464,7 @@ export default function VendaForm() {
       if (gadoFica && fazGrupo.length) e.gadoFica = 'Venda para fazenda do Grupo não usa "o gado fica na fazenda".';
       const eGta = conferirGtas(gtas, faixasVenda, cab);
       if (eGta) e.gta = eGta;
+      else if (!documento.trim() && gtas.some((g) => g.arquivo)) e.gta = 'A foto da GTA só vale em venda com NF: informe o nº da NF (ou fotografe a NF).';
     } else if (deCafe) {
       if (!cafeMarcado.length) e.cafe = 'Marque o café que foi vendido.';
       else if (contratoAtivo && sacasCafe > faltaContrato + 0.005) e.cafe = `O contrato nº ${contratoAtivo.numero} só tem ${textoSacas(faltaContrato)} a entregar. O que passar vai em outra venda, sem contrato.`;
@@ -519,15 +564,20 @@ export default function VendaForm() {
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     const res = r as { numero: number; liquido: number; cabecas: number | null; compensado?: number; contrato?: number; saldo_sacas?: number };
-    // V256: a lista de GTAs (cada carro com a sua) e as idades de cada uma
+    // V256: a lista de GTAs (cada carro com a sua) e as idades de cada uma; a foto da NF emitida fora
     let avisoGtas = '';
+    let vid: string | null = (r as any)?.id ?? null;
+    if (!vid && ((deAnimais && gtasInformadas.length) || fotoNf))
+      vid = ((await supabase.from('vendas').select('id').eq('fazenda_id', fid!).eq('numero', res.numero).maybeSingle()).data as any)?.id ?? null;
+    if (vid && fotoNf && documento.trim()) {
+      const { error: ef } = await supabase.rpc('venda_foto_nf', { p_venda: vid, p_arquivo: fotoNf });
+      if (ef) avisoGtas += ` A foto da NF não foi guardada (${traduzirErro(ef)}).`;
+    }
     if (deAnimais && gtasInformadas.length) {
-      let vid: string | null = (r as any)?.id ?? null;
-      if (!vid) vid = ((await supabase.from('vendas').select('id').eq('fazenda_id', fid!).eq('numero', res.numero).maybeSingle()).data as any)?.id ?? null;
       const { data: rg, error: eg } = vid ? await supabase.rpc('salvar_gtas_venda', { p_venda: vid, p_gtas: gtasInformadas }) : { data: null, error: null };
-      if (eg) avisoGtas = ` As GTAs não foram gravadas (${traduzirErro(eg)}): informe na consulta da venda.`;
-      else if ((rg as any)?.diferenca) avisoGtas = ` Confira as GTAs na consulta da venda: ${(rg as any).diferenca}.`;
-      else if (gtasInformadas.length > 1) avisoGtas = ` ${gtasInformadas.length} GTAs gravadas.`;
+      if (eg) avisoGtas += ` As GTAs não foram gravadas (${traduzirErro(eg)}): informe na consulta da venda.`;
+      else if ((rg as any)?.diferenca) avisoGtas += ` Confira as GTAs na consulta da venda: ${(rg as any).diferenca}.`;
+      else if (gtasInformadas.length > 1) avisoGtas += ` ${gtasInformadas.length} GTAs gravadas.`;
     }
     const comp = Number(res.compensado ?? 0);
     const textoContrato = contratoAtivo
@@ -712,6 +762,15 @@ export default function VendaForm() {
           <Campo rotulo="Série" value={docSerie} onChangeText={(t) => setDocSerie(t.replace(/\D/g, '').slice(0, 3))} keyboardType="number-pad" />
         </View>
       </View>
+      {/* V256: NF tirada em outro sistema: a foto do DANFE preenche o nº e a série e confere com a venda */}
+      <BotoesFoto rotulo={fotoNf ? 'Fotografar a NF de novo' : 'Foto da NF emitida fora'} aoEscolher={fotografarNf} lendo={lendoNf} />
+      {lendoNf ? <Text style={estilos.nota}>A IA está lendo a NF… (uns 20 segundos)</Text> : null}
+      {avisoNf ? <Aviso tipo={avisoNf.erro ? 'erro' : 'info'} texto={avisoNf.texto} /> : null}
+      {fotoNf ? (
+        <Text style={estilos.link} onPress={() => abrirFotoDocumento(fotoNf)}>
+          Ver a foto da NF
+        </Text>
+      ) : null}
       {/* V204: nº informado = NF já emitida fora do sistema; não se pergunta nem se emite outra (evita NF em duplicidade) */}
       {docIgualProxima ? (
         <Aviso tipo="erro" texto={`Nº ${proxNf!.numero} série ${proxNf!.serie} é a próxima NF-e que o sistema vai emitir. Para emitir por aqui, deixe o campo em branco: o número entra sozinho.`} />
@@ -1078,6 +1137,8 @@ export default function VendaForm() {
             ufPadrao={gtaUf}
             destino={fazClienteEscolhida ? `${fazClienteEscolhida.nome_fazenda ?? 'fazenda do cliente'}${fazClienteEscolhida.inscricao_estadual ? ` · IE ${fazClienteEscolhida.inscricao_estadual}` : ''}` : null}
             erro={erros.gta}
+            podeFoto={!!documento.trim()}
+            comprador={clienteDoc ? { doc: clienteDoc, codigo: fazClienteEscolhida?.inscricao_sanitaria ?? '' } : null}
           />
           <Text style={estilos.nota}>Cada carro leva a sua GTA. Tire no sistema do órgão de defesa sanitária (no ES, o IDAF) e informe aqui, ou depois, na consulta da venda. Todas vão para a mesma nota fiscal, que só junta GTAs do mesmo comprador (CPF/CNPJ) e da mesma fazenda dele (Inscrição).</Text>
         </>

@@ -60,3 +60,24 @@ export async function lerFotoNotaVenda(camera: boolean, c: ConferirNotaVenda): P
     avisos,
   };
 }
+
+/**
+ * V256: várias GTAs na NF-e: o texto vai no campo da GTA, que a nota escreve como "GTA nº <texto>." nas informações complementares.
+ * Ex.: "834032 série D/ES (18 F +36); nº 834033 série D/ES (18 F +36)". Fêmeas 0-2, 3-8 e 9-12 somam 0-12, como no papel da GTA.
+ */
+export function textoGtasNota(gtas: { numero: string; serie: string | null; uf: string | null; quantidades: Record<string, number> }[]): string {
+  const faixa: Record<string, string> = { '0': '0-12', '3': '0-12', '9': '0-12', '13': '13-24', '25': '25-36', '37': '+36' };
+  const idades = (q: Record<string, number>) => {
+    const soma = new Map<string, number>();
+    for (const [k, v] of Object.entries(q ?? {})) {
+      const n = Number(v) || 0;
+      if (n <= 0) continue;
+      const r = `${k[0]} ${faixa[k.slice(1)] ?? k.slice(1)}`;
+      soma.set(r, (soma.get(r) ?? 0) + n);
+    }
+    return [...soma.entries()].map(([r, n]) => `${n} ${r}`).join(', ');
+  };
+  return gtas
+    .map((g, i) => `${i ? 'nº ' : ''}${g.numero}${g.serie ? ` série ${g.serie}` : ''}${g.uf ? `/${g.uf}` : ''}${idades(g.quantidades) ? ` (${idades(g.quantidades)})` : ''}`)
+    .join('; ');
+}

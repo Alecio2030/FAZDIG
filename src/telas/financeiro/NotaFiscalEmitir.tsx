@@ -1,4 +1,5 @@
 import { textoQuantidades } from '../../componentes/GtasVenda';
+import { textoGtasNota } from '../../lib/notaVenda';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -127,7 +128,14 @@ export default function NotaFiscalEmitir() {
   async function emitir() {
     setErro(null);
     // V161: a nota do gado leva a GTA (para o transporte as duas são obrigatórias)
-    if (gta && !gta.numero.trim()) return setErro('Informe o número da GTA: a nota do gado sai com a GTA.');
+    if (gta && !gta.numero.trim() && gtasVendas.length <= 1) return setErro('Informe o número da GTA: a nota do gado sai com a GTA.');
+    // V256: várias GTAs (um carro = uma GTA): têm de bater com o gado das vendas, e vão todas na nota
+    let gtaNota = gta;
+    if (gta && gtasVendas.length > 1) {
+      const { data: dif } = await supabase.rpc('gtas_conferencia', { p_vendas: ids });
+      if (dif && ambiente === 1) return setErro(`As GTAs não batem com o gado da venda (${dif}). Corrija na consulta da venda.`);
+      gtaNota = { numero: textoGtasNota(gtasVendas), serie: '', uf: '' };
+    }
     const nota = {
       natureza: natureza.trim(),
       dest: { ...dest, doc: somenteDigitos(dest.doc), cep: somenteDigitos(dest.cep), uf: dest.uf.toUpperCase() },
@@ -150,7 +158,7 @@ export default function NotaFiscalEmitir() {
         },
       },
       pagamento: { indicador: Number(indPag) as 0 | 1, tipo: tPag, descricao: null },
-      gta,
+      gta: gtaNota,
       info_complementar: info.trim(),
     };
     setEnviando(true);

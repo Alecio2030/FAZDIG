@@ -16,6 +16,7 @@ import { traduzirErro } from '../lib/supabase';
 import { eDono } from '../lib/acessos';
 import { hojeExtenso } from '../lib/datas';
 import { chaveAgenda, type AgendaRef } from '../lib/agenda';
+import { vejoResumos } from '../lib/resumos';
 import { LOGO_TAMANHO_MAXIMO, gravarLogo, lerLogos, lerUrgentes, tempoDaFazenda, type Logos, type TempoFazenda } from '../lib/painel';
 import type { NomeIcone } from '../componentes/ItemMenu';
 import type { NavPilha } from '../navegacao/rotas';
@@ -38,6 +39,9 @@ export default function Capa() {
   const [editando, setEditando] = useState(false);
   const [gravando, setGravando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
+  // V261: para os Produtores, a página abre com três retângulos: Dados Econômicos, Dados Financeiros e Sistema (fazendas e agendas)
+  const [resumos, setResumos] = useState(false);
+  const [mostrarSistema, setMostrarSistema] = useState(false);
   const dono = fazendas.some((f) => eDono(f.perfil));
   // V154: o Administrativo só tem Financeiro e Mais; o Escritório sem acesso ao financeiro não o vê (fica só com a sua fazenda)
   const escritorio = fazendas.some((f) => f.perfil === 'escritorio' && f.financeiro);
@@ -54,6 +58,7 @@ export default function Capa() {
       if (!lista.length) return;
       lerLogos(lista).then(setLogos).catch(() => setLogos({ produtorId: null, produtor: null, grupo: null, fazendas: {} }));
       lerUrgentes(agendas).then((u) => setAvisos(u.paraHoje)).catch(() => setAvisos({}));
+      vejoResumos().then(setResumos).catch(() => setResumos(false));
       // o tempo só das fazendas (o Particular não tem local)
       const soFaz = new Set(fazendas.filter((f) => f.tipo === 'fazenda').map((f) => f.id));
       const t = await Promise.all(lista.map((id) => (soFaz.has(id) ? tempoDaFazenda(id, forcar) : Promise.resolve(null))));
@@ -206,6 +211,17 @@ export default function Capa() {
 
       <Text style={estilos.data}>{hojeExtenso()}</Text>
 
+      {/* ===== V261: retângulos dos Produtores ===== */}
+      {resumos && (
+        <View style={[estilos.retangulos, width >= 700 && { flexDirection: 'row' }]}>
+          <Retangulo icone="trending-up" titulo="Dados Econômicos" detalhe="Resultado do período, estoques, rebanho e mercado" aoTocar={() => navegacao.navigate('DadosEconomicos')} />
+          <Retangulo icone="cash" titulo="Dados Financeiros" detalhe="Caixa, bancos, a receber, a pagar e financiamentos: vencidos, 7 e 30 dias" aoTocar={() => navegacao.navigate('DadosFinanceiros')} />
+          <Retangulo icone="apps" titulo="Sistema" detalhe={mostrarSistema ? 'Fazendas e agendas abertas abaixo' : 'Fazendas e agendas'} ativo={mostrarSistema} aoTocar={() => setMostrarSistema(!mostrarSistema)} />
+        </View>
+      )}
+
+      {(!resumos || mostrarSistema) && (
+      <>
       {/* ===== SISTEMAS: tocar abre o sistema; na caixinha da fazenda, já na fazenda escolhida ===== */}
       <Faixa titulo="SISTEMAS" />
       <View style={estilos.grade}>
@@ -280,6 +296,8 @@ export default function Capa() {
 
         </>
       )}
+      </>
+      )}
 
       <BotaoAtalho />
       {dono && <Botao titulo={editando ? 'Concluir' : 'Trocar as logos (proprietário e fazendas)'} tipo="texto" onPress={() => setEditando(!editando)} carregando={gravando} />}
@@ -302,6 +320,26 @@ function Faixa({ titulo }: { titulo: string }) {
     <View style={estilos.faixa} accessibilityRole="header">
       <Text style={estilos.faixaTexto}>{titulo}</Text>
     </View>
+  );
+}
+
+/** V261: retângulo grande da página de rosto (Dados Econômicos, Dados Financeiros, Sistema). */
+function Retangulo({ icone, titulo, detalhe, ativo, aoTocar }: { icone: NomeIcone; titulo: string; detalhe: string; ativo?: boolean; aoTocar: () => void }) {
+  return (
+    <Pressable
+      onPress={aoTocar}
+      accessibilityRole="button"
+      accessibilityLabel={titulo}
+      accessibilityHint={detalhe}
+      style={({ pressed }) => [estilos.retangulo, ativo && estilos.retanguloAtivo, pressed && { opacity: 0.8 }]}
+    >
+      <Ionicons name={icone} size={30} color={ativo ? '#FFFFFF' : cores.primaria} />
+      <View style={{ flex: 1 }}>
+        <Text style={[estilos.retanguloTitulo, ativo && { color: '#FFFFFF' }]}>{titulo}</Text>
+        <Text style={[estilos.retanguloDetalhe, ativo && { color: '#E8F2E8' }]} numberOfLines={2}>{detalhe}</Text>
+      </View>
+      <Ionicons name={ativo ? 'chevron-up' : 'chevron-forward'} size={22} color={ativo ? '#FFFFFF' : cores.textoSuave} />
+    </Pressable>
   );
 }
 
@@ -330,6 +368,11 @@ function Caixinha({ largura, icone, logo, nome, selo = 0, destaque, aoTocar, dic
 }
 
 const estilos = StyleSheet.create({
+  retangulos: { gap: 10 },
+  retangulo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 2, borderColor: cores.primaria, paddingVertical: 16, paddingHorizontal: 14, minHeight: 78 },
+  retanguloAtivo: { backgroundColor: cores.primaria },
+  retanguloTitulo: { fontSize: tam.texto + 2, fontWeight: '900', color: cores.primariaEscura },
+  retanguloDetalhe: { fontSize: tam.pequeno, color: cores.textoSuave },
   faixa: { backgroundColor: cores.primaria, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 14, marginBottom: -4 },
   faixaTexto: { color: '#FFFFFF', fontWeight: '900', fontSize: tam.texto, letterSpacing: 2, textAlign: 'center' },
   grade: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', gap: 10 },

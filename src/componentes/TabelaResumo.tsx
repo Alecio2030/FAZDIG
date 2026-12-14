@@ -9,7 +9,7 @@ export type LinhaTabela = { chave: string; rotulo: string; valores: (number | nu
  * V261: tabela de resumo (Dados Financeiros e Econômicos). A primeira coluna é o nome da linha; as outras, valores.
  * No celular estreito a tabela rola para o lado, com o nome da linha sempre à vista.
  */
-export default function TabelaResumo({ colunas, linhas }: { colunas: string[]; linhas: LinhaTabela[] }) {
+export default function TabelaResumo({ colunas, linhas, formato = formatarMoeda }: { colunas: string[]; linhas: LinhaTabela[]; formato?: (v: number) => string }) {
   const { width } = useWindowDimensions();
   const larguraRotulo = width < 520 ? 150 : 230;
   const larguraValor = width < 520 ? 118 : 140;
@@ -37,7 +37,7 @@ export default function TabelaResumo({ colunas, linhas }: { colunas: string[]; l
             <View key={l.chave} style={estilos.linha}>
               {l.valores.map((v, i) => (
                 <Text key={i} style={[estilos.cel, estilos.valor, { width: larguraValor }, l.total && estilos.total, v != null && v < 0 && estilos.negativo]}>
-                  {v == null ? '' : formatarMoeda(v)}
+                  {v == null ? '' : formato(v)}
                 </Text>
               ))}
             </View>

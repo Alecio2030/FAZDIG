@@ -7,6 +7,7 @@ import Aviso from './Aviso';
 import Botao from './Botao';
 import Campo from './Campo';
 import Escolha from './Escolha';
+import CepeaWidget from './CepeaWidget';
 import {
   ROTULO_UNIDADE, UFS, buscarMercadoAgora, lerMercado, precosParaUF, relacoesTroca, salvarPrecoInformado, textoIndice,
   type DadosMercado, type PrecoMercado,
@@ -160,6 +161,9 @@ export default function MercadoSecao() {
       <Text style={estilos.nota}>
         Conab: preço recebido pelo produtor, por semana (convertido do kg para a unidade). Sem preço no estado, vale o do estado vizinho. O preço que você informar vale mais que o da Conab. Conilon: Cooabriel (ou o informado em Agrícola › Cotação do conilon).
       </Text>
+
+      {/* ===== V264: quadro oficial do CEPEA ===== */}
+      <CepeaWidget />
 
       {/* ===== Índices ===== */}
       <Text style={estilos.subtitulo}>Indicadores (Banco Central)</Text>

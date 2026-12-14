@@ -18,6 +18,9 @@ import AcessosOperacoes, { ABAS_ACESSO, abasMarcadas, marcouFinanceiro, soCampo 
 import { Pressable } from 'react-native';
 import ConsultaUsuarios from './ConsultaUsuarios';
 import DefinirSenha from '../../componentes/DefinirSenha';
+import CampoData from '../../componentes/CampoData';
+import { diaMes, lerEncerramento, salvarEncerramento } from '../../lib/apuracao';
+import { dataValida, paraBanco } from '../../lib/datas';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -46,6 +49,9 @@ export default function UsuarioForm() {
   // V259: quem está usando (Master do sistema, Produtor Master, Produtor, Administrador) decide o que cadastra e em quem mexe
   const [papel, setPapel] = useState<Papel | null>(null);
   const adminSistema = papel === 'sistema';
+  // V260: com o Produtor Master define-se o encerramento do período de apuração (repete todo ano)
+  const [encerramento, setEncerramento] = useState<string | null>(null);
+  const [dataEncerramento, setDataEncerramento] = useState('');
 
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -62,6 +68,7 @@ export default function UsuarioForm() {
       try {
         const { data: meu } = await supabase.rpc('meu_papel_acesso');
         setPapel((meu as Papel) ?? (fazendaAtiva?.perfil === 'dono' ? 'produtor' : 'admin'));
+        if (meu === 'sistema') setEncerramento(await lerEncerramento().catch(() => null));
         const fz = await consulta<any[]>(supabase.from('fazendas').select('id, nome').eq('ativa', true).neq('tipo', 'particular').order('nome'));
         setOpcoesFazenda(fz.map((f) => ({ valor: f.id, rotulo: f.nome })));
         if (!emailEditado) {
@@ -131,6 +138,7 @@ export default function UsuarioForm() {
     if (!admin && liberado && Object.keys(acessos).length === 0) e.acessos = 'Marque pelo menos uma operação (Consulta ou Abre).';
     setErros(e);
     if (dono && e.fazendas) return setErro('Cadastre primeiro uma fazenda (Cadastros › Fazendas): o Produtor fica dono de todas.');
+    if (master && !encerramento && !dataValida(dataEncerramento)) e.encerramento = 'Informe a data do encerramento do período de apuração.';
     if (Object.keys(e).length) return setErro(e.acessos && Object.keys(e).length === 1 ? e.acessos : 'Confira os campos marcados em vermelho.');
 
     setSalvando(true);
@@ -160,6 +168,14 @@ export default function UsuarioForm() {
       p_acessos: admin ? null : acessos,
       p_master: master,
     });
+    if (!error && master && dataValida(dataEncerramento) && paraBanco(dataEncerramento) !== encerramento) {
+      try {
+        await salvarEncerramento(paraBanco(dataEncerramento)!);
+      } catch (x) {
+        setSalvando(false);
+        return setErro(`Acesso gravado, mas a data do encerramento não: ${traduzirErro(x)}`);
+      }
+    }
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     recarregarAgendas();
@@ -304,7 +320,16 @@ export default function UsuarioForm() {
         aoMudar={mudarPerfil}
       />
       {master ? (
-        <Text style={estilos.nota}>Produtor Master: o responsável pelo Grupo, um só. Dono de todas as fazendas, inclusive as cadastradas depois. Pode tudo: cadastra Produtores, Administradores e Usuários, e bloqueia ou exclui qualquer um deles.</Text>
+        <>
+          <Text style={estilos.nota}>Produtor Master: o responsável pelo Grupo, um só. Dono de todas as fazendas, inclusive as cadastradas depois. Pode tudo: cadastra Produtores, Administradores e Usuários, e bloqueia ou exclui qualquer um deles.</Text>
+          <Secao titulo="Período de apuração do resultado" />
+          <Text style={estilos.nota}>
+            {encerramento
+              ? `Encerra todo ano em ${diaMes(encerramento)}. Para mudar, informe outra data.`
+              : 'Nesta data encerra o período econômico (só as contas de resultado, grupos 3 e 4) e no dia seguinte abre o próximo. Repete todo ano.'}
+          </Text>
+          <CampoData rotulo={encerramento ? 'Encerramento do período' : 'Encerramento do período *'} valor={dataEncerramento} aoMudar={setDataEncerramento} erro={erros.encerramento} />
+        </>
       ) : dono ? (
         <Text style={estilos.nota}>Produtor: dono de todas as fazendas, inclusive as cadastradas depois. Pode tudo: cadastra Produtores, Administradores e Usuários, e bloqueia ou exclui Administradores e Usuários.</Text>
       ) : admin ? (

@@ -77,6 +77,7 @@ export type PilhaParams = {
   Parametros: undefined;
   /** V174: fechamento do mês: depreciação/exaustão lançadas sozinhas e pendências */
   FechamentoMes: undefined;
+  PeriodosApuracao: undefined;
   /** V226: Mais › Despesas a classificar (documento sem nota fiscal, por foto) */
   DespesasClassificar: undefined;
   /** V175: trato do dia dos lotes (gerado sozinho pela dieta; corrige-se só a exceção) */

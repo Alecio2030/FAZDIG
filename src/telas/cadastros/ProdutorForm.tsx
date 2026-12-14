@@ -15,6 +15,7 @@ import { listaCompradores } from '../../lib/documentos';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { cpfCnpjValido, formatarMoeda, mascaraCpfCnpj, mascaraTelefone, somenteDigitos } from '../../lib/formatos';
 import { montarNome } from '../../lib/genealogia';
+import { diaMes } from '../../lib/apuracao';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -46,6 +47,7 @@ export default function ProdutorForm() {
   const [erros, setErros] = useState<Record<string, string>>({});
   // início do sistema: o que é anterior a esta data entra como saldo de abertura (contrapartida no Patrimônio Líquido)
   const [inicioGravado, setInicioGravado] = useState<string | null>(null);
+  const [encerramento, setEncerramento] = useState<string | null>(null);
   const [inicio, setInicio] = useState('');
   const [previa, setPrevia] = useState<{ titulos: number; titulos_valor: number; financiamentos: number; financiamentos_saldo: number; baixas: number; baixas_valor: number } | null>(null);
   const [inicioOcupado, setInicioOcupado] = useState(false);
@@ -65,6 +67,7 @@ export default function ProdutorForm() {
         setEmail(d.email ?? '');
         setTelefone(d.telefone ?? '');
         setInicioGravado(d.data_inicio ?? null);
+        setEncerramento(d.apuracao_encerramento ?? null);
         setInicio(d.data_inicio ? doBanco(d.data_inicio) : '');
 
         const c = Array.isArray(d.criador) ? d.criador[0] : d.criador;
@@ -253,6 +256,13 @@ export default function ProdutorForm() {
       )}
       {!previa && <Botao titulo="Conferir o que muda" tipo="secundario" onPress={conferirInicio} carregando={inicioOcupado} />}
       {inicioGravado && !previa && <Botao titulo="Retirar o início do sistema" tipo="texto" onPress={() => gravarInicio(null)} />}
+
+      <Secao titulo="Período de apuração do resultado" />
+      <Text style={estilos.nota}>
+        {encerramento
+          ? `O resultado encerra todo ano em ${diaMes(encerramento)} (Financeiro › Períodos de apuração). Só o Produtor Master muda a data, encerra e reabre.`
+          : 'Ainda não definido. O Produtor Master informa a data do encerramento em Financeiro › Períodos de apuração.'}
+      </Text>
 
       <Secao titulo="Documentos de compra" />
       <Text style={estilos.nota}>

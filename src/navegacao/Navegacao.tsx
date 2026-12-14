@@ -58,6 +58,7 @@ import LancamentosConta from '../telas/financeiro/LancamentosConta';
 import RazaoConta from '../telas/financeiro/RazaoConta';
 import Parametros from '../telas/financeiro/Parametros';
 import FechamentoMes from '../telas/financeiro/FechamentoMes';
+import PeriodosApuracao from '../telas/financeiro/PeriodosApuracao';
 import DespesasClassificar from '../telas/financeiro/DespesasClassificar';
 import TratoDia from '../telas/rebanho/TratoDia';
 import ExportarContabilidade from '../telas/financeiro/ExportarContabilidade';
@@ -320,6 +321,7 @@ export default function Navegacao() {
             <Pilha.Screen name="RazaoConta" component={P(RazaoConta)} options={{ title: 'Razão da conta' }} />
             <Pilha.Screen name="Parametros" component={P(Parametros)} options={{ title: 'Parâmetros' }} />
             <Pilha.Screen name="FechamentoMes" component={P(FechamentoMes)} options={{ title: 'Fechamento do mês' }} />
+            <Pilha.Screen name="PeriodosApuracao" component={P(PeriodosApuracao)} options={{ title: 'Períodos de apuração' }} />
             <Pilha.Screen name="DespesasClassificar" component={P(DespesasClassificar)} options={{ title: 'Despesas a classificar' }} />
             <Pilha.Screen name="TratoDia" component={P(TratoDia)} options={{ title: 'Trato do dia' }} />
             <Pilha.Screen name="ExportarContabilidade" component={P(ExportarContabilidade)} options={{ title: 'Exportar para a contabilidade' }} />

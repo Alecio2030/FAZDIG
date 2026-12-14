@@ -6,7 +6,7 @@ import Resumo from '../../componentes/Resumo';
 import ResultadoBusca from '../../componentes/ResultadoBusca';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { semAcento } from '../../lib/codigos';
-import { ROTULO_NIVEL, ROTULO_PERFIL, agruparPorPessoa, situacaoTexto, type LinhaAcesso, type Pessoa, MODULOS_SISTEMA, eDono } from '../../lib/acessos';
+import { ROTULO_NIVEL, ROTULO_PAPEL, papelDaPessoa, agruparPorPessoa, situacaoTexto, type LinhaAcesso, type Pessoa, MODULOS_SISTEMA, eDono } from '../../lib/acessos';
 import type { NavPilha } from '../../navegacao/rotas';
 
 const MAXIMO = 30;
@@ -21,7 +21,7 @@ export default function ConsultaUsuarios() {
   useFocusEffect(
     useCallback(() => {
       consulta<LinhaAcesso[]>(supabase.rpc('listar_acessos'))
-        .then((l) => setPessoas(agruparPorPessoa(l)))
+        .then((l) => setPessoas(agruparPorPessoa(l).filter((p) => !p.excluido)))
         .catch((e) => setErro(traduzirErro(e)));
     }, []),
   );
@@ -55,7 +55,11 @@ export default function ConsultaUsuarios() {
             inativo={p.situacao === 'bloqueado'}
             linhas={[
               p.nome ? p.email : null,
-              p.cargo ? `${p.cargo}${p.acessos ? ` · ${Object.keys(p.acessos).length} operações liberadas` : ''}${p.financeiro ? ', vê o Financeiro' : ''}` : `${ROTULO_PERFIL[p.perfil] ?? p.perfil}, ${ROTULO_NIVEL[p.nivel] ?? p.nivel}${p.financeiro ? ', vê o Financeiro' : ', sem o Financeiro'}`,
+              p.cargo && !eDono(p.perfil)
+                ? `Usuário · ${p.cargo}${p.acessos ? ` · ${Object.keys(p.acessos).length} operações liberadas` : ''}${p.financeiro ? ', vê o Financeiro' : ''}`
+                : eDono(p.perfil)
+                  ? ROTULO_PAPEL[papelDaPessoa(p)]
+                  : `Usuário, ${ROTULO_NIVEL[p.nivel] ?? p.nivel}${p.financeiro ? ', vê o Financeiro' : ', sem o Financeiro'}`,
               p.fazendas.length ? p.fazendas.join(', ') : null,
               p.modulos && !eDono(p.perfil) ? `Abre: ${['Início', ...MODULOS_SISTEMA.filter((m) => p.modulos!.includes(m.valor)).map((m) => m.rotulo), ...(p.financeiro ? ['Financeiro'] : [])].join(', ')}` : null,
               situacaoTexto(p),

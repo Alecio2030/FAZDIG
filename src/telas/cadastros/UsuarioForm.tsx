@@ -13,7 +13,7 @@ import Secao from '../../componentes/Secao';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
 import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
-import { SUGESTOES_PERFIL, agruparPorPessoa, eDono, nivelOperacao, situacaoTexto, type LinhaAcesso, type MapaAcessos, type Pessoa } from '../../lib/acessos';
+import { ROTULO_PAPEL, SUGESTOES_PERFIL, agruparPorPessoa, eDono, nivelOperacao, papelDaPessoa, podeBloquear, podeMexer, situacaoTexto, tiposQueCadastra, type LinhaAcesso, type MapaAcessos, type Papel, type Pessoa } from '../../lib/acessos';
 import AcessosOperacoes, { ABAS_ACESSO, abasMarcadas, marcouFinanceiro, soCampo } from '../../componentes/AcessosOperacoes';
 import { Pressable } from 'react-native';
 import ConsultaUsuarios from './ConsultaUsuarios';
@@ -43,8 +43,9 @@ export default function UsuarioForm() {
   const [agendas, setAgendas] = useState<string[]>([]);
   const [agendasMexidas, setAgendasMexidas] = useState(false);
   const [pessoa, setPessoa] = useState<Pessoa | null>(null);
-  // administrador do sistema: é o único que cadastra o Produtor (dono)
-  const [adminSistema, setAdminSistema] = useState(false);
+  // V259: quem está usando (Master do sistema, Produtor Master, Produtor, Administrador) decide o que cadastra e em quem mexe
+  const [papel, setPapel] = useState<Papel | null>(null);
+  const adminSistema = papel === 'sistema';
 
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -59,9 +60,8 @@ export default function UsuarioForm() {
     if (!souDono) return setCarregando(false);
     (async () => {
       try {
-        const { data: adm } = await supabase.rpc('e_admin_sistema');
-        const souAdm = adm === true;
-        setAdminSistema(souAdm);
+        const { data: meu } = await supabase.rpc('meu_papel_acesso');
+        setPapel((meu as Papel) ?? (fazendaAtiva?.perfil === 'dono' ? 'produtor' : 'admin'));
         const fz = await consulta<any[]>(supabase.from('fazendas').select('id, nome').eq('ativa', true).neq('tipo', 'particular').order('nome'));
         setOpcoesFazenda(fz.map((f) => ({ valor: f.id, rotulo: f.nome })));
         if (!emailEditado) {
@@ -73,9 +73,7 @@ export default function UsuarioForm() {
           if (p) {
             setNome(p.nome ?? '');
             setEmail(p.email);
-            if (p.perfil === 'dono' || p.perfil === 'admin') {
-              if (p.perfil !== 'dono' || souAdm) setPerfil([p.perfil]);
-            } else setPerfil(['usuario']);
+            setPerfil([p.master ? 'master' : p.perfil === 'dono' || p.perfil === 'admin' ? p.perfil : 'usuario']);
             setCargo(p.cargo ?? '');
             // cadastro anterior à V250: marca as operações pela regra antiga (por aba)
             setAcessos(p.acessos ?? mapaDaRegraAntiga(p));
@@ -112,12 +110,13 @@ export default function UsuarioForm() {
   function mudarPerfil(v: string[]) {
     setPerfil(v);
     // o Produtor é dono de todas as fazendas
-    if (v[0] === 'dono') setFazendas(opcoesFazenda.map((f) => f.valor));
+    if (v[0] === 'dono' || v[0] === 'master') setFazendas(opcoesFazenda.map((f) => f.valor));
   }
 
   const nomesSuas = opcoesFazenda.filter((f) => fazendas.includes(f.valor)).map((f) => f.rotulo);
 
-  const dono = perfil[0] === 'dono';
+  const master = perfil[0] === 'master';
+  const dono = perfil[0] === 'dono' || master;
   const admin = perfil[0] === 'admin' || dono;
   const fazendasSalvar = dono ? opcoesFazenda.map((f) => f.valor) : fazendas;
 
@@ -159,6 +158,7 @@ export default function UsuarioForm() {
       p_modulos: admin ? null : abasMarcadas(acessos).filter((a) => a !== 'financeiro'),
       p_cargo: admin ? null : cargo.trim(),
       p_acessos: admin ? null : acessos,
+      p_master: master,
     });
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
@@ -169,11 +169,12 @@ export default function UsuarioForm() {
       navegacao.goBack();
       return;
     }
+    const tipoDono = master ? 'Produtor Master' : 'Produtor';
     navegacao.replace('UsuarioForm', {
       aviso: dono
         ? situacao === 'liberado'
-          ? `${nome.trim()} cadastrado como Produtor (dono) de todas as fazendas. Na próxima vez que entrar, já libera os demais usuários em Mais › Usuários e acessos.`
-          : `${nome.trim()} cadastrado como Produtor (dono) com o e-mail ${mail}. Peça para ele entrar no app e tocar em "Criar conta" usando exatamente este e-mail. Depois ele mesmo libera os demais usuários em Mais › Usuários e acessos.`
+          ? `${nome.trim()} cadastrado como ${tipoDono} de todas as fazendas. Na próxima vez que entrar, já libera os demais usuários em Mais › Usuários e acessos.`
+          : `${nome.trim()} cadastrado como ${tipoDono} com o e-mail ${mail}. Peça para ele entrar no app e tocar em "Criar conta" usando exatamente este e-mail. Depois ele mesmo libera os demais usuários em Mais › Usuários e acessos.`
         : situacao === 'liberado'
           ? `Acesso de ${nome.trim()} liberado. Na próxima vez que entrar no app, já vai ver as fazendas.`
           : `Acesso de ${nome.trim()} liberado para ${mail}. Peça para a pessoa entrar no app e tocar em "Criar conta" usando exatamente este e-mail. O acesso é liberado sozinho no primeiro login.`,
@@ -193,6 +194,28 @@ export default function UsuarioForm() {
         },
       },
     ]);
+  }
+
+  function excluir() {
+    const quem = nome.trim() || email;
+    Alert.alert(
+      'Excluir acesso',
+      `Excluir o acesso de ${quem}? A pessoa não entra mais no sistema e sai da lista de usuários. O que ela lançou continua guardado (e aparece na Auditoria com o nome dela). Se precisar, é só cadastrar o e-mail de novo.`,
+      [
+        { text: 'Voltar', style: 'cancel' },
+        {
+          text: 'Excluir',
+          style: 'destructive',
+          onPress: async () => {
+            setSalvando(true);
+            const { error } = await supabase.rpc('excluir_acesso', { p_email: email });
+            setSalvando(false);
+            if (error) setErro(traduzirErro(error));
+            else navegacao.goBack();
+          },
+        },
+      ],
+    );
   }
 
   if (carregando) {
@@ -222,13 +245,22 @@ export default function UsuarioForm() {
     );
   }
 
-  // O próprio dono (ou outro dono) não é alterado por aqui.
-  if (pessoa && (pessoa.souEu || (pessoa.perfil === 'dono' && !adminSistema))) {
+  // V259: o próprio acesso não é alterado por aqui; quem está acima de você também não.
+  const papelAlvo = pessoa ? papelDaPessoa(pessoa) : null;
+  if (pessoa && (pessoa.souEu || !podeMexer(papel, papelAlvo))) {
+    const quemMexe = papelAlvo === 'master' ? 'o Master do sistema' : papelAlvo === 'produtor' ? 'o Produtor Master' : 'o Produtor';
     return (
       <Tela>
         <Text style={estilos.nome}>{pessoa.nome ?? pessoa.email}</Text>
         <Text style={estilos.nota}>{pessoa.email}</Text>
-        <Aviso tipo="info" texto={pessoa.souEu ? `Você, com acesso a: ${pessoa.fazendas.join(', ')}. O seu próprio acesso não é alterado por aqui.` : `Dono do sistema, com acesso completo a: ${pessoa.fazendas.join(', ')}. Este acesso não é alterado por aqui.`} />
+        <Aviso
+          tipo="info"
+          texto={
+            pessoa.souEu
+              ? `Você (${ROTULO_PAPEL[papel ?? 'usuario']}), com acesso a: ${pessoa.fazendas.join(', ')}. O seu próprio acesso não é alterado por aqui.`
+              : `${ROTULO_PAPEL[papelAlvo ?? 'usuario']}, com acesso a: ${pessoa.fazendas.join(', ') || 'nenhuma fazenda'}. Este acesso só é alterado por ${quemMexe}.`
+          }
+        />
         {pessoa.souEu && <DefinirSenha email={pessoa.email} eu />}
       </Tela>
     );
@@ -242,7 +274,7 @@ export default function UsuarioForm() {
       {!emailEditado && !params?.aviso && adminSistema && (
         <Aviso
           tipo="info"
-          texto='Para começar, cadastre o Produtor: tipo de acesso "Produtor (dono)" com o e-mail dele. Ele fica dono de todas as fazendas e, depois, ele mesmo libera o escritório, os gerentes e os funcionários.'
+          texto='Para começar, cadastre o Produtor Master com o e-mail dele. Ele fica dono de todas as fazendas e, depois, ele mesmo cadastra os outros Produtores, os Administradores e os Usuários.'
         />
       )}
       {!emailEditado && !params?.aviso && !adminSistema && (
@@ -267,14 +299,16 @@ export default function UsuarioForm() {
       />
       <Escolha
         rotulo="Tipo de acesso"
-        opcoes={[...(adminSistema ? [{ valor: 'dono', rotulo: 'Produtor (dono)' }] : []), { valor: 'admin', rotulo: 'Administrador' }, { valor: 'usuario', rotulo: 'Usuário' }]}
+        opcoes={tiposQueCadastra(papel)}
         valor={perfil}
         aoMudar={mudarPerfil}
       />
-      {dono ? (
-        <Text style={estilos.nota}>Produtor (dono): dono de todas as fazendas, inclusive as que forem cadastradas depois. Vê e faz tudo, abre a agenda do Produtor e libera e bloqueia os acessos de todos.</Text>
+      {master ? (
+        <Text style={estilos.nota}>Produtor Master: o responsável pelo Grupo, um só. Dono de todas as fazendas, inclusive as cadastradas depois. Pode tudo: cadastra Produtores, Administradores e Usuários, e bloqueia ou exclui qualquer um deles.</Text>
+      ) : dono ? (
+        <Text style={estilos.nota}>Produtor: dono de todas as fazendas, inclusive as cadastradas depois. Pode tudo: cadastra Produtores, Administradores e Usuários, e bloqueia ou exclui Administradores e Usuários.</Text>
       ) : admin ? (
-        <Text style={estilos.nota}>Administrador: vê e faz tudo nas fazendas marcadas, como o dono. Libera e bloqueia acessos, vê o Financeiro, consulta a Auditoria (quem lançou) e faz a cópia de segurança. Abre também a agenda do Produtor.</Text>
+        <Text style={estilos.nota}>Administrador: vê e faz tudo nas fazendas marcadas. Cadastra os Usuários e marca os acessos deles; não bloqueia nem exclui ninguém (isso é com o Produtor). Vê o Financeiro, a Auditoria e faz a cópia de segurança.</Text>
       ) : (
         <>
           <Campo rotulo="Nome do perfil *" value={cargo} onChangeText={setCargo} autoCapitalize="words" erro={erros.cargo} ajuda="Como a pessoa aparece no sistema: Gerente, Capataz, Vaqueiro, Veterinário..." />
@@ -328,7 +362,7 @@ export default function UsuarioForm() {
         </>
       )}
 
-      {emailEditado && pessoa?.situacao !== 'convite' && (
+      {emailEditado && pessoa?.situacao !== 'convite' && podeBloquear(papel) && (
         <Interruptor
           rotulo="Acesso liberado"
           descricao={liberado ? 'Pode entrar nas fazendas marcadas.' : 'Bloqueado: não entra em nenhuma fazenda. O que ela lançou continua guardado.'}
@@ -338,7 +372,8 @@ export default function UsuarioForm() {
       )}
 
       <Botao titulo={emailEditado ? 'Salvar alterações' : 'Liberar acesso'} onPress={salvar} carregando={salvando} />
-      {pessoa?.situacao === 'convite' && <Botao titulo="Cancelar liberação" tipo="perigo" onPress={removerPendente} />}
+      {pessoa?.situacao === 'convite' && !podeBloquear(papel) && <Botao titulo="Cancelar liberação" tipo="perigo" onPress={removerPendente} />}
+      {pessoa && podeBloquear(papel) && <Botao titulo="Excluir acesso" tipo="perigo" onPress={excluir} carregando={salvando} />}
       {pessoa && pessoa.situacao !== 'convite' && <DefinirSenha email={pessoa.email} nome={pessoa.nome} />}
     </Tela>
   );

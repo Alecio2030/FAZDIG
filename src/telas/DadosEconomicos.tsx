@@ -6,6 +6,7 @@ import Tela from '../componentes/Tela';
 import Aviso from '../componentes/Aviso';
 import Secao from '../componentes/Secao';
 import TabelaResumo from '../componentes/TabelaResumo';
+import MercadoSecao from '../componentes/MercadoSecao';
 import { ROTULO_CATEGORIA, lerEstoques, lerResultadoAberto, linhasRebanho, type LinhaResultado, type ResumoEstoques } from '../lib/resumos';
 import { traduzirErro } from '../lib/supabase';
 import { doBanco } from '../lib/datas';
@@ -15,7 +16,7 @@ import { cores, tam } from '../tema';
 /**
  * Dados Econômicos (página de rosto, só para os Produtores). V261: resultado do período em aberto.
  * V262: estoque da produção (café por espécie, valorizado pela cotação, e outras culturas), rebanho próprio por faixa e insumos.
- * O mercado (preços, índices, dólar e relações de troca) vem na próxima versão.
+ * V263: mercado (preços Conab/Cooabriel/informados, índices do Banco Central, dólar PTAX e relações de troca) em MercadoSecao.
  */
 export default function DadosEconomicos() {
   const [linhas, setLinhas] = useState<LinhaResultado[] | null>(null);
@@ -170,7 +171,7 @@ export default function DadosEconomicos() {
         </>
       )}
 
-      <Aviso tipo="info" texto="Na próxima versão: preços (Conab, Cooabriel), índices do Banco Central (Selic, CDI, IPCA, INPC, IGP-M), dólar e relações de troca." />
+      <MercadoSecao />
     </Tela>
   );
 }

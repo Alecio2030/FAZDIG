@@ -793,7 +793,14 @@ export default function AnimalForm() {
   const blocoPesos = id && (
     <>
       <Secao titulo="Pesos do animal" />
-      <PesosAnimal animalId={id} />
+      <PesosAnimal
+        animalId={id}
+        aoMudar={(u) => {
+          // V269: o campo Peso acompanha o último peso, se não foi mexido
+          if (!pesoMudou) muda('peso', numeroParaCampo(u.kg));
+          setPesoOriginal(u);
+        }}
+      />
     </>
   );
 

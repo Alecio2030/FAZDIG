@@ -94,3 +94,7 @@ Leia antes de mexer no código. Estas regras foram definidas pelo dono do sistem
 ## Próximas frentes já decididas
 
 Voz em todas as telas (depois do pente-fino), funcionamento offline, LCDPR, NF-e, GTA, entrada por foto e voz pelo WhatsApp, venda por módulos (financeiro básico e completo).
+  - **V266 – datas e pesagens**: a **data de entrada** no lote (movimentação) é separada da **data do peso** (`data_peso` em `confinamento_incluir_animais`); no lote novo os animais entram na data do lote. Alterar depois: entrada = `confinamento_alterar_entrada` (todos de uma data ou alguns brincos; `DataEntradaLote.tsx`), pesagem do lote = `lote_alterar_data_pesagem` (tocar na data; os pesos dos animais do dia vão junto). Pesar = `PesagemConfinamento.tsx` + `confinamento_pesar` (pesagem, Excel, foto ou um a um; inicial ou nova; na mesma data soma com o já lançado). `conf_refazer_inicial` refaz o peso inicial do lote pela soma dos animais quando todos têm peso naquela data.
+  - **V266 – cadastro do animal**: Propriedade (próprio/de parceiro) em `AnimalForm`, lida por `animal_propriedade`; travada quando está numa parceria aberta. No lote de confinamento, o animal novo já vem com o dono e a data do lote. Escore em branco no animal mostra o do lote.
+  - **V266 – idade**: lote misto aceita a faixa (GTA); informada por "+ 36 meses" aparece assim nas consultas. "Aplicar aos animais" só leva o que mudou e **nunca campo em branco**.
+  - **V266 – ordem**: listas de animais do lote por sexo (machos, fêmeas) e nº do brinco (`compararBrinco`).

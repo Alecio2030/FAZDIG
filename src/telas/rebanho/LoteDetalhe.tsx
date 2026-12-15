@@ -33,6 +33,7 @@ export default function LoteDetalhe() {
   const [operacoes, setOperacoes] = useState<string[]>([]);
   const [porSexo, setPorSexo] = useState({ M: 0, F: 0 }); // V265: lote com machos e fêmeas
   const [versao, setVersao] = useState(0);
+  const [idades, setIdades] = useState<string | null>(null); // V266: idade dos animais, quando o lote não tem uma só
   // V221: dieta do lote e o que já foi servido
   const [trato, setTrato] = useState<any>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -63,6 +64,11 @@ export default function LoteDetalhe() {
             const { count: machos } = await supabase.from('animais').select('id', { count: 'exact', head: true }).eq('lote_id', params.id).eq('situacao', 'ativo').eq('sexo', 'M');
             setPorSexo({ M: machos ?? 0, F: (count ?? 0) - (machos ?? 0) });
           }
+          if (!x.nascimento_ref && count) {
+            const an = await consulta<any[]>(supabase.from('animais').select('data_nascimento, nascimento_aproximado').eq('lote_id', params.id).eq('situacao', 'ativo').not('data_nascimento', 'is', null).order('data_nascimento', { ascending: false }).limit(1000));
+            const r = [...new Set(an.map((a) => idadeRotulo(a.data_nascimento, a.nascimento_aproximado)).filter(Boolean))];
+            setIdades(!r.length ? null : r.length === 1 ? r[0]! : `de ${r[0]} a ${r[r.length - 1]}`);
+          } else setIdades(null);
           supabase.rpc('resumo_trato_lote', { p_lote: params.id }).then(({ data: rt }) => setTrato(rt ?? null));
           // De onde vieram os animais (lote formado de outros lotes)
           if (x.origem === 'outros_lotes') {
@@ -158,7 +164,7 @@ export default function LoteDetalhe() {
       <Dado rotulo="Controle individual" valor={l.controle_individual ? 'Sim' : 'Não'} />
       <Dado rotulo="Quantidade" valor={`${formatarNumero(cabecas)} cab.`} />
       <Dado rotulo="Sexo" valor={l.sexo === 'M' ? 'Machos' : l.sexo === 'F' ? 'Fêmeas' : `${formatarNumero(porSexo.M)} ${porSexo.M === 1 ? 'macho' : 'machos'} e ${formatarNumero(porSexo.F)} ${porSexo.F === 1 ? 'fêmea' : 'fêmeas'}`} />
-      <Dado rotulo="Idade" valor={idadeRotulo(l.nascimento_ref, l.nascimento_aproximado)} />
+      <Dado rotulo="Idade" valor={idadeRotulo(l.nascimento_ref, l.nascimento_aproximado) ?? idades} />
       <Dado rotulo="Raça" valor={l.raca?.nome} />
       <Dado rotulo="Ferro" valor={l.ferro_por_animal ? 'Por animal' : l.ferro?.descricao} />
       <Dado rotulo="Escore" valor={l.ecc != null ? String(l.ecc) : null} />

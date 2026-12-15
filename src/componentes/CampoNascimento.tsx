@@ -51,15 +51,19 @@ type Props = {
   rotuloMeses?: string;
   /** V162: com o sexo, aparece a opção "Pela faixa" (as faixas da GTA mudam com o sexo) */
   sexo?: Sexo | null;
+  /** V266: lote de machos e fêmeas: uma faixa só para os dois */
+  misto?: boolean;
 };
 
 /** Nascimento por data exata ou pela idade em meses (vira um mês de referência). */
-export default function CampoNascimento({ rotulo = 'Nascimento', valor, aoMudar, baseIso, erro, rotuloMeses = 'Idade na entrada, em meses', sexo }: Props) {
+export default function CampoNascimento({ rotulo = 'Nascimento', valor, aoMudar, baseIso, erro, rotuloMeses = 'Idade na entrada, em meses', sexo, misto }: Props) {
   const lido = lerNascimento(valor, baseIso);
   const idadeHoje = lido.iso ? idadeTexto(lido.iso) : null;
   // trocou o sexo: a faixa escolhida (que é de um sexo) deixa de valer
   useEffect(() => {
-    if (valor.modo === 'faixa' && valor.faixa && sexo && valor.faixa[0] !== sexo) aoMudar({ ...valor, faixa: '' });
+    if (valor.modo !== 'faixa' || !valor.faixa || !sexo || valor.faixa[0] === sexo) return;
+    const mesma = `${sexo}${valor.faixa.slice(1)}`; // V266: a mesma faixa existe no outro sexo: mantém
+    aoMudar({ ...valor, faixa: faixaPorChave(mesma) ? mesma : '' });
   }, [sexo, valor, aoMudar]);
   const mesesHoje = lido.iso ? Math.max(0, mesesEntre(lido.iso, hojeBanco())) : null;
   const faixaHoje = sexo && mesesHoje !== null ? faixaDaIdade(sexo, mesesHoje) : null;
@@ -77,11 +81,11 @@ export default function CampoNascimento({ rotulo = 'Nascimento', valor, aoMudar,
         aoMudar={(v) => aoMudar({ ...valor, modo: v[0] as ValorNascimento['modo'] })}
       />
       {valor.modo === 'faixa' ? (
-        sexo ? (
+        sexo || misto ? (
           <Escolha
-            rotulo={`Faixa de idade na entrada (${nomeSexo(sexo).toLowerCase()})`}
-            opcoes={FAIXAS_IDADE[sexo].map((f) => ({ valor: chaveFaixa(f), rotulo: f.rotulo }))}
-            valor={valor.faixa ? [valor.faixa] : []}
+            rotulo={`Faixa de idade na entrada (${sexo ? nomeSexo(sexo).toLowerCase() : 'machos e fêmeas'})`}
+            opcoes={FAIXAS_IDADE[sexo ?? 'F'].map((f) => ({ valor: chaveFaixa(f), rotulo: f.rotulo }))}
+            valor={valor.faixa ? [sexo ? valor.faixa : `F${valor.faixa.slice(1)}`] : []}
             aoMudar={(v) => aoMudar({ ...valor, faixa: v[0] })}
             erro={erro}
           />

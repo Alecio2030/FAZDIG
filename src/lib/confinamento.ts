@@ -1,7 +1,7 @@
 // V265 · Lote de confinamento: fase (Adaptação ou Fechado) e a lista de animais que vem por foto, pesagem ou Excel.
 import { supabase } from './supabase';
 import { diasEntre } from './lotes';
-import { mesesAtras } from './rebanho';
+import { compararBrinco, mesesAtras } from './rebanho';
 import { lerNumero, numeroParaCampo } from './formatos';
 import { hojeBanco } from './datas';
 import type { AnimalLido, Sexo } from './planilhaGado';
@@ -210,7 +210,7 @@ export async function lerFotoGado(base64: string, formato: string): Promise<{ an
 
 /** Um animal do confinamento, como vem do banco (confinamento_animais). */
 export type AnimalConf = {
-  id: string; brinco: string | null; numero: number; sexo: Sexo | null; raca: string | null; meses: number | null; escore: number | null;
+  id: string; brinco: string | null; numero: number; sexo: Sexo | null; raca: string | null; meses: number | null; aprox?: boolean | null; escore: number | null;
   peso: number | null; peso_data: string | null; lote: string; dono: string | null; dono_nome: string | null; parceria: number | null;
   no_lote_desde: string | null; motivo: string | null; conf_desde: string | null; dias_conf: number | null; hospital: number | null;
   peso_ini: number | null; gmd: number | null; volta: { id: string; numero: number; prefixo: string | null } | null;
@@ -220,7 +220,9 @@ const nn = (v: unknown) => (v == null ? null : Number(v));
 export async function lerAnimaisConf(fazendaId: string, loteId?: string | null, custos = false): Promise<AnimalConf[]> {
   const { data, error } = await supabase.rpc('confinamento_animais', { p_fazenda: fazendaId, p_lote: loteId ?? null, p_custos: custos });
   if (error) throw error;
-  return ((data ?? []) as any[]).map((a) => ({ ...a, escore: nn(a.escore), peso: nn(a.peso), peso_ini: nn(a.peso_ini), gmd: nn(a.gmd), dieta: nn(a.dieta), dieta_cobrada: nn(a.dieta_cobrada), medicamentos: nn(a.medicamentos) }));
+  return ((data ?? []) as any[]).map((a) => ({ ...a, escore: nn(a.escore), peso: nn(a.peso), peso_ini: nn(a.peso_ini), gmd: nn(a.gmd), dieta: nn(a.dieta), dieta_cobrada: nn(a.dieta_cobrada), medicamentos: nn(a.medicamentos) })).sort(compararBrinco);
 }
+/** V266: idade como foi informada: pela última faixa = "+ 36"; senão, os meses. */
+export const textoMeses = (a: { meses: number | null; aprox?: boolean | null }) => (a.meses == null ? '–' : a.aprox && a.meses > 36 ? '+ 36' : String(a.meses));
 export const nomeAnimal = (a: { brinco: string | null; numero: number }) => a.brinco || `nº ${a.numero}`;
 export const MOTIVOS_TROCA: Record<string, string> = { apartacao: 'formação de lotes', readaptacao: 'readaptação', hospital: 'hospital', alta: 'alta do hospital', fechamento: 'lote fechado', troca: 'troca de lote' };

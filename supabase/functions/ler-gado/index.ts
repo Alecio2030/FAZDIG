@@ -33,7 +33,7 @@ Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem crases, nes
 Regras:
 - Uma entrada por animal, na ordem do papel. Copie os números do brinco dígito a dígito, com as letras e os zeros à esquerda.
 - "sexo": M = macho, boi, garrote, bezerro, touro, novilho; F = fêmea, vaca, novilha, bezerra. Se a folha inteira for de um sexo só (no título), use para todos.
-- "idade_meses": idade em meses; "2 anos" = 24; numa faixa ("13 a 24 meses") use o meio (18). Se houver data de nascimento, preencha "nascimento" e deixe a idade null.
+- "idade_meses": idade em meses; "2 anos" = 24; numa faixa ("13 a 24 meses") use o meio (18); "+36 meses" ou "acima de 36" = 43. Se houver data de nascimento, preencha "nascimento" e deixe a idade null.
 - "peso": quilos, com ponto decimal (312,5 vira 312.5). Se a coluna estiver em arrobas, deixe null e avise em "duvidas".
 - "raca": a raça ou o cruzamento como está escrito. "escore": escore corporal de 1 a 5, se houver coluna para isso.
 - "data": a data escrita no papel, se houver (dd/mm/aaaa vira aaaa-mm-dd).

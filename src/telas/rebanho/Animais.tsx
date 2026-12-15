@@ -11,7 +11,7 @@ import Aviso from '../../componentes/Aviso';
 import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { formatarNumero } from '../../lib/formatos';
-import { CATEGORIAS, ROTULO_SITUACAO, codigoLote, idadeRotulo, identAnimal, nomeLote } from '../../lib/rebanho';
+import { CATEGORIAS, ROTULO_SITUACAO, codigoLote, compararBrinco, idadeRotulo, identAnimal, nomeLote } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -123,6 +123,7 @@ export default function Animais() {
         if (/^\d+$/.test(termo)) partes.unshift(`numero_interno.eq.${termo}`);
         q = q.or(partes.join(','));
       }
+      if (filtro?.tipo === 'lote') return q.order('numero_interno').range(0, 999); // V266: o lote vem inteiro, para ordenar por sexo e brinco
       return q.order('numero_interno').range(inicio, inicio + PAGINA - 1);
     },
     [fid, filtro, termo],
@@ -133,12 +134,14 @@ export default function Animais() {
     setErro(null);
     try {
       const dados = await consulta<any[]>(montarConsulta(0));
-      setItens(dados.map((a) => ({ ...a, raca: um(a.raca), lote: um(a.lote) })));
-      setTemMais(dados.length === PAGINA);
+      const lista = dados.map((a) => ({ ...a, raca: um(a.raca), lote: um(a.lote) }));
+      const doLote = filtro?.tipo === 'lote';
+      setItens(doLote ? lista.sort(compararBrinco) : lista);
+      setTemMais(!doLote && dados.length === PAGINA);
     } catch (e) {
       setErro(traduzirErro(e));
     }
-  }, [fid, listando, montarConsulta]);
+  }, [fid, listando, montarConsulta, filtro]);
 
   async function mostrarMais() {
     if (!itens) return;

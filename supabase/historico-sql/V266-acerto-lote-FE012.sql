@@ -1,0 +1,5 @@
+-- V266 · Acerto pedido pelo dono no lote FE 012 da Fazenda Pau Gigante (15/12/2026). JÁ RODADO; só registro, não rodar em outro banco.
+-- Antes: entrada dos 101 importados e pesos dos 105 animais em 15/12/2026 (dia da importação); 4 cadastrados um a um (222, 33, 34, 35) sem dono;
+--        104 sem data de nascimento (apagada por falha da tela: "Pela faixa" num lote misto); escore só no lote (2);
+--        peso inicial 28.905 kg / 286,19 kg (101 animais) marcado com 105 cabeças.
+-- Depois: entrada e pesos em 15/09/2026 (data do lote); os 4 do parceiro do lote; nascimento 02/2023 (+ 36 meses); escore 2; peso inicial 30.550 kg / 290,95 kg (105).

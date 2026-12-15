@@ -1,5 +1,7 @@
 // Listas e textos do rebanho usados em várias telas.
 
+import { hojeBanco } from './datas';
+
 export const SEXOS = [
   { valor: 'F', rotulo: 'Fêmea' },
   { valor: 'M', rotulo: 'Macho' },
@@ -55,6 +57,18 @@ export function mesesEntre(deIso: string, ateIso: string): number {
   return (a2 - a1) * 12 + (m2 - m1);
 }
 
+/** V266: ordem das listas do lote: machos e depois fêmeas, cada um pelo número do brinco (2 antes de 10); sem brinco no fim. */
+type ParaOrdenar = { sexo?: string | null; brinco?: string | null; numero?: number | null; numero_interno?: number | null };
+export function compararBrinco(a: ParaOrdenar, b: ParaOrdenar): number {
+  const sx = (x: ParaOrdenar) => (x.sexo?.trim() === 'M' ? 0 : x.sexo?.trim() === 'F' ? 1 : 2);
+  return (
+    sx(a) - sx(b) ||
+    Number(!a.brinco) - Number(!b.brinco) ||
+    (a.brinco ?? '').localeCompare(b.brinco ?? '', 'pt-BR', { numeric: true }) ||
+    (a.numero ?? a.numero_interno ?? 0) - (b.numero ?? b.numero_interno ?? 0)
+  );
+}
+
 /** "10/2025" */
 export function mesAno(iso?: string | null): string {
   const m = /^(\d{4})-(\d{2})/.exec(iso ?? '');
@@ -65,6 +79,8 @@ export function mesAno(iso?: string | null): string {
 export function idadeRotulo(nascimento?: string | null, aproximado?: boolean): string | null {
   const t = idadeTexto(nascimento);
   if (!t) return null;
+  // V266: informado pela última faixa da GTA: mostra a faixa, não uma idade exata que ninguém informou
+  if (aproximado && mesesEntre(nascimento!, hojeBanco()) > 36) return '+ 36 meses';
   return aproximado ? `${t} (aprox.)` : t;
 }
 

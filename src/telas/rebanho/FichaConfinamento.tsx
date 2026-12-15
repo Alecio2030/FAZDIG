@@ -4,7 +4,7 @@ import Aviso from '../../componentes/Aviso';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { doBanco } from '../../lib/datas';
 import { formatarMoeda, formatarNumero } from '../../lib/formatos';
-import { MOTIVOS_TROCA, lerAnimaisConf, nomeAnimal, type AnimalConf } from '../../lib/confinamento';
+import { MOTIVOS_TROCA, lerAnimaisConf, nomeAnimal, textoMeses, type AnimalConf } from '../../lib/confinamento';
 import { ROTULO_MOV, type TipoMov } from '../../lib/movimentacoes';
 import { cores, tam } from '../../tema';
 
@@ -70,7 +70,7 @@ export function FichaAnimais({ fazendaId, loteId, versao = 0 }: { fazendaId: str
               <Text style={[estilos.m, { fontWeight: '700' }]}>{nomeAnimal(a)}</Text>
               <Text style={estilos.p}>{a.sexo ?? VAZIO}</Text>
               <Text style={estilos.g}>{a.raca ?? VAZIO}</Text>
-              <Text style={estilos.p}>{a.meses ?? VAZIO}</Text>
+              <Text style={estilos.p}>{textoMeses(a)}</Text>
               <Text style={estilos.p}>{a.escore ?? VAZIO}</Text>
               <Text style={estilos.g}>{a.dono ? a.dono_nome ?? 'Parceiro' : 'Próprio'}</Text>
               <Text style={estilos.m}>{doBanco(a.no_lote_desde) || VAZIO}</Text>

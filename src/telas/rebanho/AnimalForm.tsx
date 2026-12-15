@@ -7,6 +7,7 @@ import Tela from '../../componentes/Tela';
 import Campo from '../../componentes/Campo';
 import CampoData from '../../componentes/CampoData';
 import CampoSugestao from '../../componentes/CampoSugestao';
+import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import CampoGenitor, { type Genitor } from '../../componentes/CampoGenitor';
 import CriadorRapido from '../../componentes/CriadorRapido';
 import CampoNascimento, { NASCIMENTO_VAZIO, lerNascimento, nascimentoDoBanco, type ValorNascimento } from '../../componentes/CampoNascimento';
@@ -46,6 +47,8 @@ type Form = {
   dataNasc: string; // com controle: data de nascimento (dd/mm/aaaa)
   ferroId: string | null;
   loteId: string | null;
+  /** V266: 'proprio' ou o id do parceiro; null = não lido / parceiro por escolher */
+  dono: string | null;
   objetivo: string[]; // sem controle: corte ou reprodução sem controle
   // sem controle: filiação opcional pelo rebanho
   maeId: string | null;
@@ -78,7 +81,7 @@ type Form = {
 
 const NOVO: Form = {
   controle: 'sem', brinco: '', nome: '', sexo: [], categoria: [], racaId: null, grau: '', nasc: NASCIMENTO_VAZIO, dataNasc: '',
-  ferroId: null, loteId: null, objetivo: [], maeId: null, maeExterna: '', paiId: null, paiExterno: '',
+  ferroId: null, loteId: null, dono: 'proprio', objetivo: [], maeId: null, maeExterna: '', paiId: null, paiExterno: '',
   criadorId: null, rgn: '', tipoRegistro: ['RGN'], afixo: ['depois'], nomeEsc: '', concepcao: [], pelagem: '', pesoNascer: '', ce: '',
   mae: { texto: '', id: null }, pai: { texto: '', id: null }, avoMaterna: '', avoMaterno: '', avoPaterna: '', avoPaterno: '', bis: BISAVOS_VAZIOS,
   peso: '', situacao: ['ativo'], obs: '',
@@ -115,6 +118,13 @@ export default function AnimalForm() {
 
   const [f, setF] = useState<Form>({ ...NOVO, loteId: params?.loteId ?? null });
   const [numero, setNumero] = useState<number | null>(null);
+  // V266: propriedade (próprio ou de parceiro), data de entrada no lote de confinamento e data do peso
+  const [deParceiro, setDeParceiro] = useState(false);
+  const [donoLido, setDonoLido] = useState<{ dono: string; nome: string | null; parceria: number | null } | null>(null);
+  const [donoMexido, setDonoMexido] = useState(false);
+  const [loteInfo, setLoteInfo] = useState<{ id: string; confinamento: boolean; dono: string; abertura: string } | null>(null);
+  const [entrada, setEntrada] = useState('');
+  const [dataPeso, setDataPeso] = useState(doBanco(hojeBanco()));
   const [pesoOriginal, setPesoOriginal] = useState<{ kg: number | null; data: string | null }>({ kg: null, data: null });
   // DEPs oficiais (com controle genealógico)
   const [depPrograma, setDepPrograma] = useState<string | null>(null);
@@ -162,6 +172,7 @@ export default function AnimalForm() {
             dataNasc: d.nascimento_aproximado ? '' : doBanco(d.data_nascimento),
             ferroId: d.ferro_id,
             loteId: d.lote_id,
+            dono: null, // lido à parte (animal_propriedade)
             objetivo: d.objetivo ? [d.objetivo] : [],
             maeId: d.mae_id,
             maeExterna: d.mae_externa ?? '',
@@ -202,6 +213,19 @@ export default function AnimalForm() {
         }
         setCarregando(false);
       });
+  }, [id]);
+
+  // V266: de quem é o animal hoje
+  useEffect(() => {
+    if (!id) return;
+    supabase.rpc('animal_propriedade', { p_animal: id }).then(({ data, error }) => {
+      if (error || !data) return;
+      const d = data as any;
+      const dono = d.dono ?? 'proprio';
+      setDonoLido({ dono, nome: d.nome ?? null, parceria: d.parceria ?? null });
+      setDeParceiro(dono !== 'proprio');
+      setF((a) => ({ ...a, dono }));
+    });
   }, [id]);
 
   // Série do produtor (ou da fazenda): de onde sai a sequência automática do RGN/RGD.
@@ -283,15 +307,31 @@ export default function AnimalForm() {
   // Ao escolher o lote: o sexo segue o lote; num animal novo, raça, ferro, categoria e idade vêm do lote.
   const escolherLote = useCallback(async (loteId: string | null, preencher: boolean) => {
     setF((a) => ({ ...a, loteId }));
-    if (!loteId) return setLoteSexo(null);
+    if (!loteId) {
+      setLoteInfo(null);
+      return setLoteSexo(null);
+    }
     const { data: l } = await supabase
       .from('lotes')
-      .select('sexo, categoria, raca_id, ferro_id, nascimento_ref, nascimento_aproximado, data_abertura')
+      .select('sexo, categoria, raca_id, ferro_id, nascimento_ref, nascimento_aproximado, data_abertura, finalidade, conf_fase, proprietario, pessoa_terceiro_id')
       .eq('id', loteId)
       .single();
     if (!l) return;
     const sx = (l.sexo?.trim() || null) as 'M' | 'F' | null;
     setLoteSexo(sx);
+    const donoLote = l.proprietario === 'terceiro' && l.pessoa_terceiro_id ? (l.pessoa_terceiro_id as string) : 'proprio';
+    const confinamento = l.finalidade === 'confinamento';
+    setLoteInfo({ id: loteId, confinamento, dono: donoLote, abertura: l.data_abertura });
+    if (preencher) {
+      // V266: animal novo: o dono é o do lote e, no confinamento, entra com a data do lote (dá para mudar)
+      setDeParceiro(donoLote !== 'proprio');
+      setDonoMexido(false);
+      if (confinamento) {
+        const d = doBanco(l.data_abertura);
+        setEntrada(d);
+        setDataPeso(d);
+      }
+    }
     setF((a) => {
       const novo = { ...a };
       if (sx && a.sexo[0] !== sx) {
@@ -299,6 +339,7 @@ export default function AnimalForm() {
         novo.categoria = [];
       }
       if (preencher) {
+        novo.dono = donoLote;
         if (!a.racaId && l.raca_id) novo.racaId = l.raca_id;
         if (!a.ferroId && l.ferro_id) novo.ferroId = l.ferro_id;
         if (novo.categoria.length === 0 && l.categoria) novo.categoria = [l.categoria];
@@ -317,7 +358,16 @@ export default function AnimalForm() {
   // Editando: descobre o sexo do lote atual.
   useEffect(() => {
     if (!id || !f.loteId || loteSexo) return;
-    supabase.from('lotes').select('sexo').eq('id', f.loteId).single().then(({ data }) => setLoteSexo((data?.sexo?.trim() || null) as any));
+    supabase
+      .from('lotes')
+      .select('sexo, finalidade, proprietario, pessoa_terceiro_id, data_abertura')
+      .eq('id', f.loteId)
+      .single()
+      .then(({ data }) => {
+        if (!data) return;
+        setLoteSexo((data.sexo?.trim() || null) as any);
+        setLoteInfo({ id: f.loteId!, confinamento: data.finalidade === 'confinamento', dono: data.proprietario === 'terceiro' && data.pessoa_terceiro_id ? data.pessoa_terceiro_id : 'proprio', abertura: data.data_abertura });
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, f.loteId]);
 
@@ -346,6 +396,9 @@ export default function AnimalForm() {
     },
     [fid, id],
   );
+
+  const pesoMudou = !!f.peso.trim() && lerNumero(f.peso) !== (pesoOriginal.kg != null ? Number(pesoOriginal.kg) : null);
+  const donoMudou = donoMexido && (!donoLido || f.dono !== donoLido.dono);
 
   // ---- salvar ----
   function validar(): boolean {
@@ -378,6 +431,15 @@ export default function AnimalForm() {
       if (lido.erro) falha('nasc', 'Idade', lido.erro);
       else if (!lido.iso) falha('nasc', 'Idade', 'informe a faixa, a idade em meses ou a data de nascimento');
     }
+    if (deParceiro && (!f.dono || f.dono === 'proprio')) falha('dono', 'Propriedade', 'escolha o parceiro');
+    if (pesoMudou && !dataValida(dataPeso)) falha('peso', 'Data do peso', 'informe a data');
+    else if (pesoMudou && paraBanco(dataPeso)! > hojeBanco()) falha('peso', 'Data do peso', 'não pode ser no futuro');
+    if (!id && loteInfo?.confinamento) {
+      if (!dataValida(entrada)) falha('loteId', 'Data de entrada no lote', 'informe a data');
+      else if (paraBanco(entrada)! > hojeBanco()) falha('loteId', 'Data de entrada no lote', 'não pode ser no futuro');
+      else if (paraBanco(entrada)! < loteInfo.abertura) falha('loteId', 'Data de entrada no lote', `o lote é de ${doBanco(loteInfo.abertura)}`);
+    }
+    if (loteInfo && !loteInfo.confinamento && (!id || donoMudou) && f.dono && f.dono !== loteInfo.dono) falha('dono', 'Propriedade', 'só lote de Confinamento junta gado próprio com de parceiro');
     if (!numOk(f.peso)) falha('peso', com ? 'Peso atual' : 'Peso', 'número inválido');
     if (com && depPrograma) {
       const problema = validarDeps(depValores);
@@ -463,7 +525,6 @@ export default function AnimalForm() {
 
     const afixoAtual = afixoUsado;
     const pesoKg = lerNumero(f.peso);
-    const pesoMudou = pesoKg !== (pesoOriginal.kg != null ? Number(pesoOriginal.kg) : null);
     const lidoNasc = lerNascimento(f.nasc, hojeBanco());
 
     const registro = {
@@ -501,10 +562,12 @@ export default function AnimalForm() {
       peso_nascer_kg: com ? lerNumero(f.pesoNascer) : null,
       ce_cm: com && f.sexo[0] === 'M' ? lerNumero(f.ce) : null,
       peso_atual_kg: pesoKg,
-      peso_atual_data: pesoKg == null ? null : pesoMudou ? hojeBanco() : pesoOriginal.data ?? hojeBanco(),
+      peso_atual_data: pesoKg == null ? null : pesoMudou ? paraBanco(dataPeso) : pesoOriginal.data ?? hojeBanco(),
       situacao: f.situacao[0],
       observacoes: f.obs.trim() || null,
       sexo_diferente_lote: sexoDiferente,
+      // V266: propriedade (só grava quando é animal novo ou quando foi alterada)
+      ...(!id || donoMudou ? { dono_tipo: f.dono && f.dono !== 'proprio' ? 'parceiro' : 'proprio', dono_pessoa_id: f.dono && f.dono !== 'proprio' ? f.dono : null } : {}),
       // brinco e registro do registrado são formados pelo banco (Série + RGN)
     };
 
@@ -547,8 +610,15 @@ export default function AnimalForm() {
       if (!error && BISAVOS.some((b) => (f.bis[b.chave] ?? '').trim())) Alert.alert('Bisavós não gravados', 'O animal foi cadastrado, mas os bisavós precisam do arquivo do banco da V127 (Supabase › SQL Editor).');
     }
     const falhaDeps = !error && data && com && depPrograma ? await gravarDepsAnimal(data.id, depPrograma, depValores) : null;
+    // V266: no confinamento, registra a data em que o animal entrou no lote (dieta e dias contam dela)
+    let falhaEntrada: string | null = null;
+    if (!error && data && loteInfo?.confinamento && f.loteId) {
+      const { error: eEnt } = await supabase.rpc('confinamento_alterar_entrada', { p: { lote: f.loteId, data: paraBanco(entrada), animais: [data.id] } });
+      if (eEnt) falhaEntrada = traduzirErro(eEnt);
+    }
     setSalvando('nao');
     if (error) return setErro(traduzirErro(error));
+    if (falhaEntrada) setErro(`Animal cadastrado, mas a data de entrada no lote não foi gravada: ${falhaEntrada} Acerte no lote, em "Alterar a data de entrada".`);
     if (falhaDeps) setErro(`Animal cadastrado, mas as DEPs não foram gravadas: ${falhaDeps}. Abra o animal pela Consulta e informe de novo.`);
     const quem = data?.registro ? `${data.registro} (nº ${data.numero_interno})` : `nº ${data?.numero_interno}`;
     if (modo === 'sair') {
@@ -565,6 +635,7 @@ export default function AnimalForm() {
         grau: a.grau,
         nasc: a.nasc,
         ferroId: a.ferroId,
+        dono: a.dono,
         loteId: a.loteId,
         objetivo: a.objetivo,
         criadorId: a.criadorId,
@@ -662,9 +733,50 @@ export default function AnimalForm() {
 
   const pesoTexto = id
     ? pesoOriginal.kg != null && pesoOriginal.data
-      ? `Último peso, de ${doBanco(pesoOriginal.data)}. Se mudar aqui, o novo peso entra no histórico com a data de hoje.`
-      : 'Informe o peso de hoje: ele entra no histórico do animal.'
-    : 'Peso no dia do cadastro. Todos os pesos do animal ficam guardados.';
+      ? `Último peso, de ${doBanco(pesoOriginal.data)}. Se mudar aqui, o novo peso entra no histórico com a data informada.`
+      : 'Entra no histórico do animal, com a data informada.'
+    : 'Todos os pesos do animal ficam guardados, com a data.';
+  const campoDataPeso = pesoMudou ? <CampoData rotulo="Data do peso *" valor={dataPeso} aoMudar={setDataPeso} /> : null;
+  const campoEntrada = !id && f.loteId && loteInfo?.confinamento ? <CampoData rotulo="Data de entrada no lote *" valor={entrada} aoMudar={setEntrada} erro={erros.loteId} /> : null;
+  // V266: de quem é o animal
+  const blocoDono =
+    donoLido?.parceria != null ? (
+      <Text style={estilos.travado}>
+        Propriedade: de {donoLido.nome ?? 'parceiro'}, na Parceria nº {donoLido.parceria}. Para mudar, use Pecuário › Parcerias.
+      </Text>
+    ) : id && !donoLido ? null : (
+      <>
+        <Escolha
+          rotulo="Propriedade *"
+          opcoes={[
+            { valor: 'proprio', rotulo: 'Próprio' },
+            { valor: 'parceiro', rotulo: 'De parceiro' },
+          ]}
+          valor={[deParceiro ? 'parceiro' : 'proprio']}
+          aoMudar={(v) => {
+            if (!v[0]) return;
+            const p = v[0] === 'parceiro';
+            setDeParceiro(p);
+            setDonoMexido(true);
+            const sugerido = [donoLido?.dono, loteInfo?.dono].find((x) => x && x !== 'proprio') ?? null;
+            muda('dono', p ? (f.dono && f.dono !== 'proprio' ? f.dono : sugerido) : 'proprio');
+          }}
+          erro={deParceiro ? undefined : erros.dono}
+        />
+        {deParceiro && (
+          <CampoPessoaBusca
+            rotulo="Parceiro *"
+            valorId={f.dono && f.dono !== 'proprio' ? f.dono : null}
+            aoMudar={(v) => {
+              setDonoMexido(true);
+              muda('dono', v);
+            }}
+            tipoNovo="parceiro"
+            erro={erros.dono}
+          />
+        )}
+      </>
+    );
   const rotuloLote = id ? 'Lote' : 'Lote (só se for juntar-se a um lote existente)';
   const fichaOnde = id && onde && (
     <View style={estilos.cartao}>
@@ -724,8 +836,11 @@ export default function AnimalForm() {
           <CampoRaca valorId={f.racaId} aoMudar={(v) => muda('racaId', v)} />
           <Campo rotulo="Grau de sangue" value={f.grau} onChangeText={(t) => muda('grau', t)} placeholder="Ex.: 1/2 Gir, 3/4 Holandês" />
           <Escolha rotulo="Objetivo" opcoes={OBJETIVOS_ANIMAL} valor={f.objetivo} aoMudar={(v) => muda('objetivo', v[0] === f.objetivo[0] ? [] : v)} />
-          <Campo rotulo={id ? 'Peso (kg)' : 'Peso no dia do cadastro (kg)'} value={f.peso} onChangeText={(t) => muda('peso', t)} keyboardType="decimal-pad" placeholder="0" erro={erros.peso} ajuda={pesoTexto} />
+          {blocoDono}
+          <Campo rotulo="Peso (kg)" value={f.peso} onChangeText={(t) => muda('peso', t)} keyboardType="decimal-pad" placeholder="0" erro={erros.peso} ajuda={pesoTexto} />
+          {campoDataPeso}
           <SeletorLista rotulo={rotuloLote} valorId={f.loteId} aoMudar={(v) => escolherLote(v, !id)} carregar={carregarLotes} permitirLimpar vazio="Nenhum lote ativo. Abra em Pecuário › Lotes." />
+          {campoEntrada}
 
           <Secao titulo="Filiação (opcional)" />
           <SeletorLista rotulo="Mãe (do rebanho)" valorId={f.maeId} aoMudar={(v) => muda('maeId', v)} carregar={carregarPais('F')} permitirLimpar dicaBusca="Número, brinco ou nome" vazio="Nenhuma fêmea cadastrada." />
@@ -870,6 +985,7 @@ export default function AnimalForm() {
             <Campo rotulo="Peso atual (kg)" value={f.peso} onChangeText={(t) => muda('peso', t)} keyboardType="decimal-pad" placeholder="0" erro={erros.peso} />,
           )}
           <Text style={estilos.nota}>{pesoTexto}</Text>
+          {campoDataPeso}
           {sexoAtual === 'M' && <Campo rotulo="CE – circunferência escrotal (cm)" value={f.ce} onChangeText={(t) => muda('ce', t)} keyboardType="decimal-pad" placeholder="0" erro={erros.ce} />}
 
           <Secao titulo="Genealogia" />
@@ -906,7 +1022,9 @@ export default function AnimalForm() {
           {blocoPesos}
 
           <Secao titulo="Rebanho" />
+          {blocoDono}
           <SeletorLista rotulo={rotuloLote} valorId={f.loteId} aoMudar={(v) => escolherLote(v, !id)} carregar={carregarLotes} permitirLimpar vazio="Nenhum lote ativo. Abra em Pecuário › Lotes." />
+          {campoEntrada}
           <CampoFerro valorId={f.ferroId} aoMudar={(v) => muda('ferroId', v)} />
         </>
       )}

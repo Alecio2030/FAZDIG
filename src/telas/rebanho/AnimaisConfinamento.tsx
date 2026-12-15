@@ -1,6 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons } from '@expo/vector-icons';
 import Aviso from '../../componentes/Aviso';
 import Botao from '../../componentes/Botao';
@@ -8,14 +7,13 @@ import Campo from '../../componentes/Campo';
 import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import Escolha from '../../componentes/Escolha';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
-import { arquivoEmBase64, deBase64 } from '../../lib/conciliacao';
-import { escolherImagem } from '../../lib/fotos';
+import { lerGadoPorFoto, lerGadoPorPlanilha } from '../../lib/leituraGado';
 import { NO_NAVEGADOR, baixarArquivo } from '../../lib/web';
 import { doBanco } from '../../lib/datas';
 import { formatarNumero, lerNumero } from '../../lib/formatos';
 import { mesesEntre } from '../../lib/rebanho';
-import { COLUNAS_PLANILHA, MODELO_PLANILHA, lerPlanilhaGado, type Sexo } from '../../lib/planilhaGado';
-import { acharBrincos, conferirLinhas, contar, chaveTexto, juntarLinhas, lerFotoGado, ligarDonos, linhaConf, type Conferida, type LinhaConf, type NoRebanho, type Padrao } from '../../lib/confinamento';
+import { COLUNAS_PLANILHA, MODELO_PLANILHA, type Sexo } from '../../lib/planilhaGado';
+import { acharBrincos, conferirLinhas, contar, chaveTexto, juntarLinhas, ligarDonos, linhaConf, type Conferida, type LinhaConf, type NoRebanho, type Padrao } from '../../lib/confinamento';
 import { EscolherPesagem, buscarPesagem } from './PesosLote';
 import { cores, tam } from '../../tema';
 
@@ -112,22 +110,8 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
     setErro(null);
     setAviso(null);
     try {
-      let base64: string;
-      let formato: string;
-      if (modo === 'pdf') {
-        const r = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true });
-        if (r.canceled || !r.assets?.[0]) return;
-        base64 = await arquivoEmBase64(r.assets[0].uri);
-        formato = 'application/pdf';
-      } else {
-        const r = await escolherImagem(modo === 'camera', { quality: 0.8, ladoWeb: 2400 });
-        if ('negado' in r) return setErro('Sem permissão para a câmera/fotos. Libere nos Ajustes do celular.');
-        if (!r.foto) return;
-        base64 = r.foto.base64;
-        formato = r.foto.mimeType;
-      }
-      setLendo('Lendo a foto… (pode levar até 1 minuto numa lista grande)');
-      const r = await lerFotoGado(base64, formato);
+      const r = await lerGadoPorFoto(modo, setLendo);
+      if (!r) return;
       if ('erro' in r) return setErro(r.erro);
       if (r.data && r.data <= baseIso) aoAcharData?.(r.data);
       receber(r.animais.map(linhaConf), 'Foto lida', r.avisos.length ? `Em dúvida: ${r.avisos.join('; ')}.` : undefined);
@@ -142,13 +126,8 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
     setErro(null);
     setAviso(null);
     try {
-      const r = await DocumentPicker.getDocumentAsync({
-        type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'text/csv', 'text/comma-separated-values', 'text/plain', '*/*'],
-        copyToCacheDirectory: true,
-      });
-      if (r.canceled || !r.assets?.[0]) return;
-      setLendo('Lendo a planilha…');
-      const lida = lerPlanilhaGado(r.assets[0].name ?? '', deBase64(await arquivoEmBase64(r.assets[0].uri)));
+      const lida = await lerGadoPorPlanilha(setLendo);
+      if (!lida) return;
       if ('erro' in lida) return setErro(lida.erro);
       receber(lida.animais.map(linhaConf), 'Planilha lida');
     } catch (e) {

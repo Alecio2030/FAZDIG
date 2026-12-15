@@ -23,7 +23,7 @@ import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../../lib/datas';
 import { formatarNumero, lerNumero, numeroParaCampo } from '../../lib/formatos';
-import { SEXOS, codigoLote } from '../../lib/rebanho';
+import { SEXOS, codigoLote, compararBrinco } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import {
   FINALIDADES,
@@ -41,6 +41,8 @@ import {
 import GradeIndividual, { type Dica, type GrupoGrade } from './GradeIndividual';
 import AnimaisConfinamento, { type ResumoLista } from './AnimaisConfinamento';
 import AcoesConfinamento from './AcoesConfinamento';
+import DataEntradaLote from './DataEntradaLote';
+import PesagemConfinamento from './PesagemConfinamento';
 import { DIAS_ADAPTACAO, FASES_CONF, MISTO, linhasParaBanco, textoFase, type FaseConf, type LinhaConf } from '../../lib/confinamento';
 import { perguntar } from '../../lib/perguntar';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
@@ -70,13 +72,13 @@ const INTERNOS = ['interno', 'outros_lotes', 'cria', 'outra'];
 
 type Fonte = { chave: string; loteId: string | null; qtd: string };
 type ItemFonte = ItemLista & { saldo: number };
-type AnimalLote = { id: string; numero_interno: number; brinco: string | null; ferro_id: string | null; peso_atual_kg: number | null };
+type AnimalLote = { id: string; numero_interno: number; sexo: string | null; brinco: string | null; ferro_id: string | null; peso_atual_kg: number | null };
 let seqFonte = 1;
 const novaFonte = (): Fonte => ({ chave: `f${seqFonte++}`, loteId: null, qtd: '' });
 const intervalo = (n: number) => Array.from({ length: Math.max(0, Math.min(n, MAX_INDIVIDUAL)) }, (_, i) => i);
 const paraCampo = (n: number) => numeroParaCampo(Math.round(n * 100) / 100);
 
-type Composicao = { racaId: string | null; ferroId: string | null; nascIso: string | null; nascAprox: boolean };
+type Composicao = { racaId: string | null; ferroId: string | null; nascIso: string | null; nascAprox: boolean; ecc: number | null };
 
 /**
  * V212 · Lote refeito. O lote só junta os animais: as operações e negociações ficam nas abas delas
@@ -124,6 +126,8 @@ export default function LoteForm() {
   const [pesoIniTotal, setPesoIniTotal] = useState('');
   const [pesoIniMedio, setPesoIniMedio] = useState('');
   const [pesoIniId, setPesoIniId] = useState<string | null>(null);
+  /** V266: como o peso inicial está gravado (só regrava o que mudou) */
+  const [pesoIniGravado, setPesoIniGravado] = useState<{ data: string; total: string; medio: string } | null>(null);
   const [descricao, setDescricao] = useState('');
   const [obs, setObs] = useState('');
   const [situacao, setSituacao] = useState('ativo');
@@ -160,6 +164,9 @@ export default function LoteForm() {
   const [resumoLista, setResumoLista] = useState<ResumoLista | null>(null);
   const [semBrinco, setSemBrinco] = useState({ M: 0, F: 0 });
   const [dataLista, setDataLista] = useState(hojeBR());
+  const [dataPesoLista, setDataPesoLista] = useState(hojeBR()); // V266: a data do peso pode ser outra
+  const [painelConf, setPainelConf] = useState<'pesar' | 'entrada' | null>(null);
+  const [aberturaGravada, setAberturaGravada] = useState<string | null>(null);
   const [pesagemLista, setPesagemLista] = useState<string | null>(null);
   const [gravandoLista, setGravandoLista] = useState(false);
   const [verLista, setVerLista] = useState(false);
@@ -224,6 +231,7 @@ export default function LoteForm() {
         setPrefixo(d.prefixo ?? '');
         setPrefixoManual(!!d.prefixo_manual);
         setAbertura(doBanco(d.data_abertura));
+        setAberturaGravada(d.data_abertura);
         setOrigemOriginal(d.origem);
         setOrigem(d.origem ? [INTERNOS.includes(d.origem) ? 'interno' : d.origem] : []);
         setParceiroId(d.proprietario === 'terceiro' ? d.pessoa_terceiro_id : null);
@@ -248,13 +256,14 @@ export default function LoteForm() {
         setSituacao(d.situacao);
         setExtAuto(!!d.extincao_automatica);
         setExtGravada({ data: d.data_extincao, motivo: d.motivo_extincao });
-        setOriginal({ racaId: d.raca_id, ferroId: d.ferro_id, nascIso: d.nascimento_ref, nascAprox: d.nascimento_aproximado });
+        setOriginal({ racaId: d.raca_id, ferroId: d.ferro_id, nascIso: d.nascimento_ref, nascAprox: d.nascimento_aproximado, ecc: d.ecc != null ? Number(d.ecc) : null });
         // Peso Bruto Inicial (V212: na tabela de pesagens do lote; antes, no próprio lote)
         const ini = (await supabase.from('lote_pesos').select('id, data, peso_total, peso_medio').eq('lote_id', id).eq('inicial', true).maybeSingle()).data;
         setPesoIniId(ini?.id ?? null);
         setPesoIniData(doBanco(ini?.data ?? d.data_abertura));
         setPesoIniTotal(numeroParaCampo(ini ? ini.peso_total : d.peso_inicial_total));
         setPesoIniMedio(numeroParaCampo(ini ? ini.peso_medio : d.peso_inicial_medio));
+        setPesoIniGravado(ini ? { data: doBanco(ini.data), total: numeroParaCampo(ini.peso_total), medio: numeroParaCampo(ini.peso_medio) } : null);
         if (d.pesagem_inicial_id) {
           const p = (await supabase.from('pesagens').select('id, numero').eq('id', d.pesagem_inicial_id).maybeSingle()).data;
           if (p) {
@@ -356,14 +365,14 @@ export default function LoteForm() {
     if (!id || !ind || !verGrade) return;
     supabase
       .from('animais')
-      .select('id, numero_interno, brinco, ferro_id, peso_atual_kg')
+      .select('id, numero_interno, sexo, brinco, ferro_id, peso_atual_kg')
       .eq('lote_id', id)
       .eq('situacao', 'ativo')
       .order('numero_interno')
       .limit(MAX_INDIVIDUAL)
       .then(({ data: d, error: e }) => {
         if (e) return setErro(traduzirErro(e));
-        const lista = (d ?? []) as AnimalLote[];
+        const lista = ((d ?? []) as AnimalLote[]).sort(compararBrinco); // V266
         setAnimaisLote(lista);
         // V218: pesos anteriores de cada animal (GMD ao lado do peso digitado)
         if (lista.length)
@@ -468,6 +477,11 @@ export default function LoteForm() {
     [fid, id, outrosLotes, fontes, sexoLote, sigla],
   );
 
+  /** V266: no lote novo, a data do peso inicial acompanha a data do lote até ser alterada */
+  function mudarAbertura(v: string) {
+    if (!id && pesoIniData === abertura) setPesoIniData(v);
+    setAbertura(v);
+  }
   function mudarFinalidade(v: string[]) {
     const nova = finalidade[0] === v[0] ? [] : v;
     setFinalidade(nova);
@@ -479,10 +493,8 @@ export default function LoteForm() {
       setLinhasConf([]);
     }
   }
-  /** com os dois sexos não há faixa única de idade: passa para a idade em meses */
   function mudarSexo(v: string[]) {
     setSexo(v);
-    if (v[0] === MISTO && nasc.modo === 'faixa' && !nasc.faixa) setNasc({ ...nasc, modo: 'idade' });
   }
 
   // ---- pesagem: busca pelo nº e preenche o lote ----
@@ -598,6 +610,8 @@ export default function LoteForm() {
     if (prefixoManual && !/^[A-Z]{1,3}$/.test(prefixo)) e.prefixo = 'Use 2 letras.';
     if (!id && !outrosLotes && (!Number.isInteger(n) || n < 0 || n > 5000)) e.quantidade = 'Informe um número de 0 a 5.000.';
     if (lido.erro) e.nasc = lido.erro;
+    // V266: o lote já tinha idade: não deixa salvar em branco (os animais ficariam sem idade)
+    else if (id && !lido.iso && original?.nascIso) e.nasc = nasc.modo === 'faixa' ? 'Escolha a faixa de idade.' : 'Informe a idade.';
     else if (!id && !outrosLotes && n > 0 && !lido.iso) e.nasc = 'Informe a idade: cada cabeça vira um animal, e animal não entra sem idade.';
     if (!id && outrosLotes) {
       const usados = new Set<string>();
@@ -735,7 +749,8 @@ export default function LoteForm() {
                 p: {
                   criar,
                   conf: { fase: fase[0], data: baseIso, dias: Number(diasAdapt) || null },
-                  data: temPeso ? paraBanco(pesoIniData) : baseIso,
+                  data: baseIso, // V266: os animais entram na data do lote; o peso tem a data dele
+                  data_peso: temPeso ? paraBanco(pesoIniData) : null,
                   pesagem: pesagemIni?.id ?? null,
                   novos: usaLista && linhasConf.length ? resumoLista?.novos ?? null : null,
                   animais: usaLista ? linhasParaBanco(linhasConf, baseIso) : [],
@@ -821,12 +836,19 @@ export default function LoteForm() {
           pesagem_id: comuns.pesagem_inicial_id,
           inicial: true,
         };
-        if (pesoIniId) await consulta(supabase.from('lote_pesos').update(ini).eq('id', pesoIniId));
-        else setPesoIniId((await consulta<any>(supabase.from('lote_pesos').insert(ini).select('id').single())).id);
+        if (pesoIniId) {
+          // V266: mudou a data: os pesos dos animais daquele dia vão junto; cabeças só mudam com o peso
+          if (pesoIniGravado && pesoIniGravado.data !== pesoIniData) await consulta(supabase.rpc('lote_alterar_data_pesagem', { p: { id: pesoIniId, data: ini.data } }));
+          if (!pesoIniGravado || pesoIniGravado.total !== pesoIniTotal || pesoIniGravado.medio !== pesoIniMedio) await consulta(supabase.from('lote_pesos').update(ini).eq('id', pesoIniId));
+          else if (comuns.pesagem_inicial_id) await consulta(supabase.from('lote_pesos').update({ pesagem_id: comuns.pesagem_inicial_id }).eq('id', pesoIniId));
+        } else setPesoIniId((await consulta<any>(supabase.from('lote_pesos').insert(ini).select('id').single())).id);
       } else if (pesoIniId) {
         await consulta(supabase.from('lote_pesos').delete().eq('id', pesoIniId));
         setPesoIniId(null);
       }
+
+      setPesoIniGravado(piT != null || piM != null ? { data: pesoIniData, total: pesoIniTotal, medio: pesoIniMedio } : null);
+      setAberturaGravada(baseIso);
 
       // Identificação e pesagem individual (só o que mudou); o peso médio vira uma pesagem do lote
       if (ind && verGrade && animaisLote?.length) {
@@ -869,23 +891,39 @@ export default function LoteForm() {
 
     setSalvando(false);
     setVersao((v) => v + 1);
-    const mudou =
-      original &&
-      (original.racaId !== racaId || (!porAnimal && original.ferroId !== ferroId) || original.nascIso !== lido.iso || original.nascAprox !== lido.aprox);
-    setOriginal({ racaId, ferroId, nascIso: lido.iso, nascAprox: lido.aprox });
-    if (mudou && cabecas > 0) {
-      Alert.alert('Aplicar aos animais?', `Raça, ferro ou idade do lote mudaram. Aplicar também aos ${formatarNumero(cabecas)} ${cabecas === 1 ? 'animal' : 'animais'} do lote?`, [
+    // V266: aplica só o que mudou, e nunca em branco (antes, uma idade vazia apagava a idade de todos)
+    const eccNovo = ecc[0] ? Number(ecc[0]) : null;
+    const aplicar: Record<string, any> = {};
+    const nomes: string[] = [];
+    if (original && original.racaId !== racaId && racaId) {
+      aplicar.raca_id = racaId;
+      nomes.push('raça');
+    }
+    if (original && !porAnimal && original.ferroId !== ferroId && ferroId) {
+      aplicar.ferro_id = ferroId;
+      nomes.push('ferro');
+    }
+    if (original && lido.iso && (original.nascIso !== lido.iso || original.nascAprox !== lido.aprox)) {
+      aplicar.data_nascimento = lido.iso;
+      aplicar.nascimento_aproximado = lido.aprox;
+      nomes.push('idade');
+    }
+    if (original && original.ecc !== eccNovo && eccNovo) {
+      aplicar.escore = eccNovo;
+      aplicar.escore_data = hojeBanco();
+      nomes.push('escore');
+    }
+    setOriginal({ racaId, ferroId, nascIso: lido.iso, nascAprox: lido.aprox, ecc: eccNovo });
+    if (nomes.length && cabecas > 0) {
+      Alert.alert('Aplicar aos animais?', `No lote mudou: ${nomes.join(', ')}. Aplicar também ${cabecas === 1 ? 'ao animal' : `aos ${formatarNumero(cabecas)} animais`} do lote?`, [
         { text: 'Só no lote', style: 'cancel', onPress: () => setAviso('Lote salvo.') },
         {
           text: 'Aplicar a todos',
           onPress: async () => {
-            const { error: e2 } = await supabase
-              .from('animais')
-              .update({ raca_id: racaId, ...(porAnimal ? {} : { ferro_id: ferroId }), data_nascimento: lido.iso, nascimento_aproximado: lido.aprox })
-              .eq('lote_id', id)
-              .eq('situacao', 'ativo');
-            if (e2) setErro(traduzirErro(e2));
-            else setAviso('Lote salvo e aplicado aos animais.');
+            const { error: e2 } = await supabase.from('animais').update(aplicar).eq('lote_id', id).eq('situacao', 'ativo');
+            if (e2) return setErro(traduzirErro(e2));
+            setVersao((v) => v + 1);
+            setAviso('Lote salvo e aplicado aos animais.');
           },
         },
       ]);
@@ -897,7 +935,7 @@ export default function LoteForm() {
     setErro(null);
     setAviso(null);
     if (!id || !fid || !resumoLista || !linhasConf.length) return;
-    if (!dataValida(dataLista)) return setErro('Informe a data da lista de animais.');
+    if (!dataValida(dataLista) || !dataValida(dataPesoLista)) return setErro('Informe a data da lista de animais.');
     if (resumoLista.conferindo) return setErro('Ainda procurando os brincos no rebanho. Tente de novo em instantes.');
     if (resumoLista.erros) return setErro('Corrija as linhas em vermelho na lista de animais.');
     const vem = resumoLista.conferidas.filter((c) => c.destino === 'vem').length;
@@ -919,7 +957,7 @@ export default function LoteForm() {
         if (!ok) return;
       } else if (linhasConf.some((l) => l.peso.trim())) {
         try {
-          const mesma = await pesagemNaData(id, paraBanco(dataLista), pesagemIni?.id);
+          const mesma = await pesagemNaData(id, paraBanco(dataPesoLista), pesagemIni?.id);
           if (mesma && mesma.pesagemId !== pesagemLista) return confirmarMesmaData(mesma, () => gravarLista(true), () => setErro('Altere a data da lista e grave de novo.'));
         } catch (ex) {
           return setErro(traduzirErro(ex));
@@ -930,7 +968,7 @@ export default function LoteForm() {
     try {
       const r = await consulta<any>(
         supabase.rpc('confinamento_incluir_animais', {
-          p: { lote: id, data: paraBanco(dataLista), pesagem: pesagemLista, novos: resumoLista.novos, peso_lote: true, animais: linhasParaBanco(linhasConf, paraBanco(dataLista)!) },
+          p: { lote: id, data: paraBanco(dataLista), data_peso: paraBanco(dataPesoLista), pesagem: pesagemLista, novos: resumoLista.novos, peso_lote: true, animais: linhasParaBanco(linhasConf, paraBanco(dataLista)!) },
         }),
       );
       setLinhasConf([]);
@@ -1037,7 +1075,7 @@ export default function LoteForm() {
       {/* ----- Data e Número ----- */}
       <View style={estilos.linha}>
         <View style={{ flex: 1 }}>
-          <CampoData rotulo="Data *" valor={abertura} aoMudar={setAbertura} erro={erros.abertura} />
+          <CampoData rotulo="Data *" valor={abertura} aoMudar={mudarAbertura} erro={erros.abertura} />
         </View>
         <View style={estilos.numero}>
           <Text style={estilos.rotulo}>Número</Text>
@@ -1288,6 +1326,7 @@ export default function LoteForm() {
         baseIso={baseIso}
         erro={erros.nasc}
         sexo={sexoLote}
+        misto={misto}
       />
       <CampoRaca valorId={racaId} aoMudar={setRacaId} />
       {ind && <Escolha rotulo="Ferro" opcoes={FERRO_MODO} valor={ferroModo} aoMudar={(v) => v[0] && setFerroModo(v)} />}
@@ -1322,8 +1361,33 @@ export default function LoteForm() {
       {ehConf && id && fid && situacao === 'ativo' && (
         verLista ? (
           <View style={estilos.caixa}>
-            <Text style={estilos.caixaTitulo}>Incluir, identificar ou pesar animais</Text>
-            <CampoData rotulo="Data (entrada ou pesagem) *" valor={dataLista} aoMudar={setDataLista} />
+            <Text style={estilos.caixaTitulo}>Incluir ou identificar animais</Text>
+            <View style={estilos.linha}>
+              <View style={{ flex: 1 }}>
+                <CampoData
+                  rotulo="Data de entrada *"
+                  valor={dataLista}
+                  aoMudar={(v) => {
+                    if (dataPesoLista === dataLista) setDataPesoLista(v);
+                    setDataLista(v);
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <CampoData rotulo="Data do peso *" valor={dataPesoLista} aoMudar={setDataPesoLista} />
+              </View>
+            </View>
+            {dataLista !== abertura && (
+              <Text
+                style={estilos.link}
+                onPress={() => {
+                  setDataLista(abertura);
+                  setDataPesoLista(abertura);
+                }}
+              >
+                Usar a data do lote ({abertura})
+              </Text>
+            )}
             <AnimaisConfinamento
               fazendaId={fid}
               loteId={id}
@@ -1332,7 +1396,7 @@ export default function LoteForm() {
               padrao={{ sexo: sexoGravado, nascIso: original?.nascIso ?? null, misturaSexo: faseGravada != null }}
               semBrinco={semBrinco}
               baseIso={paraBanco(dataLista) ?? hojeBanco()}
-              aoAcharData={(iso) => setDataLista(doBanco(iso))}
+              aoAcharData={(iso) => setDataPesoLista(doBanco(iso))}
               aoPuxarPesagem={(p) => setPesagemLista(p.id)}
               aoConferir={setResumoLista}
               versao={versao}
@@ -1350,7 +1414,24 @@ export default function LoteForm() {
             />
           </View>
         ) : (
-          <Botao titulo="+ Incluir ou pesar animais (foto, pesagem ou Excel)" onPress={() => { setDataLista(hojeBR()); setVerLista(true); }} />
+          <View style={{ gap: 8 }}>
+            <Botao titulo="+ Incluir animais no lote" tipo="secundario" onPress={() => { setDataLista(hojeBR()); setDataPesoLista(hojeBR()); setPainelConf(null); setVerLista(true); }} />
+            {cabecas > 0 && faseGravada && painelConf !== 'entrada' && <Botao titulo="Alterar a data de entrada" tipo="secundario" onPress={() => setPainelConf('entrada')} />}
+            {painelConf === 'entrada' && (
+              <DataEntradaLote
+                fazendaId={fid}
+                loteId={id}
+                dataLote={aberturaGravada ?? baseIso}
+                aoFechar={() => setPainelConf(null)}
+                aoConcluir={(t) => {
+                  setPainelConf(null);
+                  setRecarga((v) => v + 1);
+                  setVersao((v) => v + 1);
+                  setAviso(t);
+                }}
+              />
+            )}
+          </View>
         )
       )}
       {ind && !id && !usaLista && (
@@ -1417,7 +1498,25 @@ export default function LoteForm() {
       </View>
       {id && fid ? (
         <>
-          <PesagensLote loteId={id} fazendaId={fid} cabecas={cabecas} pesagemInicialId={pesagemIni?.id} versao={versao} editavel />
+          <PesagensLote loteId={id} fazendaId={fid} cabecas={cabecas} pesagemInicialId={pesagemIni?.id} versao={versao} editavel soTotal={ehConf && !!faseGravada} aoMudarData={(t) => { setRecarga((v) => v + 1); setVersao((v) => v + 1); setAviso(t); }} />
+          {ehConf && faseGravada && cabecas > 0 && situacao === 'ativo' &&
+            (painelConf === 'pesar' ? (
+              <PesagemConfinamento
+                fazendaId={fid}
+                loteId={id}
+                inicialEm={pesoIniId && pesoIniGravado ? paraBanco(pesoIniGravado.data) : null}
+                dataLote={aberturaGravada ?? baseIso}
+                aoFechar={() => setPainelConf(null)}
+                aoGravar={(t) => {
+                  setPainelConf(null);
+                  setRecarga((v) => v + 1);
+                  setVersao((v) => v + 1);
+                  setAviso(t);
+                }}
+              />
+            ) : (
+              <Botao titulo="+ Pesar os animais" onPress={() => setPainelConf('pesar')} />
+            ))}
           {ind && (
             <>
               <Secao titulo="Pesagens individuais" />
@@ -1457,7 +1556,7 @@ export default function LoteForm() {
                   />
                 </View>
               ) : (
-                cabecas > 0 && <Botao titulo="+ Identificar / pesar animal por animal" tipo="secundario" onPress={() => setVerGrade(true)} />
+                cabecas > 0 && <Botao titulo={ehConf ? '+ Identificar (brinco e ferro)' : '+ Identificar / pesar animal por animal'} tipo="secundario" onPress={() => setVerGrade(true)} />
               )}
             </>
           )}

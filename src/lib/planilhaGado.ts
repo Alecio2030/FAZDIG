@@ -145,7 +145,7 @@ export function lerMeses(v: Celula, emAnos = false): number | null {
   const faixa = /(\d+)(?:\s+a\s+|\s*-\s*|\s*ate\s*)(\d+)/.exec(t);
   const mult = emAnos || (/ano/.test(t) && !/mes/.test(t)) ? 12 : 1;
   if (faixa && !/anos?\s*(?:e|a)\b/.test(t)) return Math.round(((Number(faixa[1]) + Number(faixa[2])) / 2) * mult);
-  if (/^(\+|mais|acima|maior)/.test(t)) return Number(/\d+/.exec(t)![0]) * mult + 7; // última faixa: 6 meses depois do início (37)
+  if (/^(\+|mais|acima|maior)/.test(t) || /\d\s*(meses)?\s*\+/.test(t)) return Number(/\d+/.exec(t)![0]) * mult + 7; // última faixa: 6 meses depois do início (37)
   const anos = /(\d+(?:[.,]\d+)?)\s*(?:anos?|a\b)/.exec(t);
   const meses = /(\d+)\s*(?:mes|m\b)/.exec(t);
   if (anos || meses) return Math.round((anos ? Number(anos[1].replace(',', '.')) * 12 : 0) + (meses ? Number(meses[1]) : 0));

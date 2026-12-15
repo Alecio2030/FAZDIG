@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Busca from './Busca';
 import Aviso from './Aviso';
 import { consulta, supabase, traduzirErro } from '../lib/supabase';
-import { identAnimal } from '../lib/rebanho';
+import { compararBrinco, identAnimal } from '../lib/rebanho';
 import { cores, tam } from '../tema';
 
 export type AnimalSel = { id: string; numero_interno: number; brinco: string | null; nome: string | null; categoria: string | null; sexo: string | null; data_nascimento: string | null };
@@ -42,7 +42,7 @@ export default function SeletorAnimais({ loteId, fazendaId, sexo, valor, aoMudar
       if (sexo) q = q.eq('sexo', sexo);
     } else return setAnimais([]);
     consulta<Animal[]>(q.order('numero_interno').limit(5000))
-      .then((l) => setAnimais(l.map((a) => ({ ...a, sexo: a.sexo?.trim() || null }))))
+      .then((l) => setAnimais(l.map((a) => ({ ...a, sexo: a.sexo?.trim() || null })).sort(compararBrinco)))
       .catch((e) => setFalha(traduzirErro(e)));
   }, [loteId, fazendaId, sexo]);
 

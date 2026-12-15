@@ -9,6 +9,7 @@ import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBR, paraBanco } from '../../lib/datas';
 import { formatarNumero, lerNumero, numeroParaCampo } from '../../lib/formatos';
 import { gmd, type PesoLote } from '../../lib/lotes';
+import { compararBrinco } from '../../lib/rebanho';
 import { cores, tam } from '../../tema';
 
 const VAZIO = '–';
@@ -231,6 +232,22 @@ export function EscolherPesagem({
   );
 }
 
+/** V266: pesos guardados de vários animais, por data (um por dia, o último lançado). Em partes, para não passar do limite da consulta. */
+export async function lerPesosAnimais(ids: string[], desde?: string | null): Promise<Record<string, { data: string; peso: number }[]>> {
+  const por: Record<string, { data: string; peso: number }[]> = {};
+  for (let i = 0; i < ids.length; i += 60) {
+    const ps = await consulta<any[]>(
+      supabase.from('animal_pesos').select('animal_id, data, peso_kg').in('animal_id', ids.slice(i, i + 60)).gte('data', desde ?? '1900-01-01').order('data').order('created_at'),
+    );
+    for (const p of ps) {
+      const l = (por[p.animal_id] ??= []);
+      if (l.length && l[l.length - 1].data === p.data) l[l.length - 1] = { data: p.data, peso: Number(p.peso_kg) };
+      else l.push({ data: p.data, peso: Number(p.peso_kg) });
+    }
+  }
+  return por;
+}
+
 type PropsPesagens = {
   loteId: string;
   fazendaId: string;
@@ -240,10 +257,16 @@ type PropsPesagens = {
   versao?: number;
   /** pode lançar e excluir pesagens parciais (no Cadastrar); na Consulta só mostra */
   editavel?: boolean;
+  /** V266: mudou uma data (relê o lote) */
+  aoMudarData?: (aviso: string) => void;
+  /** V266: o total do lote é a segunda opção (o normal é pesar animal por animal) */
+  soTotal?: boolean;
 };
 
 /** V212 · Peso Bruto do lote: Inicial, 1ª, 2ª... pesagem com data, total, médio e GMD médio. */
-export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, versao = 0, editavel }: PropsPesagens) {
+export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, versao = 0, editavel, aoMudarData, soTotal }: PropsPesagens) {
+  const [mudando, setMudando] = useState<PesoLote | null>(null); // V266: pesagem com a data em alteração
+  const [dataNova, setDataNova] = useState('');
   const [lista, setLista] = useState<PesoLote[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [nova, setNova] = useState(false);
@@ -314,6 +337,29 @@ export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, ver
     carregar();
   }
 
+  // V266: muda a data da pesagem do lote; os pesos dos animais daquele dia vão junto
+  async function gravarData() {
+    if (!mudando?.id) return;
+    setErro(null);
+    if (!dataValida(dataNova)) return setErro('Informe a data.');
+    setSalvando(true);
+    const { data: r, error } = await supabase.rpc('lote_alterar_data_pesagem', { p: { id: mudando.id, data: paraBanco(dataNova) } });
+    setSalvando(false);
+    if (error) return setErro(traduzirErro(error));
+    setMudando(null);
+    carregar();
+    const n = Number((r as any)?.pesos ?? 0);
+    aoMudarData?.(`Data da pesagem alterada para ${dataNova}${n ? `, com os pesos de ${formatarNumero(n)} ${n === 1 ? 'animal' : 'animais'}` : ''}.`);
+  }
+  const abrirData = (p: PesoLote | null) =>
+    editavel && p?.id
+      ? () => {
+          setErro(null);
+          setMudando(p);
+          setDataNova(doBanco(p.data));
+        }
+      : undefined;
+
   function excluir(p: PesoLote) {
     if (!p.id) return;
     Alert.alert('Excluir pesagem do lote', `Excluir a pesagem de ${doBanco(p.data)}?`, [
@@ -361,7 +407,7 @@ export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, ver
             <Text style={[estilos.cNum, estilos.cabT]}>Médio kg</Text>
             <Text style={[estilos.cNum, estilos.cabT]}>GMD kg/dia</Text>
           </View>
-          <LinhaPeso rotulo="Inicial" p={inicial} />
+          <LinhaPeso rotulo="Inicial" p={inicial} aoData={abrirData(inicial)} />
           {parciais.map((p, i) => {
             const ant = i === 0 ? inicial : parciais[i - 1];
             return (
@@ -371,11 +417,28 @@ export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, ver
                 p={p}
                 g={gmd(ant?.medio, ant?.data, p.medio, p.data)}
                 aoExcluir={editavel && p.id ? () => excluir(p) : undefined}
+                aoData={abrirData(p)}
               />
             );
           })}
         </View>
       </ScrollView>
+      {mudando ? (
+        <View style={estilos.caixa}>
+          <Text style={estilos.titulo}>Alterar a data da pesagem de {doBanco(mudando.data)}</Text>
+          <CampoData rotulo="Data nova" valor={dataNova} aoMudar={setDataNova} />
+          <View style={estilos.linhaCampos}>
+            <View style={{ flex: 1 }}>
+              <Botao titulo="Gravar a data" onPress={gravarData} carregando={salvando} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Botao titulo="Cancelar" tipo="secundario" onPress={() => setMudando(null)} />
+            </View>
+          </View>
+        </View>
+      ) : editavel && lista.some((p) => p.id) ? (
+        <Text style={estilos.nota}>Toque na data sublinhada para alterar.</Text>
+      ) : null}
       {parciais.length > 0 && inicial && (
         <Text style={estilos.nota}>
           GMD médio desde o início:{' '}
@@ -439,20 +502,22 @@ export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, ver
             </View>
           </View>
         ) : (
-          <Botao titulo={`+ Lançar a ${parciais.length + 1}ª pesagem (peso bruto do lote)`} tipo="secundario" onPress={() => setNova(true)} />
+          <Botao titulo={soTotal ? '+ Lançar só o total do lote' : `+ Lançar a ${parciais.length + 1}ª pesagem (peso bruto do lote)`} tipo="secundario" onPress={() => setNova(true)} />
         ))}
     </View>
   );
 }
 
-function LinhaPeso({ rotulo, p, g, aoExcluir }: { rotulo: string; p: PesoLote | null; g?: number | null; aoExcluir?: () => void }) {
+function LinhaPeso({ rotulo, p, g, aoExcluir, aoData }: { rotulo: string; p: PesoLote | null; g?: number | null; aoExcluir?: () => void; aoData?: () => void }) {
   return (
     <View style={estilos.linha}>
       <Text style={[estilos.c1, { fontWeight: '700' }]} onPress={aoExcluir} suppressHighlighting>
         {rotulo}
         {aoExcluir ? <Text style={{ color: cores.erro }}>  ✕</Text> : null}
       </Text>
-      <Text style={estilos.cData}>{p ? doBanco(p.data) : '--/--/----'}</Text>
+      <Text style={[estilos.cData, aoData && { color: cores.primaria, fontWeight: '700', textDecorationLine: 'underline' }]} onPress={aoData}>
+        {p ? doBanco(p.data) : '--/--/----'}
+      </Text>
       <Text style={estilos.cNum}>{p?.cabecas != null ? formatarNumero(p.cabecas) : VAZIO}</Text>
       <Text style={estilos.cNum}>{kg(p?.total)}</Text>
       <Text style={estilos.cNum}>{kg(p?.medio, 2)}</Text>
@@ -461,7 +526,7 @@ function LinhaPeso({ rotulo, p, g, aoExcluir }: { rotulo: string; p: PesoLote | 
   );
 }
 
-type AnimalPesos = { id: string; brinco: string | null; numero: number; pesos: { data: string; peso: number }[] };
+type AnimalPesos = { id: string; brinco: string | null; numero: number; sexo: string | null; pesos: { data: string; peso: number }[] };
 
 /** V212 · Controle individual: Brinco, Peso inicial, 1ª a 5ª pesagem e GMD de cada animal do lote. */
 export function PesosIndividuais({ loteId, desde, versao = 0 }: { loteId: string; desde?: string | null; versao?: number }) {
@@ -471,25 +536,9 @@ export function PesosIndividuais({ loteId, desde, versao = 0 }: { loteId: string
   useEffect(() => {
     let vivo = true;
     (async () => {
-      const an = await consulta<any[]>(supabase.from('animais').select('id, brinco, numero_interno').eq('lote_id', loteId).eq('situacao', 'ativo').order('numero_interno').limit(500));
-      const ps = an.length
-        ? await consulta<any[]>(
-            supabase
-              .from('animal_pesos')
-              .select('animal_id, data, peso_kg')
-              .in('animal_id', an.map((a) => a.id))
-              .gte('data', desde ?? '1900-01-01')
-              .order('data'),
-          )
-        : [];
-      const por: Record<string, { data: string; peso: number }[]> = {};
-      for (const p of ps) {
-        const l = (por[p.animal_id] ??= []);
-        // um peso por dia (o último lançado)
-        if (l.length && l[l.length - 1].data === p.data) l[l.length - 1] = { data: p.data, peso: Number(p.peso_kg) };
-        else l.push({ data: p.data, peso: Number(p.peso_kg) });
-      }
-      if (vivo) setLista(an.map((a) => ({ id: a.id, brinco: a.brinco, numero: a.numero_interno, pesos: por[a.id] ?? [] })));
+      const an = (await consulta<any[]>(supabase.from('animais').select('id, brinco, numero_interno, sexo').eq('lote_id', loteId).eq('situacao', 'ativo').order('numero_interno').limit(1000))).sort(compararBrinco);
+      const por = await lerPesosAnimais(an.map((a) => a.id), desde);
+      if (vivo) setLista(an.map((a) => ({ id: a.id, brinco: a.brinco, numero: a.numero_interno, sexo: a.sexo?.trim() || null, pesos: por[a.id] ?? [] })));
     })().catch((e) => vivo && setErro(traduzirErro(e)));
     return () => {
       vivo = false;
@@ -514,7 +563,7 @@ export function PesosIndividuais({ loteId, desde, versao = 0 }: { loteId: string
           ))}
           <Text style={[estilos.cPeso, estilos.cabT]}>GMD</Text>
         </View>
-        {lista.map((a) => {
+        {lista.map((a, pos0) => {
           const ini = a.pesos[0];
           const parc = a.pesos.slice(1);
           const vistos = parc.slice(-COLS); // mais de 5: ficam as 5 últimas
@@ -527,8 +576,11 @@ export function PesosIndividuais({ loteId, desde, versao = 0 }: { loteId: string
           };
           const ult = a.pesos[a.pesos.length - 1];
           const g = a.pesos.length > 1 ? gmd(ini.peso, ini.data, ult.peso, ult.data) : null;
+          const novoSexo = lista.some((x) => x.sexo !== lista[0].sexo) && (pos0 === 0 || lista[pos0 - 1].sexo !== a.sexo);
           return (
-            <View key={a.id} style={estilos.linha}>
+            <React.Fragment key={a.id}>
+            {novoSexo && <Text style={[estilos.titulo, { paddingTop: 8 }]}>{a.sexo === 'M' ? 'Machos' : 'Fêmeas'} · {formatarNumero(lista.filter((x) => x.sexo === a.sexo).length)}</Text>}
+            <View style={estilos.linha}>
               <Text style={[estilos.cBrinco, { fontWeight: '700' }]}>{a.brinco || `nº ${a.numero}`}</Text>
               <Text style={estilos.cPeso}>{ini ? formatarNumero(ini.peso, 0) : VAZIO}</Text>
               {Array.from({ length: COLS }, (_, i) => {
@@ -542,6 +594,7 @@ export function PesosIndividuais({ loteId, desde, versao = 0 }: { loteId: string
               })}
               <Text style={[estilos.cPeso, g != null && { fontWeight: '700', color: g >= 0 ? cores.primariaEscura : cores.erro }]}>{g == null ? VAZIO : formatarNumero(g, 3)}</Text>
             </View>
+            </React.Fragment>
           );
         })}
         <Text style={[estilos.nota, { marginTop: 4 }]}>Ao lado de cada peso, em miúdo: o GMD (kg/dia) desde a pesagem anterior. Última coluna: GMD desde o inicial.</Text>

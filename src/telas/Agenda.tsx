@@ -565,7 +565,7 @@ function AgendaAberta({ agenda, fazendaId }: AgendaRef) {
         <>
           <Secao titulo="Obrigações automáticas" />
           <Text style={estilos.nota}>
-            Entram sozinhas, pelos lançamentos da fazenda: reforços de vacinas e medicamentos, manejos de IATF e diagnósticos, pré-parto e partos previstos, troca de manga, cochos de sal, bebedouros, adubações programadas, produto abaixo do estoque mínimo, produto com a validade chegando, entrega de café dos contratos e lote há muito tempo sem pesar. Saem da agenda quando o lançamento é feito.
+            Entram sozinhas, pelos lançamentos da fazenda: reforços de vacinas e medicamentos, manejos de IATF e diagnósticos, pré-parto e partos previstos, troca de manga, cochos de sal, bebedouros, adubações programadas, produto abaixo do estoque mínimo, produto com a validade chegando, entrega de café dos contratos lote em adaptação no prazo de passar para Fechado e lote há muito tempo sem pesar. Saem da agenda quando o lançamento é feito.
           </Text>
           {podeAjustar && (
             <Text style={estilos.link} onPress={() => setRotinasAbertas(!rotinasAbertas)}>

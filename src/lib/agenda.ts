@@ -68,6 +68,7 @@ export const TIPOS_AUTOMATICOS: Record<string, InfoTipo> = {
   estoque_baixo: { icone: 'file-tray-outline', rotulo: 'Estoque', abrir: (ref) => ({ rota: 'InsumoForm', params: { id: ref } }) },
   validade: { icone: 'hourglass-outline', rotulo: 'Validade', abrir: (ref) => ({ rota: 'InsumoForm', params: { id: ref } }) },
   entrega_cafe: { icone: 'cafe-outline', rotulo: 'Contrato de café', abrir: (ref) => ({ rota: 'ContratoCafeDetalhe', params: { id: ref } }) },
+  confinamento: { icone: 'swap-horizontal-outline', rotulo: 'Confinamento', abrir: (ref) => ({ rota: 'LoteForm', params: { id: ref } }) },
   pesagem: { icone: 'scale-outline', rotulo: 'Pesagem', abrir: (ref) => ({ rota: 'LoteDetalhe', params: { id: ref } }) },
   // V117: financeiro (agendas do Produtor e do Escritório)
   pagar: { icone: 'arrow-up-circle-outline', rotulo: 'A pagar', abrir: (ref) => ({ rota: 'TituloDetalhe', params: { id: ref } }) },

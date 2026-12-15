@@ -202,7 +202,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     return d.map((l) => ({
       id: l.id,
       titulo: nomeLote(l, sigla),
-      detalhe: l.sexo === 'M' ? 'Lote de machos' : l.sexo === 'F' ? 'Lote de fêmeas' : 'Sexo não definido',
+      detalhe: l.sexo === 'M' ? 'Lote de machos' : l.sexo === 'F' ? 'Lote de fêmeas' : 'Lote de machos e fêmeas',
       oculto: origem?.id === l.id && tipo === 'transferencia_lote' ? true : undefined,
     }));
   }, [fid, sigla, origem, tipo]);
@@ -497,7 +497,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
       if (!origem) e.origem = 'Escolha o lote de origem.';
       // Na troca de lote, o banco confere o sexo de cada animal com o lote de destino.
       if (tipo === 'transferencia_lote' && !destino && !loteNovo) e.destino = 'Informe o nº do lote de destino.';
-      if (tipo === 'transferencia_lote' && loteNovo && !origem?.sexo) e.destino = 'O lote de origem não tem sexo definido: use um lote de destino que já exista.';
+      if (tipo === 'transferencia_lote' && loteNovo && !origem?.sexo) e.destino = 'O lote de origem tem machos e fêmeas: escolha um lote de destino que já exista, ou faça em Pecuário › Lotes, abrindo o lote e tocando em Transferir para outro lote.';
       if (escolhendo && animais.length === 0) e.animais = tipo === 'morte' ? 'Escolha o animal.' : 'Marque pelo menos um animal.';
       if (!escolhendo) {
         if (!Number.isInteger(qtd) || qtd < 1) e.quantidade = 'Informe a quantidade de cabeças.';
@@ -989,7 +989,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
                 <Text style={estilos.nota}>
                   Lote {codigoLote(destino.numero, sigla)}
                   {destino.descricao ? ` – ${destino.descricao}` : ''} · {formatarNumero(destino.cabecas)} {destino.cabecas === 1 ? 'cabeça' : 'cabeças'} ·{' '}
-                  {destino.sexo === 'M' ? 'machos' : destino.sexo === 'F' ? 'fêmeas' : 'sexo não definido'}
+                  {destino.sexo === 'M' ? 'machos' : destino.sexo === 'F' ? 'fêmeas' : 'machos e fêmeas'}
                 </Text>
               ) : Number(numDestino) > 0 ? (
                 <Text style={[estilos.nota, { color: cores.primariaEscura, fontWeight: '700' }]}>

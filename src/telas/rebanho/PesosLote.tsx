@@ -143,7 +143,12 @@ export async function buscarPesagem(fazendaId: string, numero: number) {
   const cab = itens.reduce((s, i) => s + (i.quantidade ?? 0), 0);
   const total = itens.reduce((s, i) => s + Number(i.peso_bruto_kg ?? 0), 0);
   const porBrinco = itens.filter((i) => i.quantidade === 1 && i.brinco).map((i) => ({ brinco: String(i.brinco).toUpperCase(), peso: Number(i.peso_bruto_kg), ferroId: i.ferro_id as string | null }));
-  return { ...x, cabecas: cab, total, medio: cab ? total / cab : null, porBrinco };
+  // V265: uma entrada por cabeça (pesada em grupo = peso médio do grupo, sem brinco), para a lista do confinamento
+  const porCabeca = itens.flatMap((i) => {
+    const q = Math.min(i.quantidade ?? 1, 500);
+    return Array.from({ length: q }, () => ({ brinco: q === 1 ? String(i.brinco ?? '').trim().toUpperCase() : '', peso: Number(i.peso_bruto_kg ?? 0) / Math.max(1, i.quantidade ?? 1) }));
+  });
+  return { ...x, cabecas: cab, total, medio: cab ? total / cab : null, porBrinco, porCabeca };
 }
 
 /** V246: pesagens ainda não usadas (em nenhum lote, venda ou movimentação), dos últimos 15 dias: as 3 mais recentes. */

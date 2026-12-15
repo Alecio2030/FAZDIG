@@ -12,6 +12,7 @@ import { formatarMoeda, formatarNumero } from '../../lib/formatos';
 import { idadeRotulo } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import { codigoDoLote, textoFinalidade, textoOrigem } from '../../lib/lotes';
+import { textoFase } from '../../lib/confinamento';
 import { PesagensLote, PesosIndividuais } from './PesosLote';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -29,6 +30,7 @@ export default function LoteDetalhe() {
   const [cabecas, setCabecas] = useState(0);
   const [formacao, setFormacao] = useState<{ origem: string; cab: number }[]>([]);
   const [operacoes, setOperacoes] = useState<string[]>([]);
+  const [porSexo, setPorSexo] = useState({ M: 0, F: 0 }); // V265: lote com machos e fêmeas
   const [versao, setVersao] = useState(0);
   // V221: dieta do lote e o que já foi servido
   const [trato, setTrato] = useState<any>(null);
@@ -56,6 +58,10 @@ export default function LoteDetalhe() {
           setL({ ...x, manga: um(x.manga), dono: um(x.dono), raca: um(x.raca), ferro: um(x.ferro), fazenda: um(x.fazenda), pesagem });
           const { count } = await supabase.from('animais').select('id', { count: 'exact', head: true }).eq('lote_id', params.id).eq('situacao', 'ativo');
           setCabecas(count ?? 0);
+          if (!x.sexo) {
+            const { count: machos } = await supabase.from('animais').select('id', { count: 'exact', head: true }).eq('lote_id', params.id).eq('situacao', 'ativo').eq('sexo', 'M');
+            setPorSexo({ M: machos ?? 0, F: (count ?? 0) - (machos ?? 0) });
+          }
           supabase.rpc('resumo_trato_lote', { p_lote: params.id }).then(({ data: rt }) => setTrato(rt ?? null));
           // De onde vieram os animais (lote formado de outros lotes)
           if (x.origem === 'outros_lotes') {
@@ -138,12 +144,19 @@ export default function LoteDetalhe() {
         <Dado key={`op${i}`} rotulo={i === 0 ? 'Atrelado a' : ''} valor={o} />
       ))}
       <Dado rotulo="Finalidade" valor={textoFinalidade(l.finalidade, l.finalidade_outra)} />
+      {textoFase(l) && (
+        <>
+          <Dado rotulo="Confinamento" valor={textoFase(l)} />
+          {l.conf_adaptacao_em && <Dado rotulo="Adaptação desde" valor={`${doBanco(l.conf_adaptacao_em)}${l.conf_adaptacao_dias ? ` (${l.conf_adaptacao_dias} dias previstos)` : ''}`} />}
+          {l.conf_fechado_em && <Dado rotulo="Fechado em" valor={doBanco(l.conf_fechado_em)} />}
+        </>
+      )}
       <Dado rotulo="Pesagem" valor={l.pesagem?.numero ? `nº ${l.pesagem.numero}` : null} />
 
       <Secao titulo="Animais do lote" />
       <Dado rotulo="Controle individual" valor={l.controle_individual ? 'Sim' : 'Não'} />
       <Dado rotulo="Quantidade" valor={`${formatarNumero(cabecas)} cab.`} />
-      <Dado rotulo="Sexo" valor={l.sexo === 'M' ? 'Machos' : l.sexo === 'F' ? 'Fêmeas' : null} />
+      <Dado rotulo="Sexo" valor={l.sexo === 'M' ? 'Machos' : l.sexo === 'F' ? 'Fêmeas' : `${formatarNumero(porSexo.M)} ${porSexo.M === 1 ? 'macho' : 'machos'} e ${formatarNumero(porSexo.F)} ${porSexo.F === 1 ? 'fêmea' : 'fêmeas'}`} />
       <Dado rotulo="Idade" valor={idadeRotulo(l.nascimento_ref, l.nascimento_aproximado)} />
       <Dado rotulo="Raça" valor={l.raca?.nome} />
       <Dado rotulo="Ferro" valor={l.ferro_por_animal ? 'Por animal' : l.ferro?.descricao} />
@@ -192,7 +205,7 @@ export default function LoteDetalhe() {
       <Dado rotulo="Motivo" valor={extinto ? `${l.motivo_extincao ?? VAZIO}${l.extincao_automatica ? ' (baixa automática)' : ''}` : 'Lote ativo'} />
 
       {cabecas > 0 && <Botao titulo="Ver os animais do lote" tipo="secundario" onPress={() => navegacao.navigate('Animais', { loteId: l.id })} />}
-      <Botao titulo="✏️  Alterar, pesar ou extinguir este lote" tipo="secundario" onPress={() => navegacao.push('LoteForm', { id: l.id })} />
+      <Botao titulo="✏️  Alterar, pesar, transferir ou extinguir este lote" tipo="secundario" onPress={() => navegacao.push('LoteForm', { id: l.id })} />
     </Tela>
   );
 }

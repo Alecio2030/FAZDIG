@@ -275,7 +275,7 @@ export default function AnimalForm() {
     return d.map((l) => ({
       id: l.id,
       titulo: nomeLote(l, sigla),
-      detalhe: l.sexo === 'M' ? 'Lote de machos' : l.sexo === 'F' ? 'Lote de fêmeas' : null,
+      detalhe: l.sexo === 'M' ? 'Lote de machos' : l.sexo === 'F' ? 'Lote de fêmeas' : 'Lote de machos e fêmeas',
       oculto: l.situacao !== 'ativo',
     }));
   }, [fid, sigla]);
@@ -401,7 +401,7 @@ export default function AnimalForm() {
     // Sexo diferente do lote: pergunta antes (Alterar ou Confirmar).
     let sexoDiferente = false;
     if (f.loteId) {
-      const l = await sexoDoLote(supabase, f.loteId, id);
+      const l = await sexoDoLote(supabase, f.loteId);
       if (l.sexo && l.sexo !== f.sexo[0]) {
         const ok = await perguntar(
           `Lote de ${l.sexo === 'M' ? 'machos' : 'fêmeas'}`,

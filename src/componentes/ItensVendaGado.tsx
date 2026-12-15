@@ -98,6 +98,7 @@ export function validarItensGado(itens: ItemGado[], lotes: LoteVenda[], estoque:
     if (it.lote.trim() && !l) msg = `não há lote ativo nº ${it.lote.trim()}.`;
     else if (!l && it.animais.length && it.erroBrincos) msg = it.erroBrincos;
     else if (!l && !it.sexo) msg = 'informe o sexo (ou o lote).';
+    else if (l && !l.sexo && !it.sexo && !it.animais.length && !it.pesagem) msg = `o lote nº ${l.numero} tem machos e fêmeas: informe o sexo, ou marque os brincos.`;
     else if (!l && !it.faixa) msg = 'informe a idade (ou o lote).';
     else if (cab < 1) msg = 'informe a quantidade de cabeças.';
     else if (l && cab > l.cabecas) msg = `o lote nº ${l.numero} só tem ${formatarNumero(l.cabecas)} cabeças.`;
@@ -137,7 +138,7 @@ export function itensGadoParaBanco(itens: ItemGado[], lotes: LoteVenda[]) {
       quantidade: it.animais.length ? 0 : cabecasItem(it),
       // V204: brincos também sem lote (saem do rebanho da fazenda)
       animais: it.animais,
-      sexo: l ? l.sexo ?? '' : it.sexo,
+      sexo: l ? l.sexo ?? (it.animais.length ? '' : it.sexo) : it.sexo,
       idade_de: l ? '' : it.faixa,
       idade_ate: l ? '' : String(f?.ate ?? ''),
       raca_id: it.racaId ?? '',
@@ -281,7 +282,7 @@ export default function ItensVendaGado({ itens, setItens, lotes, fid, dataIso, e
                 rotulo="Sexo"
                 largura={110}
                 valor={it.sexo}
-                fixo={l ? (l.sexo === 'M' ? 'Machos' : l.sexo === 'F' ? 'Fêmeas' : 'do lote') : it.animais.length ? (it.sexo === 'M' ? 'Machos' : it.sexo === 'F' ? 'Fêmeas' : 'dos brincos') : null}
+                fixo={l?.sexo ? (l.sexo === 'M' ? 'Machos' : 'Fêmeas') : l && it.animais.length ? 'dos brincos' : !l && it.animais.length ? (it.sexo === 'M' ? 'Machos' : it.sexo === 'F' ? 'Fêmeas' : 'dos brincos') : null}
                 opcoes={[
                   { valor: 'M', rotulo: 'Machos' },
                   { valor: 'F', rotulo: 'Fêmeas' },

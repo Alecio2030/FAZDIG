@@ -39,6 +39,10 @@ import {
   type LinhaIndividual,
 } from '../../lib/lotes';
 import GradeIndividual, { type Dica, type GrupoGrade } from './GradeIndividual';
+import AnimaisConfinamento, { type ResumoLista } from './AnimaisConfinamento';
+import AcoesConfinamento from './AcoesConfinamento';
+import { DIAS_ADAPTACAO, FASES_CONF, MISTO, linhasParaBanco, textoFase, type FaseConf, type LinhaConf } from '../../lib/confinamento';
+import { perguntar } from '../../lib/perguntar';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -54,7 +58,13 @@ const VEM_DE = [
   { valor: 'lotes', rotulo: 'De outros lotes / rebanho' },
   { valor: 'novos', rotulo: 'Ainda não lançados no sistema' },
 ];
+/** V265: no confinamento, os animais também entram pela lista (foto, pesagem, Excel ou digitados). */
+const VEM_DE_CONF = [
+  { valor: 'novos', rotulo: 'Por foto, pesagem, Excel ou digitados' },
+  { valor: 'lotes', rotulo: 'De outros lotes, por quantidade' },
+];
 const ESCORES = ['1', '2', '3', '4', '5'].map((v) => ({ valor: v, rotulo: v }));
+const SEM_NENHUM = { M: 0, F: 0 };
 /** Valores antigos que hoje são "Interno". */
 const INTERNOS = ['interno', 'outros_lotes', 'cria', 'outra'];
 
@@ -139,6 +149,21 @@ export default function LoteForm() {
   const [alterarAberto, setAlterarAberto] = useState(false);
   const [alterarNum, setAlterarNum] = useState('');
   const [alterarErro, setAlterarErro] = useState<string | null>(null);
+  // V265: confinamento (Adaptação ou Fechado) e a lista de animais por foto, pesagem, Excel ou digitada
+  const [fase, setFase] = useState<string[]>([]);
+  const [faseGravada, setFaseGravada] = useState<FaseConf | null>(null);
+  const [adaptacaoEm, setAdaptacaoEm] = useState('');
+  const [diasAdapt, setDiasAdapt] = useState(String(DIAS_ADAPTACAO));
+  const [fechadoEm, setFechadoEm] = useState('');
+  const [sexoGravado, setSexoGravado] = useState<'M' | 'F' | null>(null);
+  const [linhasConf, setLinhasConf] = useState<LinhaConf[]>([]);
+  const [resumoLista, setResumoLista] = useState<ResumoLista | null>(null);
+  const [semBrinco, setSemBrinco] = useState({ M: 0, F: 0 });
+  const [dataLista, setDataLista] = useState(hojeBR());
+  const [pesagemLista, setPesagemLista] = useState<string | null>(null);
+  const [gravandoLista, setGravandoLista] = useState(false);
+  const [verLista, setVerLista] = useState(false);
+  const [recarga, setRecarga] = useState(0);
   const [carregando, setCarregando] = useState(!!id);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -151,6 +176,10 @@ export default function LoteForm() {
   const outrosLotes = !id && ehInterno && vemDe[0] === 'lotes';
   const ind = individual[0] === 'sim';
   const porAnimal = ind && ferroModo[0] === 'animal';
+  const ehConf = finalidade[0] === 'confinamento';
+  const misto = sexo[0] === MISTO;
+  /** lote novo de confinamento com os animais pela lista */
+  const usaLista = ehConf && !id && !outrosLotes;
   const sexoLote = sexo[0] === 'M' || sexo[0] === 'F' ? (sexo[0] as 'M' | 'F') : null;
 
   // Letras do número: as do parceiro na parceria, as da fazenda nos demais (pode digitar outras).
@@ -202,7 +231,13 @@ export default function LoteForm() {
         setFinalidade(d.finalidade ? [d.finalidade] : []);
         setFinalidadeOutra(d.finalidade_outra ?? '');
         setIndividual([d.controle_individual ? 'sim' : 'nao']);
-        setSexo(d.sexo ? [d.sexo.trim()] : []);
+        setSexo([d.sexo?.trim() || MISTO]);
+        setSexoGravado(d.sexo?.trim() || null);
+        setFase(d.conf_fase ? [d.conf_fase] : []);
+        setFaseGravada(d.conf_fase ?? null);
+        setAdaptacaoEm(doBanco(d.conf_adaptacao_em));
+        setDiasAdapt(d.conf_adaptacao_dias ? String(d.conf_adaptacao_dias) : String(DIAS_ADAPTACAO));
+        setFechadoEm(doBanco(d.conf_fechado_em));
         setNasc(nascimentoDoBanco(d.nascimento_ref, d.nascimento_aproximado, base));
         setRacaId(d.raca_id);
         setFerroId(d.ferro_id);
@@ -232,7 +267,7 @@ export default function LoteForm() {
       }
       setCarregando(false);
     })();
-  }, [id]);
+  }, [id, recarga]);
 
   useFocusEffect(
     useCallback(() => {
@@ -245,6 +280,29 @@ export default function LoteForm() {
         .then(({ count }) => setCabecas(count ?? 0));
     }, [id, versao]),
   );
+
+  // V265: animais do lote ainda sem brinco (recebem os brincos novos da lista)
+  useEffect(() => {
+    if (!id || !ehConf) return;
+    supabase
+      .from('animais')
+      .select('sexo')
+      .eq('lote_id', id)
+      .eq('situacao', 'ativo')
+      .is('brinco', null)
+      .limit(5000)
+      .then(({ data: d }) => setSemBrinco({ M: (d ?? []).filter((a) => a.sexo?.trim() === 'M').length, F: (d ?? []).filter((a) => a.sexo?.trim() === 'F').length }));
+  }, [id, ehConf, versao]);
+
+  // V265: pesos da lista → Peso Bruto Inicial do lote novo
+  useEffect(() => {
+    if (!usaLista || !linhasConf.length) return;
+    const pesos = linhasConf.map((l) => lerNumero(l.peso)).filter((x): x is number => x != null && x > 0);
+    if (!pesos.length) return;
+    const medio = pesos.reduce((t, x) => t + x, 0) / pesos.length;
+    setPesoIniMedio(paraCampo(medio));
+    setPesoIniTotal(paraCampo(medio * linhasConf.length));
+  }, [usaLista, linhasConf]);
 
   // Ferros (para a grade individual com ferro por animal).
   useEffect(() => {
@@ -266,23 +324,26 @@ export default function LoteForm() {
 
   // Interno: de onde vêm (lotes ativos do mesmo sexo, com saldo, e o rebanho individual sem lote).
   useEffect(() => {
-    if (!outrosLotes || !fid || !sexoLote) return setItensFonte([]);
+    if (!outrosLotes || !fid || (!sexoLote && !misto)) return setItensFonte([]);
+    const nomeSx = sexoLote === 'M' ? 'machos' : sexoLote === 'F' ? 'fêmeas' : 'cabeças';
     let vivo = true;
     (async () => {
       const lotes = await consulta<any[]>(supabase.from('lotes').select('id, numero, prefixo, descricao').eq('fazenda_id', fid).eq('situacao', 'ativo').order('numero'));
-      const anim = await consulta<any[]>(supabase.from('animais').select('lote_id').eq('fazenda_id', fid).eq('situacao', 'ativo').eq('sexo', sexoLote).limit(20000));
+      let q = supabase.from('animais').select('lote_id').eq('fazenda_id', fid).eq('situacao', 'ativo');
+      if (sexoLote) q = q.eq('sexo', sexoLote);
+      const anim = await consulta<any[]>(q.limit(20000));
       const cont: Record<string, number> = {};
       for (const a of anim) cont[a.lote_id ?? SEM_LOTE] = (cont[a.lote_id ?? SEM_LOTE] ?? 0) + 1;
       const itens: ItemFonte[] = lotes
         .filter((l) => (cont[l.id] ?? 0) > 0)
-        .map((l) => ({ id: l.id, titulo: codigoDoLote(l, sigla) + (l.descricao ? ` – ${l.descricao}` : ''), detalhe: `${formatarNumero(cont[l.id])} ${sexoLote === 'M' ? 'machos' : 'fêmeas'}`, saldo: cont[l.id] }));
-      if (cont[SEM_LOTE]) itens.push({ id: SEM_LOTE, titulo: 'Rebanho individual (sem lote)', detalhe: `${formatarNumero(cont[SEM_LOTE])} ${sexoLote === 'M' ? 'machos' : 'fêmeas'} · pelo brinco`, saldo: cont[SEM_LOTE] });
+        .map((l) => ({ id: l.id, titulo: codigoDoLote(l, sigla) + (l.descricao ? ` – ${l.descricao}` : ''), detalhe: `${formatarNumero(cont[l.id])} ${nomeSx}`, saldo: cont[l.id] }));
+      if (cont[SEM_LOTE]) itens.push({ id: SEM_LOTE, titulo: 'Rebanho individual (sem lote)', detalhe: `${formatarNumero(cont[SEM_LOTE])} ${nomeSx} · pelo brinco`, saldo: cont[SEM_LOTE] });
       if (vivo) setItensFonte(itens);
     })().catch((e) => vivo && setErro(traduzirErro(e)));
     return () => {
       vivo = false;
     };
-  }, [outrosLotes, fid, sexoLote, sigla]);
+  }, [outrosLotes, fid, sexoLote, misto, sigla]);
   const carregarFontes = useCallback(async (): Promise<ItemLista[]> => itensFonte, [itensFonte]);
 
   // Do rebanho individual só vêm animais identificados: liga o controle individual sozinho.
@@ -325,7 +386,7 @@ export default function LoteForm() {
   }, [id, ind, verGrade, cabecas]);
 
   const qtdFontes = fontes.reduce((s, f) => s + (Number(f.qtd) || 0), 0);
-  const qtdNova = outrosLotes ? qtdFontes : Number(quantidade || 0);
+  const qtdNova = outrosLotes ? qtdFontes : usaLista ? linhasConf.length : Number(quantidade || 0);
 
   const grupos: GrupoGrade[] = useMemo(() => {
     const linha = (chave: string, rotulo: string) => ({ chave, rotulo, valor: dados[chave] ?? LINHA_VAZIA, dica: dicas[chave] ?? null });
@@ -369,10 +430,10 @@ export default function LoteForm() {
     return { pesados: pesos.length, medio: pesos.reduce((s, n) => s + n, 0) / pesos.length };
   }, [linhasGrade]);
   useEffect(() => {
-    if (id || !ind || !pesoMexido || !resumoPesos) return;
+    if (id || usaLista || !ind || !pesoMexido || !resumoPesos) return;
     setPesoIniMedio(paraCampo(resumoPesos.medio));
     setPesoIniTotal(paraCampo(resumoPesos.medio * (qtdNova || resumoPesos.pesados)));
-  }, [id, ind, pesoMexido, resumoPesos, qtdNova]);
+  }, [id, usaLista, ind, pesoMexido, resumoPesos, qtdNova]);
 
   // Ao sair do brinco: diz onde está o animal (ou se é brinco novo).
   const verificarBrinco = useCallback(
@@ -396,7 +457,7 @@ export default function LoteForm() {
       } else {
         const fonte = fontes.find((f) => chave.startsWith(`${f.chave}|`));
         const loteFonte = fonte?.loteId === SEM_LOTE ? null : fonte?.loteId ?? null;
-        if (a && a.sexo !== sexoLote) dica = { tipo: 'erro', texto: `Este brinco é de ${a.sexo === 'M' ? 'macho' : 'fêmea'} (${ondeEsta}).` };
+        if (a && sexoLote && a.sexo !== sexoLote) dica = { tipo: 'erro', texto: `Este brinco é de ${a.sexo === 'M' ? 'macho' : 'fêmea'} (${ondeEsta}).` };
         else if (a && (a.lote_id ?? null) === loteFonte) dica = { tipo: 'ok', texto: `✓ ${ondeEsta === 'sem lote' ? 'Animal sem lote' : 'Está ' + ondeEsta}` };
         else if (a) dica = { tipo: 'erro', texto: `Está ${ondeEsta}. Mude a origem ou o brinco.` };
         else if (fonte?.loteId === SEM_LOTE) dica = { tipo: 'erro', texto: 'Brinco não encontrado no rebanho.' };
@@ -406,6 +467,23 @@ export default function LoteForm() {
     },
     [fid, id, outrosLotes, fontes, sexoLote, sigla],
   );
+
+  function mudarFinalidade(v: string[]) {
+    const nova = finalidade[0] === v[0] ? [] : v;
+    setFinalidade(nova);
+    if (id) return;
+    if (nova[0] === 'confinamento') {
+      if (!fontes.some((f) => f.loteId)) setVemDe(['novos']);
+    } else {
+      if (misto) setSexo([]);
+      setLinhasConf([]);
+    }
+  }
+  /** com os dois sexos não há faixa única de idade: passa para a idade em meses */
+  function mudarSexo(v: string[]) {
+    setSexo(v);
+    if (v[0] === MISTO && nasc.modo === 'faixa' && !nasc.faixa) setNasc({ ...nasc, modo: 'idade' });
+  }
 
   // ---- pesagem: busca pelo nº e preenche o lote ----
   async function puxarPesagem(num?: number) {
@@ -496,13 +574,26 @@ export default function LoteForm() {
   async function salvar(confirmadoData?: boolean) {
     setErro(null);
     setAviso(null);
+    if (id && linhasConf.length) return setErro('Há animais na lista que ainda não foram gravados: toque em "Gravar os animais" ou em "Fechar sem gravar" antes de salvar o lote.');
     const e: Record<string, string> = {};
-    const n = quantidade.trim() ? Number(quantidade) : 0;
+    const n = !usaLista && quantidade.trim() ? Number(quantidade) : 0;
     const lido = lerNascimento(nasc, baseIso);
     if (!abertura || !dataValida(abertura)) e.abertura = 'Informe a data.';
     if (origem.length === 0) e.origem = 'Escolha a origem: Compra, Parceria ou Interno.';
     if (ehParceria && !parceiroId) e.parceiro = 'Informe o parceiro (dono dos animais).';
     if (sexo.length === 0) e.sexo = 'Escolha o sexo do lote.';
+    if (misto && !ehConf) e.sexo = 'Só o lote de Confinamento pode ter machos e fêmeas. Escolha um sexo.';
+    if (ehConf) {
+      if (!fase[0]) e.fase = 'Informe se o lote é de Adaptação ou Fechado.';
+      if (fase[0] === 'adaptacao' && !(Number(diasAdapt) >= 1 && Number(diasAdapt) <= 90)) e.diasAdapt = 'De 1 a 90 dias.';
+      if (id && adaptacaoEm && !dataValida(adaptacaoEm)) e.adaptacaoEm = 'Data inválida.';
+      if (id && fase[0] === 'fechado' && fechadoEm && !dataValida(fechadoEm)) e.fechadoEm = 'Data inválida.';
+      if (id && fase[0] === 'fechado' && dataValida(adaptacaoEm) && dataValida(fechadoEm) && paraBanco(fechadoEm)! < paraBanco(adaptacaoEm)!) e.fechadoEm = 'Antes do início da adaptação.';
+    }
+    if (usaLista && linhasConf.length) {
+      if (resumoLista?.conferindo) e.lista = 'Ainda procurando os brincos no rebanho. Toque em Abrir lote de novo em instantes.';
+      else if (resumoLista?.erros) e.lista = 'Corrija as linhas em vermelho na lista de animais.';
+    }
     if (finalidade[0] === 'outra' && !finalidadeOutra.trim()) e.finalidadeOutra = 'Informe qual é a finalidade.';
     if (prefixoManual && !/^[A-Z]{1,3}$/.test(prefixo)) e.prefixo = 'Use 2 letras.';
     if (!id && !outrosLotes && (!Number.isInteger(n) || n < 0 || n > 5000)) e.quantidade = 'Informe um número de 0 a 5.000.';
@@ -527,7 +618,7 @@ export default function LoteForm() {
         });
       });
     }
-    if (ind && (!id || verGrade)) {
+    if (ind && !usaLista && (!id || verGrade)) {
       const vistos = new Set<string>();
       for (const l of linhasGrade) {
         const b = l.valor.brinco.trim().toUpperCase();
@@ -575,7 +666,7 @@ export default function LoteForm() {
       prefixo_manual: prefixoManual,
       finalidade: finalidade[0] ?? null,
       finalidade_outra: finalidade[0] === 'outra' ? finalidadeOutra.trim() || null : null,
-      controle_individual: ind,
+      controle_individual: usaLista ? linhasConf.some((l) => l.brinco) : ind,
       ferro_por_animal: porAnimal,
       ecc: ecc[0] ? Number(ecc[0]) : null,
       pesagem_inicial_id: pesagemIni?.id ?? null,
@@ -609,9 +700,7 @@ export default function LoteForm() {
           while (linhas.length && !linhas[linhas.length - 1].brinco.trim() && !linhas[linhas.length - 1].ferroId && !linhas[linhas.length - 1].peso.trim()) linhas.pop();
           if (linhas.length) montar = { animais: linhas.map(linhaParaEnvio) };
         }
-        const r = await consulta<any>(
-          supabase.rpc('criar_lote', {
-            p: {
+        const criar = {
               abrir: {
                 fazenda: fid,
                 sexo: sexo[0],
@@ -632,14 +721,27 @@ export default function LoteForm() {
                 origem: comuns.origem,
                 finalidade: comuns.finalidade,
                 finalidade_outra: comuns.finalidade_outra,
-                controle_individual: ind,
+                controle_individual: comuns.controle_individual,
                 ecc: comuns.ecc,
                 peso_inicial_total: piT,
                 peso_inicial_medio: piM,
               },
               montar,
-            },
-          }),
+        };
+        const temPeso = linhasConf.some((l) => l.peso.trim());
+        const r = await consulta<any>(
+          ehConf
+            ? supabase.rpc('criar_lote_confinamento', {
+                p: {
+                  criar,
+                  conf: { fase: fase[0], data: baseIso, dias: Number(diasAdapt) || null },
+                  data: temPeso ? paraBanco(pesoIniData) : baseIso,
+                  pesagem: pesagemIni?.id ?? null,
+                  novos: usaLista && linhasConf.length ? resumoLista?.novos ?? null : null,
+                  animais: usaLista ? linhasParaBanco(linhasConf, baseIso) : [],
+                },
+              })
+            : supabase.rpc('criar_lote', { p: criar }),
         );
         // V212: campos novos do lote e o Peso Bruto Inicial na tabela de pesagens do lote
         await consulta(
@@ -668,6 +770,7 @@ export default function LoteForm() {
         navegacao.replace('LoteForm', {
           aviso:
             `Lote ${codigo} aberto com ${formatarNumero(r.cabecas)} ${r.cabecas === 1 ? 'cabeça' : 'cabeças'}.` +
+            (usaLista && r.transferidos ? ` ${formatarNumero(r.transferidos)} ${r.transferidos === 1 ? 'veio' : 'vieram'} de outro lote pelo brinco.` : '') +
             (outrosLotes
               ? ' Os animais saíram dos lotes de origem (lote que ficou vazio foi extinto sozinho).'
               : origem[0] === 'compra' && !r.cabecas
@@ -680,16 +783,20 @@ export default function LoteForm() {
       }
 
       // ---- edição ----
-      if (cabecas > 0) {
+      if (cabecas > 0 && !misto) {
         const { count } = await supabase.from('animais').select('id', { count: 'exact', head: true }).eq('lote_id', id).eq('situacao', 'ativo').neq('sexo', sexo[0]);
         if (count) {
           setSalvando(false);
-          return setErro(`Há ${count} ${count === 1 ? 'animal' : 'animais'} de outro sexo neste lote. Um lote é sempre de um sexo só.`);
+          return setErro(`Há ${count} ${count === 1 ? 'animal' : 'animais'} de outro sexo neste lote. ${ehConf ? 'Para juntar os dois, escolha "Machos e fêmeas".' : 'Só o lote de Confinamento pode ter os dois.'}`);
         }
       }
       const registro = {
         ...comuns,
-        sexo: sexo[0],
+        sexo: misto ? null : sexo[0],
+        conf_fase: ehConf ? fase[0] : null,
+        conf_adaptacao_em: ehConf ? paraBanco(adaptacaoEm) ?? (fase[0] === 'adaptacao' ? baseIso : null) : null,
+        conf_adaptacao_dias: ehConf && (fase[0] === 'adaptacao' || paraBanco(adaptacaoEm)) ? Number(diasAdapt) || null : null,
+        conf_fechado_em: ehConf && fase[0] === 'fechado' ? paraBanco(fechadoEm) ?? baseIso : null,
         raca_id: racaId,
         ferro_id: ferroId,
         nascimento_ref: lido.iso,
@@ -697,6 +804,10 @@ export default function LoteForm() {
         data_abertura: baseIso,
       };
       await consulta(supabase.from('lotes').update(registro).eq('id', id));
+      setSexoGravado(misto ? null : (sexo[0] as 'M' | 'F'));
+      setFaseGravada(ehConf ? (fase[0] as FaseConf) : null);
+      if (ehConf && fase[0] === 'adaptacao' && !adaptacaoEm) setAdaptacaoEm(doBanco(baseIso));
+      if (ehConf && fase[0] === 'fechado' && !fechadoEm) setFechadoEm(doBanco(baseIso));
 
       // Peso Bruto Inicial
       if (piT != null || piM != null) {
@@ -781,6 +892,69 @@ export default function LoteForm() {
     } else setAviso('Lote salvo.');
   }
 
+  // ---- V265: lista de animais num lote de confinamento já aberto ----
+  async function gravarLista(confirmado?: boolean) {
+    setErro(null);
+    setAviso(null);
+    if (!id || !fid || !resumoLista || !linhasConf.length) return;
+    if (!dataValida(dataLista)) return setErro('Informe a data da lista de animais.');
+    if (resumoLista.conferindo) return setErro('Ainda procurando os brincos no rebanho. Tente de novo em instantes.');
+    if (resumoLista.erros) return setErro('Corrija as linhas em vermelho na lista de animais.');
+    const vem = resumoLista.conferidas.filter((c) => c.destino === 'vem').length;
+    const entram = resumoLista.novos + vem;
+    if (confirmado !== true) {
+      if (entram) {
+        const ok = await perguntar(
+          faseGravada === 'fechado' ? 'O lote está Fechado' : 'Incluir animais no lote',
+          [
+            resumoLista.novos ? `${formatarNumero(resumoLista.novos)} ${resumoLista.novos === 1 ? 'animal novo entra' : 'animais novos entram'} no rebanho.` : null,
+            vem ? `${formatarNumero(vem)} ${vem === 1 ? 'vem' : 'vêm'} de outro lote.` : null,
+            `O lote passa de ${formatarNumero(cabecas)} para ${formatarNumero(cabecas + entram)} cabeças. Confirma?`,
+          ]
+            .filter(Boolean)
+            .join(' '),
+          'Incluir',
+          'Conferir de novo',
+        );
+        if (!ok) return;
+      } else if (linhasConf.some((l) => l.peso.trim())) {
+        try {
+          const mesma = await pesagemNaData(id, paraBanco(dataLista), pesagemIni?.id);
+          if (mesma && mesma.pesagemId !== pesagemLista) return confirmarMesmaData(mesma, () => gravarLista(true), () => setErro('Altere a data da lista e grave de novo.'));
+        } catch (ex) {
+          return setErro(traduzirErro(ex));
+        }
+      }
+    }
+    setGravandoLista(true);
+    try {
+      const r = await consulta<any>(
+        supabase.rpc('confinamento_incluir_animais', {
+          p: { lote: id, data: paraBanco(dataLista), pesagem: pesagemLista, novos: resumoLista.novos, peso_lote: true, animais: linhasParaBanco(linhasConf, paraBanco(dataLista)!) },
+        }),
+      );
+      setLinhasConf([]);
+      setPesagemLista(null);
+      setVerLista(false);
+      setRecarga((v) => v + 1);
+      setVersao((v) => v + 1);
+      setAviso(
+        `Gravado: ${[
+          r.novos ? `${formatarNumero(r.novos)} ${r.novos === 1 ? 'novo' : 'novos'}` : null,
+          r.transferidos ? `${formatarNumero(r.transferidos)} de outros lotes` : null,
+          r.identificados ? `${formatarNumero(r.identificados)} que ${r.identificados === 1 ? 'estava' : 'estavam'} sem brinco` : null,
+          r.pesados ? `${formatarNumero(r.pesados)} ${r.pesados === 1 ? 'peso' : 'pesos'}` : null,
+        ]
+          .filter(Boolean)
+          .join(', ') || 'nada mudou'}. O lote tem ${formatarNumero(r.cabecas)} cabeças.`,
+      );
+    } catch (ex) {
+      setErro(traduzirErro(ex));
+    } finally {
+      setGravandoLista(false);
+    }
+  }
+
   // ---- extinção ----
   async function extinguir() {
     setErro(null);
@@ -837,7 +1011,9 @@ export default function LoteForm() {
   }
 
   const sexoAtual = sexo[0] as 'M' | 'F' | undefined;
-  const sexoTravado = !!id && cabecas > 0 && !!sexoAtual;
+  const sexoTravado = !!id && cabecas > 0 && !!sexoAtual && !ehConf && !misto;
+  // V265: no confinamento o lote pode ter machos e fêmeas
+  const opcoesSexo = [...SEXOS.map((x) => ({ valor: x.valor, rotulo: x.valor === 'M' ? 'Machos' : 'Fêmeas' })), ...(ehConf || misto ? [{ valor: MISTO, rotulo: 'Machos e fêmeas' }] : [])];
   const qtdCabecas = id ? cabecas : qtdNova;
   const abas = !id && <AbasCadastro aba={aba} aoMudar={setAba} />;
 
@@ -954,16 +1130,57 @@ export default function LoteForm() {
       {!id && ehParceria && (
         <Text style={estilos.nota}>A parceria (condições, NF, GTA) é registrada em Pecuário › Parcerias, informando este lote: os animais entram por lá. Abra o lote com 0 cabeças, ou informe a quantidade só se a parceria não for registrada no sistema.</Text>
       )}
-      {!id && ehInterno && <Escolha rotulo="Os animais" opcoes={VEM_DE} valor={vemDe} aoMudar={(v) => v[0] && setVemDe(v)} />}
+      {!id && ehInterno && !ehConf && <Escolha rotulo="Os animais" opcoes={VEM_DE} valor={vemDe} aoMudar={(v) => v[0] && setVemDe(v)} />}
 
       {/* ----- Finalidade ----- */}
-      <Escolha rotulo="Finalidade" opcoes={FINALIDADES} valor={finalidade} aoMudar={(v) => setFinalidade(finalidade[0] === v[0] ? [] : v)} />
+      <Escolha rotulo="Finalidade" opcoes={FINALIDADES} valor={finalidade} aoMudar={mudarFinalidade} />
+      {ehConf && (
+        <View style={estilos.caixa}>
+          {id && faseGravada ? (
+            <Text style={estilos.cab}>{textoFase({ finalidade: 'confinamento', conf_fase: fase[0], conf_adaptacao_em: paraBanco(adaptacaoEm), conf_adaptacao_dias: Number(diasAdapt) || null, conf_fechado_em: paraBanco(fechadoEm) })}</Text>
+          ) : (
+            <Escolha rotulo="O lote é de *" opcoes={FASES_CONF} valor={fase} aoMudar={setFase} erro={erros.fase} />
+          )}
+          {id && situacao === 'ativo' && faseGravada && fid ? (
+            <AcoesConfinamento
+              fazendaId={fid}
+              lote={{ id, sexo: sexoGravado, mangaId, fase: faseGravada, adaptacaoEm: paraBanco(adaptacaoEm), dias: Number(diasAdapt) || null, fechadoEm: paraBanco(fechadoEm), parceria: ehParceria, donoId: ehParceria ? parceiroId : null, codigo: codigoLote(numero, prefixoVisto || sigla) }}
+              cabecas={cabecas}
+              sigla={sigla}
+              aoConcluir={(t) => {
+                setRecarga((v) => v + 1);
+                setVersao((v) => v + 1);
+                setAviso(t);
+              }}
+            />
+          ) : null}
+          {(fase[0] === 'adaptacao' || (id && fase[0] === 'fechado')) && (
+            <View style={estilos.linha}>
+              {id && (
+                <View style={{ flex: 1 }}>
+                  <CampoData rotulo="Adaptação desde" valor={adaptacaoEm} aoMudar={setAdaptacaoEm} erro={erros.adaptacaoEm} />
+                </View>
+              )}
+              {fase[0] === 'adaptacao' ? (
+                <View style={{ flex: 1 }}>
+                  <Campo rotulo="Dias de adaptação" value={diasAdapt} onChangeText={(t) => setDiasAdapt(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" erro={erros.diasAdapt} />
+                </View>
+              ) : (
+                <View style={{ flex: 1 }}>
+                  <CampoData rotulo="Fechado em" valor={fechadoEm} aoMudar={setFechadoEm} erro={erros.fechadoEm} />
+                </View>
+              )}
+            </View>
+          )}
+          {fase[0] === 'adaptacao' && <Text style={estilos.nota}>No fim do prazo, a agenda da fazenda avisa para passar o lote para Fechado.</Text>}
+        </View>
+      )}
       {finalidade[0] && !FINALIDADES.some((f) => f.valor === finalidade[0]) && <Text style={estilos.nota}>Gravada antes: {textoFinalidade(finalidade[0])}. Escolha uma das opções acima para trocar.</Text>}
       {finalidade[0] === 'outra' && <Campo rotulo="Qual finalidade? *" value={finalidadeOutra} onChangeText={setFinalidadeOutra} autoCapitalize="sentences" erro={erros.finalidadeOutra} />}
 
       {/* ----- Pesagem ----- */}
       {/* V247: ao puxar a pesagem, mostra as 3 últimas em aberto (lote novo, ou lote aberto sem pesagem inicial) */}
-      {fid && (!id || !pesagemIni) ? (
+      {usaLista || (ehConf && id && !pesagemIni) ? null : fid && (!id || !pesagemIni) ? (
         <EscolherPesagem fazendaId={fid} aoEscolher={(nn) => puxarPesagem(nn)} carregando={puxando} />
       ) : pesagemIni && !pesagemIni.texto ? (
         <Text style={estilos.nota}>Pesagem inicial: nº {pesagemIni.numero}.</Text>
@@ -991,14 +1208,15 @@ export default function LoteForm() {
 
       {/* ----- Animais ----- */}
       <Secao titulo="Animais do lote" />
-      <Escolha rotulo="Controle individual" opcoes={SIM_NAO} valor={individual} aoMudar={(v) => v.length && setIndividual(v)} />
+      {!id && ehInterno && ehConf && <Escolha rotulo="Entram" opcoes={VEM_DE_CONF} valor={vemDe} aoMudar={(v) => v[0] && setVemDe(v)} />}
+      {!usaLista && <Escolha rotulo="Controle individual" opcoes={SIM_NAO} valor={individual} aoMudar={(v) => v.length && setIndividual(v)} />}
 
       {outrosLotes && (
         <View style={estilos.caixa}>
           <Text style={estilos.caixaTitulo}>De onde vêm os animais</Text>
           <Escolha
             rotulo="Sexo *"
-            opcoes={SEXOS.map((s) => ({ valor: s.valor, rotulo: s.valor === 'M' ? 'Machos' : 'Fêmeas' }))}
+            opcoes={opcoesSexo}
             valor={sexo}
             aoMudar={(v) => {
               setSexo(v);
@@ -1007,7 +1225,7 @@ export default function LoteForm() {
             }}
             erro={erros.sexo}
           />
-          {sexoLote &&
+          {(sexoLote || misto) &&
             fontes.map((f, i) => (
               <View key={f.chave} style={estilos.linha}>
                 <View style={{ flex: 1 }}>
@@ -1017,7 +1235,7 @@ export default function LoteForm() {
                     aoMudar={(v) => setFontes((ant) => ant.map((x) => (x.chave === f.chave ? { ...x, loteId: v } : x)))}
                     carregar={carregarFontes}
                     erro={erros[`fonte${i}`]}
-                    vazio={`Nenhum lote com ${sexoLote === 'M' ? 'machos' : 'fêmeas'} nesta fazenda.`}
+                    vazio={`Nenhum lote com ${sexoLote === 'M' ? 'machos' : sexoLote === 'F' ? 'fêmeas' : 'animais'} nesta fazenda.`}
                   />
                 </View>
                 <View style={{ width: 90 }}>
@@ -1036,7 +1254,7 @@ export default function LoteForm() {
                 )}
               </View>
             ))}
-          {sexoLote && (
+          {(sexoLote || misto) && (
             <Text style={estilos.link} onPress={() => setFontes((ant) => [...ant, novaFonte()])}>
               + Mais uma origem (outro lote ou o rebanho individual)
             </Text>
@@ -1045,7 +1263,7 @@ export default function LoteForm() {
         </View>
       )}
 
-      {!id && !outrosLotes && (
+      {!id && !outrosLotes && !usaLista && (
         <Campo
           rotulo="Quantidade *"
           value={quantidade}
@@ -1060,10 +1278,10 @@ export default function LoteForm() {
         (sexoTravado ? (
           <Text style={estilos.travado}>Sexo: {sexoAtual === 'M' ? 'machos' : 'fêmeas'} (não muda com animais no lote).</Text>
         ) : (
-          <Escolha rotulo="Sexo *" opcoes={SEXOS.map((s) => ({ valor: s.valor, rotulo: s.valor === 'M' ? 'Machos' : 'Fêmeas' }))} valor={sexo} aoMudar={setSexo} erro={erros.sexo} />
+          <Escolha rotulo="Sexo *" opcoes={opcoesSexo} valor={sexo} aoMudar={mudarSexo} erro={erros.sexo} />
         ))}
       <CampoNascimento
-        rotulo={!id && !outrosLotes && Number(quantidade || 0) > 0 ? 'Idade *' : 'Idade'}
+        rotulo={usaLista ? 'Idade (para quem vier sem idade na lista)' : !id && !outrosLotes && Number(quantidade || 0) > 0 ? 'Idade *' : 'Idade'}
         valor={nasc}
         aoMudar={setNasc}
         baseIso={baseIso}
@@ -1076,7 +1294,65 @@ export default function LoteForm() {
       <Escolha rotulo="Escore" opcoes={ESCORES} valor={ecc} aoMudar={(v) => setEcc(ecc[0] === v[0] ? [] : v)} />
 
       {/* ----- Controle individual: brinco, (ferro) e peso inicial de cada animal ----- */}
-      {ind && !id && (
+      {usaLista && fid && (
+        <View style={{ gap: 8 }}>
+          <AnimaisConfinamento
+            fazendaId={fid}
+            loteId={null}
+            linhas={linhasConf}
+            aoMudar={setLinhasConf}
+            padrao={{ sexo: sexoLote, nascIso: lerNascimento(nasc, baseIso).iso }}
+            semBrinco={SEM_NENHUM}
+            baseIso={baseIso}
+            aoAcharData={(iso) => setPesoIniData(doBanco(iso))}
+            aoPuxarPesagem={(p) => {
+              setPesagemIni({ id: p.id, numero: p.numero, texto: '' });
+              if (p.raca_id && !racaId) setRacaId(p.raca_id);
+              if (p.ferro_id && !ferroId) setFerroId(p.ferro_id);
+              if (ehParceria && p.origem_pessoa_id && !parceiroId) setParceiroId(p.origem_pessoa_id);
+              if (!sexo.length && p.sexo?.trim()) setSexo([p.sexo.trim()]);
+            }}
+            aoConferir={setResumoLista}
+          />
+          {linhasConf.length === 0 && <Text style={estilos.nota}>Sem lista, o lote abre vazio e os animais entram depois (aqui mesmo, pela compra ou pela parceria).</Text>}
+          {erros.lista && (resumoLista?.erros || resumoLista?.conferindo) ? <Aviso tipo="erro" texto={erros.lista} /> : null}
+        </View>
+      )}
+      {ehConf && id && fid && situacao === 'ativo' && (
+        verLista ? (
+          <View style={estilos.caixa}>
+            <Text style={estilos.caixaTitulo}>Incluir, identificar ou pesar animais</Text>
+            <CampoData rotulo="Data (entrada ou pesagem) *" valor={dataLista} aoMudar={setDataLista} />
+            <AnimaisConfinamento
+              fazendaId={fid}
+              loteId={id}
+              linhas={linhasConf}
+              aoMudar={setLinhasConf}
+              padrao={{ sexo: sexoGravado, nascIso: original?.nascIso ?? null }}
+              semBrinco={semBrinco}
+              baseIso={paraBanco(dataLista) ?? hojeBanco()}
+              aoAcharData={(iso) => setDataLista(doBanco(iso))}
+              aoPuxarPesagem={(p) => setPesagemLista(p.id)}
+              aoConferir={setResumoLista}
+              versao={versao}
+            />
+            {sexoGravado && <Text style={estilos.nota}>Este lote é só de {sexoGravado === 'M' ? 'machos' : 'fêmeas'}. Para juntar os dois sexos, marque "Machos e fêmeas" no campo Sexo e salve o lote antes.</Text>}
+            {linhasConf.length > 0 && <Botao titulo="Gravar os animais" onPress={() => gravarLista()} carregando={gravandoLista} />}
+            <Botao
+              titulo="Fechar sem gravar"
+              tipo="secundario"
+              onPress={() => {
+                setVerLista(false);
+                setLinhasConf([]);
+                setPesagemLista(null);
+              }}
+            />
+          </View>
+        ) : (
+          <Botao titulo="+ Incluir ou pesar animais (foto, pesagem ou Excel)" onPress={() => { setDataLista(hojeBR()); setVerLista(true); }} />
+        )
+      )}
+      {ind && !id && !usaLista && (
         <View style={{ gap: 8 }}>
           {linhasGrade.length === 0 ? (
             <Text style={estilos.nota}>{outrosLotes ? 'Escolha as origens e as cabeças: abre uma linha para cada animal.' : 'Informe a quantidade: abre uma linha para cada animal.'}</Text>
@@ -1145,7 +1421,7 @@ export default function LoteForm() {
             <>
               <Secao titulo="Pesagens individuais" />
               <PesosIndividuais loteId={id} desde={paraBanco(abertura)} versao={versao} />
-              {cabecas > 0 && <EscolherPesagem fazendaId={fid} aoEscolher={puxarParcial} carregando={puxando} versao={versao} />}
+              {cabecas > 0 && !ehConf && <EscolherPesagem fazendaId={fid} aoEscolher={puxarParcial} carregando={puxando} versao={versao} />}
               {avisoPes && <Aviso tipo="info" texto={avisoPes} />}
               {verGrade ? (
                 <View style={{ gap: 8 }}>

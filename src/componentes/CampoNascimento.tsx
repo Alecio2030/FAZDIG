@@ -8,7 +8,7 @@ import { idadeTexto, mesAno, mesesAtras, mesesEntre } from '../lib/rebanho';
 import { FAIXAS_IDADE, chaveFaixa, faixaDaIdade, faixaPorChave, mesesDaFaixa, nomeSexo, type Sexo } from '../lib/faixas';
 import { cores, tam } from '../tema';
 
-export type ValorNascimento = { modo: 'exata' | 'idade' | 'faixa'; data: string; meses: string; faixa?: string };
+export type ValorNascimento = { modo: 'exata' | 'idade' | 'faixa'; data: string; meses: string; faixa?: string; /** V267: faixa e data já gravadas: sem trocar a faixa, a data não muda */ gravado?: { de: string; iso: string } };
 
 export const NASCIMENTO_VAZIO: ValorNascimento = { modo: 'idade', data: '', meses: '' };
 /** V162: entradas de gado começam pela faixa de idade (como vem na GTA e na nota). */
@@ -26,6 +26,7 @@ export function lerNascimento(v: ValorNascimento, baseIso: string): { iso: strin
   if (v.modo === 'faixa') {
     const f = faixaPorChave(v.faixa);
     if (!f) return { iso: null, aprox: true };
+    if (v.gravado && v.gravado.de === String(f.de)) return { iso: v.gravado.iso, aprox: true };
     return { iso: mesesAtras(baseIso, mesesDaFaixa(f)), aprox: true };
   }
   if (!v.meses.trim()) return { iso: null, aprox: false };
@@ -37,6 +38,8 @@ export function lerNascimento(v: ValorNascimento, baseIso: string): { iso: strin
 /** Monta o campo a partir do que está no banco. */
 export function nascimentoDoBanco(iso: string | null, aprox: boolean, baseIso: string): ValorNascimento {
   if (!iso) return NASCIMENTO_VAZIO;
+  // V267: acima de 36 meses, volta pela faixa da GTA, como foi informado
+  if (aprox && mesesEntre(iso, baseIso) > 36) return { modo: 'faixa', data: '', meses: '', faixa: 'F37', gravado: { de: '37', iso } };
   if (aprox) return { modo: 'idade', data: '', meses: String(Math.max(0, mesesEntre(iso, baseIso))) };
   return { modo: 'exata', data: doBanco(iso), meses: '' };
 }
@@ -66,6 +69,7 @@ export default function CampoNascimento({ rotulo = 'Nascimento', valor, aoMudar,
     aoMudar({ ...valor, faixa: faixaPorChave(mesma) ? mesma : '' });
   }, [sexo, valor, aoMudar]);
   const mesesHoje = lido.iso ? Math.max(0, mesesEntre(lido.iso, hojeBanco())) : null;
+  const maisDe36 = lido.aprox && mesesHoje !== null && mesesHoje > 36;
   const faixaHoje = sexo && mesesHoje !== null ? faixaDaIdade(sexo, mesesHoje) : null;
 
   return (
@@ -106,10 +110,10 @@ export default function CampoNascimento({ rotulo = 'Nascimento', valor, aoMudar,
       )}
       {lido.iso && !lido.erro && (
         <Text style={estilos.nota}>
-          {lido.aprox ? `Mês de referência: ${mesAno(lido.iso)}. ` : ''}
-          {idadeHoje ? `Idade hoje: ${idadeHoje}${lido.aprox ? ' (aprox.)' : ''}.` : ''}
-          {lido.aprox ? ' A idade evolui sozinha a cada mês.' : ''}
-          {faixaHoje ? ` Faixa hoje: ${faixaHoje.rotulo}.` : ''}
+          {lido.aprox && !maisDe36 ? `Mês de referência: ${mesAno(lido.iso)}. ` : ''}
+          {maisDe36 ? 'Idade hoje: + 36 meses.' : idadeHoje ? `Idade hoje: ${idadeHoje}${lido.aprox ? ' (aprox.)' : ''}.` : ''}
+          {lido.aprox && !maisDe36 ? ' A idade evolui sozinha a cada mês.' : ''}
+          {faixaHoje && !maisDe36 ? ` Faixa hoje: ${faixaHoje.rotulo}.` : ''}
         </Text>
       )}
     </View>

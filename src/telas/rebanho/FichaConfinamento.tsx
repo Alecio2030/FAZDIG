@@ -59,7 +59,7 @@ export function FichaAnimais({ fazendaId, loteId, versao = 0 }: { fazendaId: str
       <ScrollView horizontal showsHorizontalScrollIndicator>
         <View style={{ minWidth: 900 }}>
           <View style={[estilos.linha, { borderBottomWidth: 2 }]}>
-            {['Brinco', 'Sexo', 'Raça', 'Meses', 'Escore', 'Dono', 'No lote desde', 'Dias conf.', 'Peso kg', 'GMD', 'Dieta', 'Remédios'].map((t, i) => (
+            {['Brinco', 'Sexo', 'Raça', 'Idade', 'Escore', 'Dono', 'No lote desde', 'Dias conf.', 'Peso kg', 'GMD', 'Dieta', 'Remédios'].map((t, i) => (
               <Text key={t} style={[estilos[COLS[i]], estilos.cab]}>
                 {t}
               </Text>

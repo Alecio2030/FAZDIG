@@ -3,7 +3,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { arquivoEmBase64, deBase64 } from './conciliacao';
 import { escolherImagem } from './fotos';
 import { lerFotoGado } from './confinamento';
-import { lerPlanilhaGado, type AnimalLido } from './planilhaGado';
+import { lerPlanilhaGado, type AnimalLido, type OpcaoPlanilha } from './planilhaGado';
 
 /** null = a pessoa desistiu de escolher o arquivo */
 export type Leitura = { animais: AnimalLido[]; data: string | null; avisos: string[] } | { erro: string } | null;
@@ -27,13 +27,13 @@ export async function lerGadoPorFoto(modo: 'camera' | 'galeria' | 'pdf', aoLer: 
   return lerFotoGado(base64, formato);
 }
 
-export async function lerGadoPorPlanilha(aoLer: (texto: string) => void): Promise<Leitura> {
+/** V267: as listas da planilha (uma por aba e por coluna de peso) */
+export async function lerGadoPorPlanilha(aoLer: (texto: string) => void): Promise<{ opcoes: OpcaoPlanilha[] } | { erro: string } | null> {
   const r = await DocumentPicker.getDocumentAsync({
     type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'text/csv', 'text/comma-separated-values', 'text/plain', '*/*'],
     copyToCacheDirectory: true,
   });
   if (r.canceled || !r.assets?.[0]) return null;
   aoLer('Lendo a planilha…');
-  const lida = lerPlanilhaGado(r.assets[0].name ?? '', deBase64(await arquivoEmBase64(r.assets[0].uri)));
-  return 'erro' in lida ? { erro: lida.erro } : { animais: lida.animais, data: null, avisos: [] };
+  return lerPlanilhaGado(r.assets[0].name ?? '', deBase64(await arquivoEmBase64(r.assets[0].uri)));
 }

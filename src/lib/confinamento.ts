@@ -53,6 +53,8 @@ export const linhaConf = (a?: Partial<AnimalLido>): LinhaConf => ({
 });
 
 export const chaveTexto = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** V267: chave da raça: "Cruzada", "cruzadda" e "Cruzado" são a mesma (a mesma regra está no banco: raca_chave). */
+export const chaveRaca = (t: string) => chaveTexto(t).replace(/([b-df-hj-np-tv-z])\1+/g, '$1').replace(/[oa]s?$/, '');
 /** Liga o nome do dono que veio na planilha: "próprio"/"fazenda" ou o parceiro cadastrado com esse nome. */
 export function ligarDonos(linhas: LinhaConf[], parceiros: { id: string; nome: string }[]): LinhaConf[] {
   return linhas.map((l) => {

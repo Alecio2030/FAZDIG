@@ -9,12 +9,13 @@ import Escolha from '../../componentes/Escolha';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { lerGadoPorFoto, lerGadoPorPlanilha } from '../../lib/leituraGado';
 import { NO_NAVEGADOR, baixarArquivo } from '../../lib/web';
-import { doBanco } from '../../lib/datas';
+import { doBanco, hojeBanco } from '../../lib/datas';
 import { formatarNumero, lerNumero } from '../../lib/formatos';
 import { mesesEntre } from '../../lib/rebanho';
-import { COLUNAS_PLANILHA, MODELO_PLANILHA, type Sexo } from '../../lib/planilhaGado';
-import { acharBrincos, conferirLinhas, contar, chaveTexto, juntarLinhas, ligarDonos, linhaConf, type Conferida, type LinhaConf, type NoRebanho, type Padrao } from '../../lib/confinamento';
+import { COLUNAS_PLANILHA, MODELO_PLANILHA, type OpcaoPlanilha, type Sexo } from '../../lib/planilhaGado';
+import { acharBrincos, conferirLinhas, contar, chaveRaca, juntarLinhas, ligarDonos, linhaConf, type Conferida, type LinhaConf, type NoRebanho, type Padrao } from '../../lib/confinamento';
 import { EscolherPesagem, buscarPesagem } from './PesosLote';
+import EscolherDaPlanilha from './EscolherDaPlanilha';
 import { cores, tam } from '../../tema';
 
 const ESCORES = ['1', '2', '3', '4', '5'].map((v) => ({ valor: v, rotulo: v }));
@@ -46,6 +47,7 @@ type Props = {
 export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar, padrao, semBrinco, baseIso, aoAcharData, aoPuxarPesagem, aoConferir, versao = 0 }: Props) {
   const [abrir, setAbrir] = useState<'foto' | 'pesagem' | 'excel' | 'digitar' | null>(null);
   const [lendo, setLendo] = useState<string | null>(null);
+  const [opcoes, setOpcoes] = useState<OpcaoPlanilha[] | null>(null); // V267
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [qtd, setQtd] = useState('');
@@ -58,7 +60,7 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
     consulta<any[]>(supabase.from('racas').select('nome').order('nome')).then((d) => setRacas(d.map((x) => x.nome))).catch(() => undefined);
     consulta<any[]>(supabase.from('pessoas').select('id, nome').contains('tipos', ['parceiro']).order('nome')).then(setParceiros).catch(() => undefined);
   }, []);
-  const racasChave = useMemo(() => new Set(racas.map(chaveTexto)), [racas]);
+  const racasChave = useMemo(() => new Set(racas.map(chaveRaca)), [racas]);
   const nomeDono = (l: LinhaConf) => (l.dono === 'proprio' ? 'Próprio' : l.dono ? parceiros.find((p) => p.id === l.dono)?.nome ?? 'Parceiro' : null);
   const atual = useRef(linhas); // a foto demora a ler: junta com a lista como ela estiver na volta
   atual.current = linhas;
@@ -122,14 +124,21 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
     }
   }
 
+  function usarLista(o: OpcaoPlanilha) {
+    setOpcoes(null);
+    if (o.data && o.data <= hojeBanco()) aoAcharData?.(o.data);
+    receber(o.animais.map(linhaConf), 'Planilha lida');
+  }
   async function porPlanilha() {
+    setOpcoes(null);
     setErro(null);
     setAviso(null);
     try {
       const lida = await lerGadoPorPlanilha(setLendo);
       if (!lida) return;
       if ('erro' in lida) return setErro(lida.erro);
-      receber(lida.animais.map(linhaConf), 'Planilha lida');
+      if (lida.opcoes.length > 1) setOpcoes(lida.opcoes);
+      else usarLista(lida.opcoes[0]);
     } catch (e) {
       setErro(traduzirErro(e));
     } finally {
@@ -251,6 +260,7 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
         </View>
       )}
       {erro && <Aviso tipo="erro" texto={erro} />}
+      {opcoes && <EscolherDaPlanilha opcoes={opcoes} aoEscolher={usarLista} aoCancelar={() => setOpcoes(null)} />}
       {aviso && <Aviso tipo="info" texto={aviso} />}
 
       {linhas.length > 0 && (
@@ -274,7 +284,7 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
               mesesVisto={l.nasc ? Math.max(0, mesesEntre(l.nasc, baseIso)) : null}
               mudar={mudar}
               tirar={tirar}
-              resumo={[l.raca ? l.raca + (racas.length && !racasChave.has(chaveTexto(l.raca)) ? ' (raça nova: será cadastrada)' : '') : null, l.escore ? `escore ${l.escore}` : null, nomeDono(l)].filter(Boolean).join(' · ')}
+              resumo={[l.raca ? l.raca + (racas.length && !racasChave.has(chaveRaca(l.raca)) ? ' (raça nova: será cadastrada)' : '') : null, l.escore ? `escore ${l.escore}` : null, nomeDono(l)].filter(Boolean).join(' · ')}
               aberta={maisDe === l.chave}
               abrir={abrirMais}
             />

@@ -24,14 +24,24 @@ const desfazXml = (t: string) =>
 const textos = (xml: string) => [...xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)].map((m) => desfazXml(m[1] ?? '')).join('');
 const coluna = (ref: string) => [...ref.replace(/\d/g, '')].reduce((s, c) => s * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
-function abrirXlsx(bytes: Uint8Array): Celula[][][] {
-  const arq = unzipSync(bytes, { filter: (f) => /^xl\/(sharedStrings\.xml|worksheets\/[^/]+\.xml)$/i.test(f.name) });
+function abrirXlsx(bytes: Uint8Array): { folhas: Celula[][][]; nomes: string[] } {
+  const arq = unzipSync(bytes, { filter: (f) => /^xl\/(sharedStrings\.xml|workbook\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/i.test(f.name) });
   const nomeSst = Object.keys(arq).find((n) => /sharedStrings\.xml$/i.test(n));
   const sst = nomeSst ? [...strFromU8(arq[nomeSst]).matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((m) => textos(m[1] ?? '')) : [];
-  const folhas = Object.keys(arq)
-    .filter((n) => /worksheets\//i.test(n))
-    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  return folhas.map((n) => {
+  // V267: as abas na ordem e com o nome do Excel (sem as ocultas); se o arquivo não disser, pelos arquivos
+  const ler = (n: string) => (arq[n] ? strFromU8(arq[n]) : '');
+  const atrib = (t: string, a: string) => desfazXml(new RegExp(`(?:^|\\s)${a}="([^"]*)"`).exec(t)?.[1] ?? '');
+  const alvos = new Map([...ler('xl/_rels/workbook.xml.rels').matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/g)].map((m) => [atrib(m[1], 'Id'), atrib(m[1], 'Target').replace(/^\/?(xl\/)?/, 'xl/')] as [string, string]));
+  let abas = [...ler('xl/workbook.xml').matchAll(/<(?:\w+:)?sheet\b([^>]*)>/g)]
+    .filter((m) => !/hidden/i.test(atrib(m[1], 'state')))
+    .map((m) => ({ nome: atrib(m[1], 'name'), arquivo: alvos.get(atrib(m[1], 'r:id')) ?? '' }))
+    .filter((x) => arq[x.arquivo] && /worksheets\//i.test(x.arquivo));
+  if (!abas.length)
+    abas = Object.keys(arq)
+      .filter((n) => /worksheets\//i.test(n))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+      .map((arquivo) => ({ nome: '', arquivo }));
+  const folhas = abas.map(({ arquivo: n }) => {
     const linhas: Celula[][] = [];
     for (const l of strFromU8(arq[n]).matchAll(/<row\b[^>]*?>([\s\S]*?)<\/row>/g)) {
       const linha: Celula[] = [];
@@ -53,6 +63,7 @@ function abrirXlsx(bytes: Uint8Array): Celula[][][] {
     }
     return linhas;
   });
+  return { folhas, nomes: abas.map((x) => x.nome) };
 }
 
 function abrirCsv(bytes: Uint8Array): Celula[][] {
@@ -113,6 +124,7 @@ export function lerValor(v: Celula): number | null {
 }
 
 const dois = (n: number) => String(n).padStart(2, '0');
+const dataBR = (iso: string) => iso.split('-').reverse().join('/');
 export function lerData(v: Celula): string | null {
   if (typeof v === 'number') {
     if (v < 20000 || v > 80000) return null; // nº de série de data do Excel (1954 a 2119)
@@ -160,12 +172,19 @@ export function lerEscore(v: Celula): number | null {
 }
 
 // ---------- achar as colunas ----------
-type Mapa = { brinco?: number; sexo?: number; idade?: number; idadeAnos?: boolean; nasc?: number; peso?: number; raca?: number; escore?: number; dono?: number };
+type Mapa = { brinco?: number; sexo?: number; idade?: number; idadeAnos?: boolean; nasc?: number; /** V267: todas as colunas de peso; data = a do título ("30/10/2026"), quando houver */ pesos: { i: number; titulo: string; data: string | null }[]; raca?: number; escore?: number; dono?: number };
 function mapear(linha: Celula[]): Mapa {
-  const m: Mapa = {};
+  const m: Mapa = { pesos: [] };
+  const datas: { i: number; titulo: string; data: string }[] = [];
   linha.forEach((c, i) => {
     const t = norm(c);
-    if (!t || t.length > 40) return;
+    // V267: coluna cujo título é só a data da pesagem
+    const so = lerData(typeof c === 'string' ? c.trim() : c);
+    if (so && (typeof c === 'number' || /^[\d/.-]+$/.test(String(c).trim()))) {
+      datas.push({ i, titulo: dataBR(so), data: so });
+      return;
+    }
+    if (!t || t.length > 40 || (/^data\b/.test(t) && !/nasc/.test(t))) return;
     if (m.brinco == null && /brinco|identifica|\bsisbov\b|\bbotton\b|^n[o.º°]* (do )?animal|^animal$|^id$/.test(t)) m.brinco = i;
     else if (m.raca == null && /^raca|cruzamento|grau de sangue/.test(t)) m.raca = i;
     else if (m.escore == null && /escore|^ecc?\b|condicao corporal/.test(t)) m.escore = i;
@@ -175,19 +194,27 @@ function mapear(linha: Celula[]): Mapa {
     else if (m.idade == null && /idade|^era\b|^meses/.test(t)) {
       m.idade = i;
       m.idadeAnos = /ano/.test(t);
-    } else if (m.peso == null && /peso|^kg|\bkg\b/.test(t) && !/@|arroba/.test(t)) m.peso = i;
+    } else if (/peso|pesagem|^kg|\bkg\b/.test(t) && !/@|arroba|ganho|gmd|diferenca|total/.test(t)) {
+      const d = /\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}/.exec(String(c));
+      m.pesos.push({ i, titulo: String(c).trim(), data: d ? lerData(d[0]) : null });
+    }
   });
+  m.pesos = [...m.pesos, ...datas].sort((a, b) => a.i - b.i);
   return m;
 }
 
 export const COLUNAS_PLANILHA = 'Brinco, Sexo (M ou F), Idade (meses) ou Nascimento, Peso (kg) e, se tiver, Raça, Escore (1 a 5) e Dono';
 
-/** Lê a planilha e devolve os animais, ou o que está errado nela. */
-export function lerPlanilhaGado(nome: string, bytes: Uint8Array): { animais: AnimalLido[] } | { erro: string } {
+/** V267: uma lista que a planilha traz: cada aba e cada coluna de peso é uma opção (a pessoa escolhe quando há mais de uma). */
+export type OpcaoPlanilha = { rotulo: string; data: string | null; comPeso: number; animais: AnimalLido[] };
+
+/** Lê a planilha e devolve as listas que ela traz, ou o que está errado nela. */
+export function lerPlanilhaGado(nome: string, bytes: Uint8Array): { opcoes: OpcaoPlanilha[] } | { erro: string } {
   let folhas: Celula[][][];
+  let nomes: string[] = [];
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
     try {
-      folhas = abrirXlsx(bytes);
+      ({ folhas, nomes } = abrirXlsx(bytes));
     } catch {
       return { erro: 'Não consegui abrir a planilha. Salve de novo no Excel como .xlsx e tente outra vez.' };
     }
@@ -196,34 +223,50 @@ export function lerPlanilhaGado(nome: string, bytes: Uint8Array): { animais: Ani
   } else if (/\.(csv|txt)$/i.test(nome) || !/\.\w+$/.test(nome)) folhas = [abrirCsv(bytes)];
   else return { erro: 'Escolha uma planilha do Excel (.xlsx) ou um arquivo .csv.' };
 
-  for (const linhas of folhas) {
+  const opcoes: OpcaoPlanilha[] = [];
+  folhas.forEach((linhas, fi) => {
     for (let k = 0; k < Math.min(linhas.length, 25); k++) {
       const m = mapear(linhas[k]);
-      if (m.brinco == null || (m.peso == null && m.sexo == null && m.idade == null && m.nasc == null)) continue;
-      const animais: AnimalLido[] = [];
-      for (const l of linhas.slice(k + 1)) {
-        const de = (i?: number): Celula => (i == null ? null : l[i] ?? null);
-        const brinco = String(de(m.brinco) ?? '').trim().toUpperCase();
-        if (/^(total|media|soma|subtotal)\b/.test(norm(brinco))) continue;
-        const nasc = lerData(de(m.nasc));
-        const a: AnimalLido = {
-          brinco,
-          sexo: lerSexo(de(m.sexo)),
-          meses: nasc ? null : lerMeses(de(m.idade), m.idadeAnos),
-          nasc,
-          peso: lerValor(de(m.peso)),
-          raca: String(de(m.raca) ?? '').trim() || null,
-          escore: lerEscore(de(m.escore)),
-          dono: String(de(m.dono) ?? '').trim() || null,
-        };
-        if (a.peso != null && a.peso <= 0) a.peso = null;
-        // linha vazia, ou linha de total no pé (só o peso, sem brinco nem sexo nem idade)
-        if (!a.brinco && a.sexo == null && a.meses == null && a.nasc == null) continue;
-        animais.push(a);
+      if (m.brinco == null || (!m.pesos.length && m.sexo == null && m.idade == null && m.nasc == null && m.raca == null)) continue;
+      const ler = (peso?: number) => {
+        const animais: AnimalLido[] = [];
+        for (const l of linhas.slice(k + 1)) {
+          const de = (i?: number): Celula => (i == null ? null : l[i] ?? null);
+          const brinco = String(de(m.brinco) ?? '').trim().toUpperCase();
+          if (/^(total|media|soma|subtotal)\b/.test(norm(brinco))) continue;
+          const nasc = lerData(de(m.nasc));
+          const a: AnimalLido = {
+            brinco,
+            sexo: lerSexo(de(m.sexo)),
+            meses: nasc ? null : lerMeses(de(m.idade), m.idadeAnos),
+            nasc,
+            peso: lerValor(de(peso)),
+            raca: String(de(m.raca) ?? '').trim() || null,
+            escore: lerEscore(de(m.escore)),
+            dono: String(de(m.dono) ?? '').trim() || null,
+          };
+          if (a.peso != null && a.peso <= 0) a.peso = null;
+          // linha vazia, ou linha de total no pé (só o peso, sem brinco nem sexo nem idade)
+          if (!a.brinco && a.sexo == null && a.meses == null && a.nasc == null) continue;
+          animais.push(a);
+        }
+        return animais;
+      };
+      const aba = folhas.length > 1 && nomes[fi] ? `Aba ${nomes[fi]}` : '';
+      const antes = opcoes.length;
+      for (const p of m.pesos) {
+        const animais = ler(p.i);
+        const comPeso = animais.filter((a) => a.peso != null).length;
+        if (comPeso) opcoes.push({ rotulo: [aba, p.titulo].filter(Boolean).join(' · '), data: p.data, comPeso, animais });
       }
-      if (animais.length) return { animais };
+      if (opcoes.length === antes) {
+        const animais = ler();
+        if (animais.length) opcoes.push({ rotulo: aba || 'Lista de animais', data: null, comPeso: 0, animais });
+      }
+      if (opcoes.length > antes) break;
     }
-  }
+  });
+  if (opcoes.length) return { opcoes };
   return { erro: `Não achei a lista na planilha. A primeira linha precisa ter os nomes das colunas: ${COLUNAS_PLANILHA}.` };
 }
 

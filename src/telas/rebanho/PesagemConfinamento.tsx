@@ -9,10 +9,12 @@ import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBR, paraBanco } from '../../lib/datas';
 import { formatarNumero, lerNumero, numeroParaCampo } from '../../lib/formatos';
 import { gmd } from '../../lib/lotes';
+import { perguntar } from '../../lib/perguntar';
 import { compararBrinco } from '../../lib/rebanho';
 import { nomeAnimal } from '../../lib/confinamento';
 import { lerGadoPorFoto, lerGadoPorPlanilha } from '../../lib/leituraGado';
-import { COLUNAS_PLANILHA } from '../../lib/planilhaGado';
+import type { OpcaoPlanilha } from '../../lib/planilhaGado';
+import EscolherDaPlanilha from './EscolherDaPlanilha';
 import { EscolherPesagem, buscarPesagem, lerPesosAnimais } from './PesosLote';
 import { cores, tam } from '../../tema';
 
@@ -39,6 +41,7 @@ export default function PesagemConfinamento({ fazendaId, loteId, inicialEm, data
   const [pesos, setPesos] = useState<Record<string, string>>({});
   const [abrir, setAbrir] = useState<'foto' | 'pesagem' | 'excel' | null>(null);
   const [pesagemId, setPesagemId] = useState<string | null>(null);
+  const [opcoes, setOpcoes] = useState<OpcaoPlanilha[] | null>(null); // V267
   const [lendo, setLendo] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -118,6 +121,7 @@ export default function PesagemConfinamento({ fazendaId, loteId, inicialEm, data
   }
 
   async function ler(f: () => Promise<void>) {
+    setOpcoes(null);
     setErro(null);
     setAviso(null);
     try {
@@ -141,8 +145,16 @@ export default function PesagemConfinamento({ fazendaId, loteId, inicialEm, data
       const r = await lerGadoPorPlanilha(setLendo);
       if (!r) return;
       if ('erro' in r) return setErro(r.erro);
-      receber(r.animais, 'Planilha lida');
+      const comPeso = r.opcoes.filter((o) => o.comPeso);
+      if (!comPeso.length) return setErro('Não achei os pesos na planilha. O título da coluna deve ser "Peso" ou a data da pesagem.');
+      if (comPeso.length > 1) setOpcoes(comPeso);
+      else usarLista(comPeso[0]);
     });
+  function usarLista(o: OpcaoPlanilha) {
+    setOpcoes(null);
+    if (o.data && o.data <= paraBanco(hojeBR())!) setData(doBanco(o.data));
+    receber(o.animais, `Planilha lida (${o.rotulo})`);
+  }
   const porPesagem = (n: number) =>
     ler(async () => {
       setLendo('Buscando a pesagem…');
@@ -160,6 +172,12 @@ export default function PesagemConfinamento({ fazendaId, loteId, inicialEm, data
     const invalido = (animais ?? []).find((a) => pesos[a.id]?.trim() && !((lerNumero(pesos[a.id]) ?? 0) > 0 && (lerNumero(pesos[a.id]) ?? 0) <= 2000));
     if (invalido) return setErro(`Peso inválido no animal ${nomeAnimal(invalido)}.`);
     if (!numeros.length) return setErro('Informe o peso de pelo menos um animal.');
+    // V267: todos iguais à pesagem anterior: quase sempre é a coluna ou a aba errada
+    const iguais = lancados.filter(([id, p]) => lerNumero(p) === (antes[id] ?? []).filter((x) => x.data < iso).pop()?.peso).length;
+    if (lancados.length >= 3 && iguais > lancados.length / 2) {
+      const ok = await perguntar('Pesos repetidos', `${formatarNumero(iguais)} de ${formatarNumero(lancados.length)} pesos são iguais aos da pesagem anterior. Confira se a aba ou a coluna é a certa.`, 'Gravar assim mesmo', 'Conferir');
+      if (!ok) return;
+    }
     setSalvando(true);
     try {
       const r = await consulta<any>(
@@ -209,7 +227,7 @@ export default function PesagemConfinamento({ fazendaId, loteId, inicialEm, data
       {abrir === 'pesagem' && <EscolherPesagem fazendaId={fazendaId} aoEscolher={porPesagem} carregando={!!lendo} />}
       {abrir === 'excel' && (
         <View style={{ gap: 8 }}>
-          <Text style={estilos.nota}>Planilha .xlsx ou .csv com Brinco e Peso na primeira linha (aceita também: {COLUNAS_PLANILHA}).</Text>
+          <Text style={estilos.nota}>Planilha .xlsx ou .csv com as colunas Brinco e Peso. O título do peso pode ser a data da pesagem (ex.: 30/10/2026). Havendo mais de uma aba ou coluna de peso, o sistema pergunta qual usar.</Text>
           <Botao titulo="Escolher a planilha" onPress={porPlanilha} />
         </View>
       )}
@@ -232,6 +250,7 @@ export default function PesagemConfinamento({ fazendaId, loteId, inicialEm, data
           <Text style={[estilos.nota, { flex: 1 }]}>{lendo}</Text>
         </View>
       )}
+      {opcoes && <EscolherDaPlanilha opcoes={opcoes} aoEscolher={usarLista} aoCancelar={() => setOpcoes(null)} />}
       {aviso && <Aviso tipo="info" texto={aviso} />}
 
       <Text style={estilos.rotulo}>Ou digite um a um</Text>

@@ -278,8 +278,14 @@ export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, ver
   const [cabNova, setCabNova] = useState<number | null>(null);
   const [salvando, setSalvando] = useState(false);
 
+  // V268: GMD pelos dias reais de cada animal (lote de confinamento com pesos individuais), por data da pesagem
+  const [real, setReal] = useState<Record<string, { gmd: number; inicio: number; animais: number }>>({});
+
   const carregar = useCallback(() => {
     setErro(null);
+    supabase.rpc('lote_gmd', { p_lote: loteId }).then(({ data: r }) =>
+      setReal(Object.fromEntries(((r ?? []) as any[]).filter((x) => x.gmd != null).map((x) => [x.data, { gmd: Number(x.gmd), inicio: Number(x.gmd_inicio), animais: Number(x.animais) }]))),
+    );
     lerPesosLote(loteId, pesagemInicialId)
       .then(setLista)
       .catch((e) => setErro(traduzirErro(e)));
@@ -415,7 +421,7 @@ export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, ver
                 key={p.id ?? p.pesagemId ?? i}
                 rotulo={`${i + 1}ª${p.pesagemNumero ? ` (nº ${p.pesagemNumero})` : ''}`}
                 p={p}
-                g={gmd(ant?.medio, ant?.data, p.medio, p.data)}
+                g={real[p.data]?.gmd ?? gmd(ant?.medio, ant?.data, p.medio, p.data)}
                 aoExcluir={editavel && p.id ? () => excluir(p) : undefined}
                 aoData={abrirData(p)}
               />
@@ -445,11 +451,14 @@ export function PesagensLote({ loteId, fazendaId, cabecas, pesagemInicialId, ver
           <Text style={{ fontWeight: '700', color: cores.primariaEscura }}>
             {(() => {
               const u = parciais[parciais.length - 1];
-              const g = gmd(inicial.medio, inicial.data, u.medio, u.data);
+              const g = real[u.data]?.inicio ?? gmd(inicial.medio, inicial.data, u.medio, u.data);
               return g == null ? VAZIO : `${formatarNumero(g, 3)} kg/dia`;
             })()}
           </Text>
         </Text>
+      )}
+      {parciais.some((p) => real[p.data]) && (
+        <Text style={estilos.nota}>GMD calculado pelos dias de cada animal: soma dos kg ganhos ÷ soma dos dias desde a entrada ou a pesagem anterior dele. Só entram os animais pesados nas duas datas.</Text>
       )}
       {parciais.some((p) => !p.id) && <Text style={estilos.nota}>As pesagens de controle deste lote (Pecuário › Pesagem) entram aqui sozinhas.</Text>}
 

@@ -6,7 +6,7 @@ import { lerNumero, numeroParaCampo } from './formatos';
 import { hojeBanco } from './datas';
 import type { AnimalLido, Sexo } from './planilhaGado';
 
-export type FaseConf = 'adaptacao' | 'fechado';
+export type FaseConf = 'adaptacao' | 'fechado' | 'hospital';
 export const FASES_CONF = [
   { valor: 'adaptacao', rotulo: 'Adaptação' },
   { valor: 'fechado', rotulo: 'Fechado' },
@@ -23,6 +23,7 @@ type LoteConf = { finalidade?: string | null; conf_fase?: string | null; conf_ad
 /** "Adaptação · 12º dia de 15" / "Adaptação · 18º dia (previstos 15: passar para Fechado)" / "Fechado há 40 dias". */
 export function textoFase(l: LoteConf, hoje = hojeBanco()): string | null {
   if (l.finalidade !== 'confinamento' || !l.conf_fase) return null;
+  if (l.conf_fase === 'hospital') return 'Hospital';
   if (l.conf_fase === 'adaptacao') {
     if (!l.conf_adaptacao_em) return 'Adaptação';
     const d = diasEntre(l.conf_adaptacao_em, hoje) + 1;
@@ -36,7 +37,7 @@ export function textoFase(l: LoteConf, hoje = hojeBanco()): string | null {
 }
 
 /** Uma linha da conferência (textos dos campos). nasc = data exata que veio da planilha; some se a idade for digitada. */
-export type LinhaConf = { chave: string; brinco: string; sexo: Sexo | null; meses: string; nasc: string | null; peso: string };
+export type LinhaConf = { chave: string; brinco: string; sexo: Sexo | null; meses: string; nasc: string | null; peso: string; raca: string; escore: number | null; /** 'proprio' ou o id do parceiro; null = o dono do lote */ dono: string | null; /** nome do dono que veio na planilha e ainda não foi achado */ donoTexto: string | null };
 let seq = 1;
 export const linhaConf = (a?: Partial<AnimalLido>): LinhaConf => ({
   chave: `a${seq++}`,
@@ -45,7 +46,24 @@ export const linhaConf = (a?: Partial<AnimalLido>): LinhaConf => ({
   meses: a?.meses != null ? String(a.meses) : '',
   nasc: a?.nasc ?? null,
   peso: a?.peso != null ? numeroParaCampo(Math.round(a.peso * 100) / 100) : '',
+  raca: (a?.raca ?? '').trim(),
+  escore: a?.escore ?? null,
+  dono: null,
+  donoTexto: a?.dono?.trim() || null,
 });
+
+export const chaveTexto = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** Liga o nome do dono que veio na planilha: "próprio"/"fazenda" ou o parceiro cadastrado com esse nome. */
+export function ligarDonos(linhas: LinhaConf[], parceiros: { id: string; nome: string }[]): LinhaConf[] {
+  return linhas.map((l) => {
+    if (!l.donoTexto || l.dono) return l;
+    const t = chaveTexto(l.donoTexto);
+    if (/^(proprio|propria|fazenda|nosso|propriedade)$/.test(t)) return { ...l, dono: 'proprio', donoTexto: null };
+    const iguais = parceiros.filter((p) => chaveTexto(p.nome) === t);
+    const achados = iguais.length ? iguais : parceiros.filter((p) => ` ${chaveTexto(p.nome)} `.includes(` ${t} `));
+    return achados.length === 1 ? { ...l, dono: achados[0].id, donoTexto: null } : l;
+  });
+}
 
 /** Junta a leitura nova com a lista: o mesmo brinco não repete, só completa o que faltava (o peso novo vale). */
 export function juntarLinhas(atual: LinhaConf[], lidos: LinhaConf[]): { linhas: LinhaConf[]; novas: number; completadas: number } {
@@ -62,7 +80,7 @@ export function juntarLinhas(atual: LinhaConf[], lidos: LinhaConf[]): { linhas: 
     } else {
       const a = linhas[i];
       const temIdade = a.meses || a.nasc;
-      linhas[i] = { ...a, sexo: a.sexo ?? n.sexo, meses: temIdade ? a.meses : n.meses, nasc: temIdade ? a.nasc : n.nasc, peso: n.peso || a.peso };
+      linhas[i] = { ...a, sexo: a.sexo ?? n.sexo, meses: temIdade ? a.meses : n.meses, nasc: temIdade ? a.nasc : n.nasc, peso: n.peso || a.peso, raca: a.raca || n.raca, escore: n.escore ?? a.escore, dono: a.dono ?? n.dono, donoTexto: a.dono ? null : a.donoTexto ?? n.donoTexto };
       completadas++;
     }
   }
@@ -92,7 +110,8 @@ export async function acharBrincos(fazendaId: string, brincos: string[]): Promis
   return out;
 }
 
-export type Padrao = { sexo: Sexo | null; nascIso: string | null };
+/** misturaSexo = confinamento: entrando o outro sexo, o lote passa a ser de machos e fêmeas */
+export type Padrao = { sexo: Sexo | null; nascIso: string | null; misturaSexo?: boolean };
 export type Destino = 'erro' | 'ja' | 'vem' | 'identifica' | 'novo';
 export type Conferida = { destino: Destino; texto: string };
 
@@ -113,6 +132,7 @@ export function conferirLinhas(linhas: LinhaConf[], achados: Record<string, NoRe
     if (l.peso.trim() && (peso == null || peso <= 0 || peso > 2000)) { erro('Peso inválido.'); continue; }
     const meses = l.meses.trim() ? Number(l.meses) : null;
     if (meses != null && (!Number.isInteger(meses) || meses > 360)) { erro('Idade em meses inválida.'); continue; }
+    if (l.donoTexto && !l.dono) { erro(`Dono "${l.donoTexto}" não achado entre os parceiros: escolha em "raça, escore e dono".`); continue; }
     if (l.nasc && l.nasc > baseIso) { erro('Nascimento depois da data de entrada.'); continue; }
     if (l.brinco) {
       if (vistos.has(l.brinco)) { erro('Brinco repetido na lista.'); continue; }
@@ -122,12 +142,12 @@ export function conferirLinhas(linhas: LinhaConf[], achados: Record<string, NoRe
         if (a.situacao !== 'ativo') erro('Brinco de animal que já saiu do rebanho.');
         else if (l.sexo && a.sexo && l.sexo !== a.sexo) erro(`No rebanho este brinco é ${a.sexo === 'M' ? 'macho' : 'fêmea'}.`);
         else if (a.loteId && a.loteId === loteId) saida[i] = { destino: 'ja', texto: peso ? 'Já está no lote: lança o peso.' : 'Já está no lote.' };
-        else if (padrao.sexo && a.sexo && a.sexo !== padrao.sexo) erro(`É ${a.sexo === 'M' ? 'macho' : 'fêmea'} e o lote é só de ${padrao.sexo === 'M' ? 'machos' : 'fêmeas'}.`);
+        else if (!padrao.misturaSexo && padrao.sexo && a.sexo && a.sexo !== padrao.sexo) erro(`É ${a.sexo === 'M' ? 'macho' : 'fêmea'} e o lote é só de ${padrao.sexo === 'M' ? 'machos' : 'fêmeas'}.`);
         else saida[i] = { destino: 'vem', texto: a.loteId ? `Vem do lote ${[a.lotePrefixo, String(a.loteNumero ?? '').padStart(3, '0')].filter(Boolean).join(' ')}.` : 'Está no rebanho sem lote: vem para este.' };
         continue;
       }
     }
-    if (l.sexo && padrao.sexo && l.sexo !== padrao.sexo) { erro(`O lote é só de ${padrao.sexo === 'M' ? 'machos' : 'fêmeas'}.`); continue; }
+    if (!padrao.misturaSexo && l.sexo && padrao.sexo && l.sexo !== padrao.sexo) { erro(`O lote é só de ${padrao.sexo === 'M' ? 'machos' : 'fêmeas'}.`); continue; }
     const sx = l.sexo ?? padrao.sexo;
     const pega: Sexo | null = sx ? (livres[sx] > 0 ? sx : null) : livres.M > 0 ? 'M' : livres.F > 0 ? 'F' : null;
     if (!sx && livres.M > 0 && livres.F > 0) { erro('Informe o sexo.'); continue; }
@@ -151,6 +171,9 @@ export function linhasParaBanco(linhas: LinhaConf[], baseIso: string) {
     nascimento: l.nasc ?? (l.meses.trim() ? mesesAtras(baseIso, Number(l.meses)) : null),
     aprox: !l.nasc,
     peso: l.peso.trim() ? lerNumero(l.peso) : null,
+    raca: l.raca.trim() || null,
+    escore: l.escore,
+    dono: l.dono,
   }));
 }
 
@@ -177,8 +200,27 @@ export async function lerFotoGado(base64: string, formato: string): Promise<{ an
       meses: num(a?.idade_meses) != null ? Math.round(a.idade_meses) : null,
       nasc: iso(a?.nascimento),
       peso: num(a?.peso),
+      raca: typeof a?.raca === 'string' ? a.raca.trim() || null : null,
+      escore: num(a?.escore) != null && a.escore >= 1 && a.escore <= 5 ? Math.round(a.escore) : null,
     }))
     .filter((a: AnimalLido) => a.brinco || a.peso || a.sexo);
   if (!animais.length) return { erro: 'Não achei brinco nem peso na foto. Fotografe a relação inteira, de frente e com boa luz, ou o brinco e o visor da balança de perto.' };
   return { animais, data: iso(r.data), avisos: (Array.isArray(r.duvidas) ? r.duvidas : []).map(String).slice(0, 10) };
 }
+
+/** Um animal do confinamento, como vem do banco (confinamento_animais). */
+export type AnimalConf = {
+  id: string; brinco: string | null; numero: number; sexo: Sexo | null; raca: string | null; meses: number | null; escore: number | null;
+  peso: number | null; peso_data: string | null; lote: string; dono: string | null; dono_nome: string | null; parceria: number | null;
+  no_lote_desde: string | null; motivo: string | null; conf_desde: string | null; dias_conf: number | null; hospital: number | null;
+  peso_ini: number | null; gmd: number | null; volta: { id: string; numero: number; prefixo: string | null } | null;
+  dieta: number | null; dieta_cobrada: number | null; medicamentos: number | null;
+};
+const nn = (v: unknown) => (v == null ? null : Number(v));
+export async function lerAnimaisConf(fazendaId: string, loteId?: string | null, custos = false): Promise<AnimalConf[]> {
+  const { data, error } = await supabase.rpc('confinamento_animais', { p_fazenda: fazendaId, p_lote: loteId ?? null, p_custos: custos });
+  if (error) throw error;
+  return ((data ?? []) as any[]).map((a) => ({ ...a, escore: nn(a.escore), peso: nn(a.peso), peso_ini: nn(a.peso_ini), gmd: nn(a.gmd), dieta: nn(a.dieta), dieta_cobrada: nn(a.dieta_cobrada), medicamentos: nn(a.medicamentos) }));
+}
+export const nomeAnimal = (a: { brinco: string | null; numero: number }) => a.brinco || `nº ${a.numero}`;
+export const MOTIVOS_TROCA: Record<string, string> = { apartacao: 'formação de lotes', readaptacao: 'readaptação', hospital: 'hospital', alta: 'alta do hospital', fechamento: 'lote fechado', troca: 'troca de lote' };

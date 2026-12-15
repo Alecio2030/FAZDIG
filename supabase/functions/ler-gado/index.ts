@@ -28,13 +28,14 @@ const MODELO_RESERVA = 'claude-haiku-4-5-20251001';
 const PROMPT = `A foto traz animais bovinos de uma fazenda: uma relação escrita (romaneio, ficha, caderno, tela ou ticket da balança) ou o brinco de um animal, com ou sem o visor da balança.
 Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem crases, neste formato:
 {"data": "aaaa-mm-dd"|null,
- "animais": [{"brinco": string|null, "sexo": "M"|"F"|null, "idade_meses": number|null, "nascimento": "aaaa-mm-dd"|null, "peso": number|null}],
+ "animais": [{"brinco": string|null, "sexo": "M"|"F"|null, "idade_meses": number|null, "nascimento": "aaaa-mm-dd"|null, "peso": number|null, "raca": string|null, "escore": number|null}],
  "duvidas": [string]}
 Regras:
 - Uma entrada por animal, na ordem do papel. Copie os números do brinco dígito a dígito, com as letras e os zeros à esquerda.
 - "sexo": M = macho, boi, garrote, bezerro, touro, novilho; F = fêmea, vaca, novilha, bezerra. Se a folha inteira for de um sexo só (no título), use para todos.
 - "idade_meses": idade em meses; "2 anos" = 24; numa faixa ("13 a 24 meses") use o meio (18). Se houver data de nascimento, preencha "nascimento" e deixe a idade null.
 - "peso": quilos, com ponto decimal (312,5 vira 312.5). Se a coluna estiver em arrobas, deixe null e avise em "duvidas".
+- "raca": a raça ou o cruzamento como está escrito. "escore": escore corporal de 1 a 5, se houver coluna para isso.
 - "data": a data escrita no papel, se houver (dd/mm/aaaa vira aaaa-mm-dd).
 - Copie só o que está escrito. Nunca estime peso, idade ou sexo olhando para o animal. Linhas de total, média e soma não são animais.
 - Campo ilegível ou ausente = null. Em "duvidas", diga em poucas palavras o que ficou em dúvida (ex.: "brinco da linha 7: 1041 ou 1047").`;

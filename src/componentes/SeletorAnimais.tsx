@@ -21,12 +21,14 @@ type Props = {
   /** V204: devolve também os dados dos animais marcados (sexo e nascimento) */
   aoMudarDados?: (animais: AnimalSel[]) => void;
   erro?: string | null;
+  /** V265: só estes (ex.: os animais da parceria que estão no lote) */
+  somente?: string[] | null;
 };
 
 const MOSTRAR = 60;
 
 /** Marcar animais específicos de um lote (os que estão no rebanho). Busca por número, brinco ou nome. */
-export default function SeletorAnimais({ loteId, fazendaId, sexo, valor, aoMudar, aoMudarDados, erro }: Props) {
+export default function SeletorAnimais({ loteId, fazendaId, sexo, valor, aoMudar, aoMudarDados, erro, somente }: Props) {
   const [animais, setAnimais] = useState<Animal[] | null>(null);
   const [falha, setFalha] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
@@ -47,10 +49,10 @@ export default function SeletorAnimais({ loteId, fazendaId, sexo, valor, aoMudar
   const t = busca.trim().toLowerCase();
   const visiveis = useMemo(
     () =>
-      (animais ?? []).filter(
+      (animais ?? []).filter((a) => !somente || somente.includes(a.id)).filter(
         (a) => !t || String(a.numero_interno) === t || (a.brinco ?? '').toLowerCase().includes(t) || (a.nome ?? '').toLowerCase().includes(t),
       ),
-    [animais, t],
+    [animais, t, somente],
   );
 
   function alternar(id: string) {
@@ -65,7 +67,8 @@ export default function SeletorAnimais({ loteId, fazendaId, sexo, valor, aoMudar
   return (
     <View style={{ gap: 8 }}>
       <Text style={estilos.contagem}>
-        {valor.length} de {animais.length} marcados
+        {valor.length} de {somente ? somente.length : animais.length} marcados
+        {visiveis.length > 1 && loteId ? <Text style={{ color: cores.primaria, fontWeight: '600' }} onPress={() => { const ids = [...new Set([...valor, ...visiveis.map((a) => a.id)])]; aoMudar(ids); aoMudarDados?.((animais ?? []).filter((a) => ids.includes(a.id))); }}>{'   Marcar todos'}</Text> : null}
       </Text>
       {(animais.length > 8 || !loteId) && <Busca valor={busca} aoMudar={setBusca} dica="Número, brinco ou nome" />}
       {!loteId && !t && animais.length > MOSTRAR ? <Text style={estilos.contagem}>Digite o brinco (ou o número) para achar o animal.</Text> : null}

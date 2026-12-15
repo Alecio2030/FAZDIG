@@ -5,7 +5,9 @@ import { Ionicons } from '@expo/vector-icons';
 import Aviso from '../../componentes/Aviso';
 import Botao from '../../componentes/Botao';
 import Campo from '../../componentes/Campo';
-import { traduzirErro } from '../../lib/supabase';
+import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
+import Escolha from '../../componentes/Escolha';
+import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { arquivoEmBase64, deBase64 } from '../../lib/conciliacao';
 import { escolherImagem } from '../../lib/fotos';
 import { NO_NAVEGADOR, baixarArquivo } from '../../lib/web';
@@ -13,10 +15,11 @@ import { doBanco } from '../../lib/datas';
 import { formatarNumero, lerNumero } from '../../lib/formatos';
 import { mesesEntre } from '../../lib/rebanho';
 import { COLUNAS_PLANILHA, MODELO_PLANILHA, lerPlanilhaGado, type Sexo } from '../../lib/planilhaGado';
-import { acharBrincos, conferirLinhas, contar, juntarLinhas, lerFotoGado, linhaConf, type Conferida, type LinhaConf, type NoRebanho, type Padrao } from '../../lib/confinamento';
+import { acharBrincos, conferirLinhas, contar, chaveTexto, juntarLinhas, lerFotoGado, ligarDonos, linhaConf, type Conferida, type LinhaConf, type NoRebanho, type Padrao } from '../../lib/confinamento';
 import { EscolherPesagem, buscarPesagem } from './PesosLote';
 import { cores, tam } from '../../tema';
 
+const ESCORES = ['1', '2', '3', '4', '5'].map((v) => ({ valor: v, rotulo: v }));
 /** Máximo de animais por vez (os demais entram depois, no mesmo lote). */
 const MAXIMO = 500;
 
@@ -50,6 +53,15 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
   const [qtd, setQtd] = useState('');
   const [achados, setAchados] = useState<Record<string, NoRebanho>>({});
   const [procurados, setProcurados] = useState('');
+  const [maisDe, setMaisDe] = useState<string | null>(null); // linha com raça, escore e dono abertos
+  const [racas, setRacas] = useState<string[]>([]);
+  const [parceiros, setParceiros] = useState<{ id: string; nome: string }[]>([]);
+  useEffect(() => {
+    consulta<any[]>(supabase.from('racas').select('nome').order('nome')).then((d) => setRacas(d.map((x) => x.nome))).catch(() => undefined);
+    consulta<any[]>(supabase.from('pessoas').select('id, nome').contains('tipos', ['parceiro']).order('nome')).then(setParceiros).catch(() => undefined);
+  }, []);
+  const racasChave = useMemo(() => new Set(racas.map(chaveTexto)), [racas]);
+  const nomeDono = (l: LinhaConf) => (l.dono === 'proprio' ? 'Próprio' : l.dono ? parceiros.find((p) => p.id === l.dono)?.nome ?? 'Parceiro' : null);
   const atual = useRef(linhas); // a foto demora a ler: junta com a lista como ela estiver na volta
   atual.current = linhas;
 
@@ -76,7 +88,7 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
   const conferidas = useMemo(
     () => conferirLinhas(linhas, achados, loteId, semBrinco, padrao, baseIso),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [linhas, achados, loteId, semBrinco.M, semBrinco.F, padrao.sexo, padrao.nascIso, baseIso],
+    [linhas, achados, loteId, semBrinco.M, semBrinco.F, padrao.sexo, padrao.nascIso, padrao.misturaSexo, baseIso],
   );
   const conferindo = procurados !== chave;
   const erros = contar(conferidas, 'erro');
@@ -87,7 +99,7 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
   }, [conferidas, conferindo]);
 
   function receber(lidos: LinhaConf[], de: string, extra?: string) {
-    const r = juntarLinhas(atual.current, lidos);
+    const r = juntarLinhas(atual.current, ligarDonos(lidos, parceiros));
     if (r.linhas.length > MAXIMO) return setErro(`Até ${MAXIMO} animais por vez: a lista ficaria com ${formatarNumero(r.linhas.length)}. Grave estes e inclua os demais depois, no mesmo lote.`);
     aoMudar(r.linhas);
     setAbrir(null);
@@ -180,6 +192,7 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
   }
 
   const mudar = useCallback((ch: string, m: Partial<LinhaConf>) => aoMudar((ant) => ant.map((l) => (l.chave === ch ? { ...l, ...m } : l))), [aoMudar]);
+  const abrirMais = useCallback((ch: string) => setMaisDe((m) => (m === ch ? null : ch)), []);
   const tirar = useCallback((ch: string) => aoMudar((ant) => ant.filter((l) => l.chave !== ch)), [aoMudar]);
 
   const pesos = linhas.map((l) => lerNumero(l.peso)).filter((p): p is number => p != null && p > 0);
@@ -198,7 +211,7 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
 
   return (
     <View style={{ gap: 10 }}>
-      <Text style={estilos.rotulo}>Buscar brinco, sexo, idade e peso por</Text>
+      <Text style={estilos.rotulo}>Buscar brinco, sexo, idade, peso, raça e escore por</Text>
       <View style={estilos.opcoes}>
         {opcao('foto', 'camera-outline', 'Foto')}
         {opcao('pesagem', 'scale-outline', 'Pesagem')}
@@ -238,12 +251,12 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
         <View style={estilos.caixa}>
           <Campo rotulo="Quantos animais" value={qtd} onChangeText={(t) => setQtd(t.replace(/\D/g, '').slice(0, 3))} keyboardType="number-pad" placeholder="1" ajuda="Abre uma linha para cada um. O brinco e o peso podem ficar em branco." />
           <View style={estilos.linha}>
-            {padrao.sexo !== 'F' && (
+            {(padrao.misturaSexo || padrao.sexo !== 'F') && (
               <View style={{ flex: 1 }}>
                 <Botao titulo="+ Machos" tipo="secundario" onPress={() => emBranco('M')} />
               </View>
             )}
-            {padrao.sexo !== 'M' && (
+            {(padrao.misturaSexo || padrao.sexo !== 'M') && (
               <View style={{ flex: 1 }}>
                 <Botao titulo="+ Fêmeas" tipo="secundario" onPress={() => emBranco('F')} />
               </View>
@@ -282,6 +295,9 @@ export default function AnimaisConfinamento({ fazendaId, loteId, linhas, aoMudar
               mesesVisto={l.nasc ? Math.max(0, mesesEntre(l.nasc, baseIso)) : null}
               mudar={mudar}
               tirar={tirar}
+              resumo={[l.raca ? l.raca + (racas.length && !racasChave.has(chaveTexto(l.raca)) ? ' (raça nova: será cadastrada)' : '') : null, l.escore ? `escore ${l.escore}` : null, nomeDono(l)].filter(Boolean).join(' · ')}
+              aberta={maisDe === l.chave}
+              abrir={abrirMais}
             />
           ))}
           <View style={estilos.total}>
@@ -332,6 +348,9 @@ const Linha = memo(function Linha({
   mesesVisto,
   mudar,
   tirar,
+  resumo,
+  aberta,
+  abrir,
 }: {
   ord: number;
   linha: LinhaConf;
@@ -341,8 +360,12 @@ const Linha = memo(function Linha({
   mesesVisto: number | null;
   mudar: (ch: string, m: Partial<LinhaConf>) => void;
   tirar: (ch: string) => void;
+  resumo: string;
+  aberta: boolean;
+  abrir: (ch: string) => void;
 }) {
   const sx = l.sexo ?? sexoVisto;
+  const [deParceiro, setDeParceiro] = useState(false);
   return (
     <View style={{ gap: 2 }}>
       <View style={estilos.linhaGrade}>
@@ -385,6 +408,31 @@ const Linha = memo(function Linha({
           <Ionicons name="close-circle" size={24} color={cores.textoSuave} />
         </Pressable>
       </View>
+      <Text style={[estilos.dica, { color: cores.primaria, fontWeight: '600' }]} onPress={() => abrir(l.chave)} accessibilityRole="button">
+        {resumo || 'raça, escore e dono'} {aberta ? '▴' : '▾'}
+      </Text>
+      {aberta && (
+        <View style={estilos.caixa}>
+          <Campo rotulo="Raça ou cruzamento" value={l.raca} onChangeText={(t) => mudar(l.chave, { raca: t })} autoCapitalize="words" placeholder="Em branco = a raça do lote" />
+          <Escolha rotulo="Escore" opcoes={ESCORES} valor={l.escore ? [String(l.escore)] : []} aoMudar={(v) => mudar(l.chave, { escore: Number(v[0]) === l.escore ? null : Number(v[0]) })} />
+          <Escolha
+            rotulo="Dono"
+            opcoes={[
+              { valor: 'lote', rotulo: 'O mesmo do lote' },
+              { valor: 'proprio', rotulo: 'Próprio' },
+              { valor: 'parceiro', rotulo: 'De parceiro' },
+            ]}
+            valor={[l.dono === 'proprio' ? 'proprio' : l.dono || l.donoTexto || deParceiro ? 'parceiro' : 'lote']}
+            aoMudar={(v) => {
+              setDeParceiro(v[0] === 'parceiro');
+              mudar(l.chave, { dono: v[0] === 'proprio' ? 'proprio' : null, donoTexto: null });
+            }}
+          />
+          {(l.donoTexto || deParceiro || (l.dono && l.dono !== 'proprio')) ? (
+            <CampoPessoaBusca rotulo="Parceiro" valorId={l.dono && l.dono !== 'proprio' ? l.dono : null} aoMudar={(v) => mudar(l.chave, { dono: v, donoTexto: null })} tipoNovo="parceiro" />
+          ) : null}
+        </View>
+      )}
       {texto && destino !== 'novo' ? <Text style={[estilos.dica, { color: destino === 'erro' ? cores.erro : destino === 'vem' ? cores.cafe : cores.primaria }]}>{texto}</Text> : null}
     </View>
   );

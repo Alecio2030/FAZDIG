@@ -4,7 +4,7 @@ import { strFromU8, unzipSync } from 'fflate';
 
 export type Sexo = 'M' | 'F';
 /** meses = idade na data da lista; nasc = nascimento exato (aaaa-mm-dd), quando a planilha traz a data. */
-export type AnimalLido = { brinco: string; sexo: Sexo | null; meses: number | null; nasc: string | null; peso: number | null };
+export type AnimalLido = { brinco: string; sexo: Sexo | null; meses: number | null; nasc: string | null; peso: number | null; raca?: string | null; escore?: number | null; dono?: string | null };
 
 type Celula = string | number | null;
 
@@ -153,14 +153,23 @@ export function lerMeses(v: Celula, emAnos = false): number | null {
   return n == null || n < 0 ? null : Math.round(n * mult);
 }
 
+/** Escore de 1 a 5 (3,5 vira 4; fora disso, em branco). */
+export function lerEscore(v: Celula): number | null {
+  const n = lerValor(v);
+  return n != null && n >= 1 && n <= 5 ? Math.round(n) : null;
+}
+
 // ---------- achar as colunas ----------
-type Mapa = { brinco?: number; sexo?: number; idade?: number; idadeAnos?: boolean; nasc?: number; peso?: number };
+type Mapa = { brinco?: number; sexo?: number; idade?: number; idadeAnos?: boolean; nasc?: number; peso?: number; raca?: number; escore?: number; dono?: number };
 function mapear(linha: Celula[]): Mapa {
   const m: Mapa = {};
   linha.forEach((c, i) => {
     const t = norm(c);
     if (!t || t.length > 40) return;
     if (m.brinco == null && /brinco|identifica|\bsisbov\b|\bbotton\b|^n[o.º°]* (do )?animal|^animal$|^id$/.test(t)) m.brinco = i;
+    else if (m.raca == null && /^raca|cruzamento|grau de sangue/.test(t)) m.raca = i;
+    else if (m.escore == null && /escore|^ecc?\b|condicao corporal/.test(t)) m.escore = i;
+    else if (m.dono == null && /^dono|parceiro|proprietario/.test(t)) m.dono = i;
     else if (m.sexo == null && /^sexo|^categoria/.test(t)) m.sexo = i;
     else if (m.nasc == null && /nasc/.test(t)) m.nasc = i;
     else if (m.idade == null && /idade|^era\b|^meses/.test(t)) {
@@ -171,7 +180,7 @@ function mapear(linha: Celula[]): Mapa {
   return m;
 }
 
-export const COLUNAS_PLANILHA = 'Brinco, Sexo (M ou F), Idade (meses) ou Nascimento, e Peso (kg)';
+export const COLUNAS_PLANILHA = 'Brinco, Sexo (M ou F), Idade (meses) ou Nascimento, Peso (kg) e, se tiver, Raça, Escore (1 a 5) e Dono';
 
 /** Lê a planilha e devolve os animais, ou o que está errado nela. */
 export function lerPlanilhaGado(nome: string, bytes: Uint8Array): { animais: AnimalLido[] } | { erro: string } {
@@ -203,6 +212,9 @@ export function lerPlanilhaGado(nome: string, bytes: Uint8Array): { animais: Ani
           meses: nasc ? null : lerMeses(de(m.idade), m.idadeAnos),
           nasc,
           peso: lerValor(de(m.peso)),
+          raca: String(de(m.raca) ?? '').trim() || null,
+          escore: lerEscore(de(m.escore)),
+          dono: String(de(m.dono) ?? '').trim() || null,
         };
         if (a.peso != null && a.peso <= 0) a.peso = null;
         // linha vazia, ou linha de total no pé (só o peso, sem brinco nem sexo nem idade)
@@ -216,4 +228,4 @@ export function lerPlanilhaGado(nome: string, bytes: Uint8Array): { animais: Ani
 }
 
 /** Planilha modelo (abre no Excel). */
-export const MODELO_PLANILHA = '﻿Brinco;Sexo;Idade (meses);Peso (kg)\r\n1001;M;18;350,5\r\n1002;F;20;310\r\n';
+export const MODELO_PLANILHA = '﻿Brinco;Sexo;Idade (meses);Peso (kg);Raça;Escore;Dono\r\n1001;M;18;350,5;Nelore;3;Próprio\r\n1002;F;20;310;Cruzado;4;Nome do parceiro\r\n';

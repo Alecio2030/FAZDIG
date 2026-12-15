@@ -68,6 +68,10 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
   const acertoParceria = useRef<AcertoParceriaRef>(null);
   const [parceria, setParceria] = useState<Parceria | null>(null);
   const [buscandoParceria, setBuscandoParceria] = useState(false);
+  /** V265: parcerias com animais no lote (no confinamento pode haver mais de uma, e gado próprio junto) */
+  const [parcLote, setParcLote] = useState<{ id: string; numero: number; nome: string | null; cabecas: number; animais: string[] }[]>([]);
+  const [parcEscolhida, setParcEscolhida] = useState<string | null>(null);
+  const animaisParc = tipo === 'saida_parceria' ? parcLote.find((x) => x.id === parceria?.id)?.animais ?? null : null;
   const [data, setData] = useState(hojeBR());
   const [origem, setOrigem] = useState<InfoLote | null>(null);
   const [destino, setDestino] = useState<InfoLote | null>(null);
@@ -209,6 +213,8 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
 
   async function escolherOrigem(id: string | null) {
     setAnimais([]);
+    setParcEscolhida(null);
+    setParcLote([]);
     setOrigem(id ? await lerLote(id).catch(() => null) : null);
   }
 
@@ -366,9 +372,16 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     }
     let vivo = true;
     setBuscandoParceria(true);
+    // V265: pelos animais que estão no lote (podem ter vindo de outro)
     // V207: a parceria pode ter vários lotes (um por item da entrada)
     supabase
-      .rpc('parceria_aberta_do_lote', { p_lote: origem.id })
+      .rpc('parcerias_do_lote', { p_lote: origem.id })
+      .then(async ({ data: pl }) => {
+        const l = (pl ?? []) as typeof parcLote;
+        if (vivo) setParcLote(l);
+        if (l.length) return { data: l.find((x) => x.id === parcEscolhida)?.id ?? l[0].id };
+        return supabase.rpc('parceria_aberta_do_lote', { p_lote: origem.id });
+      })
       .then(async ({ data: pid }) =>
         pid
           ? supabase
@@ -393,7 +406,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     return () => {
       vivo = false;
     };
-  }, [tipo, origem?.id]);
+  }, [tipo, origem?.id, parcEscolhida]);
 
   // V219: saída da parceria: busca a última pesagem do lote de origem
   useEffect(() => {
@@ -1004,6 +1017,23 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
             <SeletorLista rotulo="Manga de destino *" valorId={mangaDestino} aoMudar={setMangaDestino} carregar={carregarMangas} erro={erros.manga} vazio="Nenhuma outra manga cadastrada." />
           )}
 
+          {tipo === 'saida_parceria' && origem && parcLote.length > 1 && (
+            <Escolha
+              rotulo="De qual parceria"
+              opcoes={parcLote.map((x) => ({ valor: x.id, rotulo: `nº ${x.numero} · ${x.nome ?? ''} · ${x.cabecas} cab.` }))}
+              valor={parceria ? [parceria.id] : []}
+              aoMudar={(v) => {
+                setAnimais([]);
+                setParcEscolhida(v[0]);
+              }}
+            />
+          )}
+          {animaisParc && origem && animaisParc.length < origem.cabecas && (
+            <Text style={estilos.nota}>
+              Neste lote, {formatarNumero(animaisParc.length)} de {formatarNumero(origem.cabecas)} cabeças são desta parceria. Só elas podem sair aqui.
+            </Text>
+          )}
+
           {/* ----- quais animais (saídas e troca de lote) ----- */}
           {usaAnimais && origem && tipo !== 'morte' && (
             <>
@@ -1026,7 +1056,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
                   erro={erros.quantidade}
                 />
               ) : (
-                <SeletorAnimais loteId={origem.id} valor={animais} aoMudar={setAnimais} erro={erros.animais} />
+                <SeletorAnimais loteId={origem.id} valor={animais} aoMudar={setAnimais} erro={erros.animais} somente={animaisParc} />
               )}
             </>
           )}
@@ -1147,6 +1177,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
               cabecas={modo[0] === 'escolher' ? animais.length : Number(quantidade || 0)}
               pesoBruto={lerNumero(peso) ?? 0}
               data={data}
+              animais={modo[0] === 'escolher' ? animais : []}
             />
           )}
           {tipo === 'saida_parceria' && parceria && parceria.modalidade !== 'rendimento' && (

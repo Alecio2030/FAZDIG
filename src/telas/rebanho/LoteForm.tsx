@@ -1144,7 +1144,7 @@ export default function LoteForm() {
           {id && situacao === 'ativo' && faseGravada && fid ? (
             <AcoesConfinamento
               fazendaId={fid}
-              lote={{ id, sexo: sexoGravado, mangaId, fase: faseGravada, adaptacaoEm: paraBanco(adaptacaoEm), dias: Number(diasAdapt) || null, fechadoEm: paraBanco(fechadoEm), parceria: ehParceria, donoId: ehParceria ? parceiroId : null, codigo: codigoLote(numero, prefixoVisto || sigla) }}
+              lote={{ id, sexo: sexoGravado, mangaId, fase: faseGravada, adaptacaoEm: paraBanco(adaptacaoEm), dias: Number(diasAdapt) || null, fechadoEm: paraBanco(fechadoEm), codigo: codigoLote(numero, prefixoVisto || sigla) }}
               cabecas={cabecas}
               sigla={sigla}
               aoConcluir={(t) => {
@@ -1154,6 +1154,7 @@ export default function LoteForm() {
               }}
             />
           ) : null}
+          {fase[0] === 'hospital' && <Text style={estilos.nota}>Lote do hospital: fica sempre aberto. A dieta e os remédios daqui vão para a conta de cada animal. Para dar alta, use Pecuário › Confinamento.</Text>}
           {(fase[0] === 'adaptacao' || (id && fase[0] === 'fechado')) && (
             <View style={estilos.linha}>
               {id && (
@@ -1328,7 +1329,7 @@ export default function LoteForm() {
               loteId={id}
               linhas={linhasConf}
               aoMudar={setLinhasConf}
-              padrao={{ sexo: sexoGravado, nascIso: original?.nascIso ?? null }}
+              padrao={{ sexo: sexoGravado, nascIso: original?.nascIso ?? null, misturaSexo: faseGravada != null }}
               semBrinco={semBrinco}
               baseIso={paraBanco(dataLista) ?? hojeBanco()}
               aoAcharData={(iso) => setDataLista(doBanco(iso))}
@@ -1336,7 +1337,7 @@ export default function LoteForm() {
               aoConferir={setResumoLista}
               versao={versao}
             />
-            {sexoGravado && <Text style={estilos.nota}>Este lote é só de {sexoGravado === 'M' ? 'machos' : 'fêmeas'}. Para juntar os dois sexos, marque "Machos e fêmeas" no campo Sexo e salve o lote antes.</Text>}
+            {sexoGravado && <Text style={estilos.nota}>O lote hoje é só de {sexoGravado === 'M' ? 'machos' : 'fêmeas'}. Entrando o outro sexo, passa a ser de machos e fêmeas.</Text>}
             {linhasConf.length > 0 && <Botao titulo="Gravar os animais" onPress={() => gravarLista()} carregando={gravandoLista} />}
             <Botao
               titulo="Fechar sem gravar"

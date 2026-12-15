@@ -17,7 +17,7 @@ import { cores, tam } from '../tema';
 const n = (t: string) => lerNumero(t) ?? 0;
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
-type Props = { parceria: Parceria; cabecas: number; pesoBruto: number; data: string };
+type Props = { parceria: Parceria; cabecas: number; pesoBruto: number; data: string; /** V265: animais escolhidos pelo brinco (o custo é só o deles) */ animais?: string[] };
 
 /** Dias corridos entre duas datas ISO (aaaa-mm-dd). */
 function diasEntre(de: string, ate: string | null): number {
@@ -30,11 +30,11 @@ function diasEntre(de: string, ate: string | null): number {
  * V221: dieta e medicamentos dos lotes da parceria no período: o cobrado (preço da dieta: médio do estoque
  * ou o informado na dieta) e o custo do estoque (sempre pelo preço médio).
  */
-async function custoDietaMedicamentos(parceriaId: string, de: string, ate: string): Promise<{ cobrado: number; custo: number; dietaCobrada: number; dietaCusto: number }> {
-  const { data, error } = await supabase.rpc('custo_dieta_parceria', { p_parceria: parceriaId, p_de: de, p_ate: ate });
+async function custoDietaMedicamentos(parceriaId: string, de: string, ate: string, animais: string[]): Promise<{ cobrado: number; custo: number; dietaCobrada: number; dietaCusto: number; cabecas: number }> {
+  const { data, error } = await supabase.rpc('custo_parceria_animais', { p_parceria: parceriaId, p_de: de, p_ate: ate, p_animais: animais });
   if (error) throw error;
   const x = (data ?? {}) as any;
-  return { cobrado: Number(x.cobrado ?? 0), custo: Number(x.custo ?? 0), dietaCobrada: Number(x.dieta_cobrada ?? 0), dietaCusto: Number(x.dieta_custo ?? 0) };
+  return { cobrado: Number(x.cobrado ?? 0), custo: Number(x.custo ?? 0), dietaCobrada: Number(x.dieta_cobrada ?? 0), dietaCusto: Number(x.dieta_custo ?? 0), cabecas: Number(x.cabecas ?? 0) };
 }
 
 /**
@@ -42,7 +42,7 @@ async function custoDietaMedicamentos(parceriaId: string, de: string, ate: strin
  * em cima só o que se informa; embaixo a folha do acerto em 5 passos, com a conta de cada linha,
  * a conferência dos totais e, no fim, quem paga a quem.
  */
-export const AcertoEngorda = forwardRef<AcertoParceriaRef, Props>(function AcertoEngorda({ parceria: r, cabecas, pesoBruto, data }, ref) {
+export const AcertoEngorda = forwardRef<AcertoParceriaRef, Props>(function AcertoEngorda({ parceria: r, cabecas, pesoBruto, data, animais }, ref) {
   const pesoEntProp = r.peso_entrada_kg && r.cabecas_entrada ? r2((Number(r.peso_entrada_kg) / r.cabecas_entrada) * cabecas) : 0;
   const [pesoIni, setPesoIni] = useState('');
   const [barriga, setBarriga] = useState('');
@@ -110,15 +110,21 @@ export const AcertoEngorda = forwardRef<AcertoParceriaRef, Props>(function Acert
     if (!ateIso) return setAviso('Informe a data do acerto.');
     setBuscando(true);
     try {
-      const v = await custoDietaMedicamentos(r.id, r.data_entrada, ateIso);
+      const v = await custoDietaMedicamentos(r.id, r.data_entrada, ateIso, animais ?? []);
+      // V265: saída de parte por quantidade (sem dizer quais): a parte proporcional
+      const parte = !animais?.length && v.cabecas > cabecas && cabecas > 0 ? cabecas / v.cabecas : 1;
+      if (parte < 1) {
+        v.cobrado = r2(v.cobrado * parte);
+        v.custo = r2(v.custo * parte);
+      }
       setDieta(numeroParaCampo(v.cobrado));
       setCustoEstoque({ cobrado: v.cobrado, custo: v.custo });
       setAviso(
         v.cobrado > 0
-          ? `Trato e sanidade dos lotes da parceria de ${doBanco(r.data_entrada)} a ${doBanco(ateIso)}${
+          ? `Trato e sanidade ${animais?.length ? `dos ${animais.length} animais escolhidos` : parte < 1 ? `proporcional a ${cabecas} de ${v.cabecas} cabeças (escolhendo pelo brinco, sai o custo exato)` : 'dos animais da parceria'}, em todos os lotes por onde passaram, de ${doBanco(r.data_entrada)} a ${doBanco(ateIso)}${
               Math.abs(v.cobrado - v.custo) > 0.005 ? `: pelo preço da dieta ${formatarMoeda(v.cobrado)} (custo do estoque ${formatarMoeda(v.custo)})` : ''
             }. Pode corrigir.`
-          : 'Nada encontrado no trato nem na sanidade dos lotes da parceria. Digite o custo.',
+          : 'Nada encontrado no trato nem na sanidade dos animais da parceria. Digite o custo.',
       );
     } catch (err) {
       setAviso(traduzirErro(err));
@@ -252,7 +258,7 @@ export const AcertoEngorda = forwardRef<AcertoParceriaRef, Props>(function Acert
             <CampoMoeda rotulo="Custo total" valor={dieta} aoMudar={setDieta} />
           </View>
           <View style={{ width: 140 }}>
-            <Botao titulo="Buscar do lote" tipo="secundario" onPress={buscarDieta} carregando={buscando} />
+            <Botao titulo="Buscar" tipo="secundario" onPress={buscarDieta} carregando={buscando} />
           </View>
         </View>
         {aviso && <Text style={estilos.nota}>{aviso}</Text>}

@@ -169,6 +169,9 @@ export type PilhaParams = {
   /** V213: identificar = já abre a grade para o brinco de cada animal */
   LoteForm: { id?: string; identificar?: boolean } & Abertura;
   LoteDetalhe: { id: string };
+  /** V265: painel do confinamento e formação de lotes parelhos */
+  Confinamento: { aviso?: string; soConsulta?: boolean } | undefined;
+  Apartacao: undefined;
   /** V208: Pecuário › Parcerias */
   /** V212: o registro da parceria (entrada e saída) saiu de Movimentações e veio para cá */
   Parcerias: (Abertura & { parceriaVenda?: ParceriaDaVenda; saida?: boolean }) | undefined;

@@ -18,7 +18,7 @@ import { cores, tam } from '../../tema';
 
 type Props = {
   fazendaId: string;
-  lote: { id: string; sexo: string | null; mangaId: string | null; fase: FaseConf | null; adaptacaoEm: string | null; dias: number | null; fechadoEm: string | null; parceria: boolean; donoId: string | null; codigo: string };
+  lote: { id: string; sexo: string | null; mangaId: string | null; fase: FaseConf | null; adaptacaoEm: string | null; dias: number | null; fechadoEm: string | null; codigo: string };
   cabecas: number;
   sigla?: string | null;
   /** terminou: relê o lote e mostra o aviso */
@@ -33,7 +33,7 @@ const QUAIS = [
 
 /** V265 · Fase do confinamento (Adaptação → Fechado) e transferências entre lotes e mangas/currais. */
 export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoConcluir }: Props) {
-  const [painel, setPainel] = useState<'fechar' | 'curral' | 'lote' | null>(null);
+  const [painel, setPainel] = useState<'fechar' | 'curral' | 'lote' | 'hospital' | 'readaptar' | null>(null);
   const [data, setData] = useState(hojeBR());
   const [manga, setManga] = useState<string | null>(null);
   const [quais, setQuais] = useState<string[]>(['todos']);
@@ -45,6 +45,7 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
   const [faseNova, setFaseNova] = useState<string[]>(['fechado']);
   const [dias, setDias] = useState(String(DIAS_ADAPTACAO));
   const [descricao, setDescricao] = useState('');
+  const [obs, setObs] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -54,7 +55,9 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
     setErro(null);
     setData(hojeBR());
     setManga(null);
-    setQuais([parte ? 'escolher' : 'todos']);
+    setQuais([parte || p === 'hospital' ? 'escolher' : 'todos']);
+    setObs('');
+    setDias(String(DIAS_ADAPTACAO));
     setAnimais([]);
     setQtd('');
     setSexo([]);
@@ -69,14 +72,15 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
     const ls = await consulta<any[]>(
       supabase
         .from('lotes')
-        .select('id, numero, prefixo, descricao, sexo, finalidade, conf_fase, conf_adaptacao_em, conf_adaptacao_dias, conf_fechado_em, proprietario, pessoa_terceiro_id, manga:areas!lotes_manga_id_fkey ( nome )')
+        .select('id, numero, prefixo, descricao, sexo, finalidade, conf_fase, conf_adaptacao_em, conf_adaptacao_dias, conf_fechado_em, manga:areas!lotes_manga_id_fkey ( nome )')
         .eq('fazenda_id', fazendaId)
         .eq('situacao', 'ativo')
         .neq('id', lote.id)
         .order('numero'),
     );
     return ls
-      .filter((l) => (l.proprietario === 'terceiro' ? l.pessoa_terceiro_id : null) === lote.donoId) // gado de donos diferentes não se junta
+      .filter((l) => l.conf_fase !== 'hospital') // para o hospital há um botão próprio
+      .sort((a, b) => Number(b.finalidade === 'confinamento') - Number(a.finalidade === 'confinamento') || a.numero - b.numero)
       .map((l) => {
         const m = Array.isArray(l.manga) ? l.manga[0] : l.manga;
         return {
@@ -85,7 +89,7 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
           detalhe: [textoSexoLote(l.sexo), textoFase(l), m?.nome].filter(Boolean).join(' · '),
         };
       });
-  }, [fazendaId, lote.id, lote.donoId, sigla]);
+  }, [fazendaId, lote.id, sigla]);
 
   async function rodar(f: () => Promise<string>) {
     setErro(null);
@@ -105,7 +109,7 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
   const fechar = () =>
     rodar(async () => {
       await consulta(supabase.rpc('confinamento_mudar_fase', { p: { lote: lote.id, fase: 'fechado', data: paraBanco(data), manga } }));
-      return `Lote ${lote.codigo} passou para Fechado em ${data}. Dieta, pesagens${lote.parceria ? ' e parceria' : ''} continuam nele. Confira se a dieta já é a final.`;
+      return `Lote ${lote.codigo} passou para Fechado em ${data}. Dieta, pesagens e parceria continuam nele. Confira se a dieta já é a final.`;
     });
 
   async function voltarAdaptacao() {
@@ -113,6 +117,28 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
     rodar(async () => {
       await consulta(supabase.rpc('confinamento_mudar_fase', { p: { lote: lote.id, fase: 'adaptacao' } }));
       return `Lote ${lote.codigo} voltou para Adaptação.`;
+    });
+  }
+
+  const readaptar = () => {
+    if (!(Number(dias) >= 1 && Number(dias) <= 90)) return setErro('Dias de adaptação: de 1 a 90.');
+    rodar(async () => {
+      await consulta(supabase.rpc('confinamento_mudar_fase', { p: { lote: lote.id, fase: 'readaptacao', data: paraBanco(data), dias: Number(dias), manga } }));
+      return `Lote ${lote.codigo} em readaptação desde ${data}, por ${dias} dias. Acerte a dieta em Pecuário › Dietas: a escada da adaptação conta da data em que a dieta começa a ser fornecida.`;
+    });
+  };
+
+  function hospital() {
+    const n = Number(qtd);
+    if (quais[0] === 'escolher' && !animais.length) return setErro('Marque pelo menos um animal.');
+    if (quais[0] === 'quantidade' && (!n || n > cabecas)) return setErro(`Informe de 1 a ${formatarNumero(cabecas)} cabeças.`);
+    rodar(async () => {
+      const r = await consulta<any>(
+        supabase.rpc('confinamento_transferir', {
+          p: { lote: lote.id, data: paraBanco(data), hospital: true, todos: quais[0] === 'todos', animais: quais[0] === 'escolher' ? animais : [], quantidade: quais[0] === 'quantidade' ? n : null, obs: obs.trim() || null },
+        }),
+      );
+      return `${formatarNumero(r.cabecas)} ${r.cabecas === 1 ? 'animal foi' : 'animais foram'} para o Hospital. O remédio é lançado em Pecuário › Sanidade, pelo animal; a alta, em Pecuário › Confinamento.`;
     });
   }
 
@@ -143,6 +169,7 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
             destino: destino[0] === 'existente' ? loteDest : null,
             novo: destino[0] === 'novo' ? { fase: faseNova[0], dias: faseNova[0] === 'adaptacao' ? Number(dias) : null, descricao: descricao.trim() || null } : null,
             manga,
+            motivo: lote.fase === 'fechado' && destino[0] === 'novo' && faseNova[0] === 'adaptacao' ? 'readaptacao' : lote.fase === 'adaptacao' && destino[0] === 'novo' && faseNova[0] === 'fechado' ? 'fechamento' : 'troca',
           },
         }),
       );
@@ -170,11 +197,13 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
     <View style={estilos.caixa}>
       {erro && <Aviso tipo="erro" texto={erro} />}
 
+      {cabecas > 0 && lote.fase !== 'hospital' && <Botao titulo="Levar para o Hospital" tipo="secundario" onPress={() => abrir('hospital')} />}
+      {lote.fase === 'fechado' && <Botao titulo="Readaptar o lote inteiro" tipo="secundario" onPress={() => abrir('readaptar')} />}
       {lote.fase === 'adaptacao' && <Botao titulo="Passar para lote Fechado" onPress={() => abrir('fechar')} />}
       {painel === 'fechar' && (
         <View style={estilos.painel}>
           <Text style={estilos.nota}>
-            O lote inteiro muda de fase e continua com o mesmo número{lote.adaptacaoEm ? ` (em adaptação desde ${doBanco(lote.adaptacaoEm)})` : ''}: dieta, pesagens{lote.parceria ? ', parceria' : ''} e custos seguem nele.
+            O lote inteiro muda de fase e continua com o mesmo número{lote.adaptacaoEm ? ` (em adaptação desde ${doBanco(lote.adaptacaoEm)})` : ''}: dieta, pesagens, parceria e custos seguem nele.
           </Text>
           <CampoData rotulo="Data *" valor={data} aoMudar={setData} />
           <CampoManga rotulo="Mudar também de manga/curral (opcional)" fazendaId={fazendaId} valorId={manga} aoMudar={setManga} />
@@ -198,6 +227,25 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
         </View>
       )}
 
+      {painel === 'hospital' && (
+        <View style={estilos.painel}>
+          <CampoData rotulo="Data *" valor={data} aoMudar={setData} />
+          <Escolha rotulo="Quais animais" opcoes={QUAIS} valor={quais} aoMudar={setQuais} />
+          {quais[0] === 'escolher' && <SeletorAnimais loteId={lote.id} valor={animais} aoMudar={setAnimais} />}
+          {quais[0] === 'quantidade' && <Campo rotulo="Cabeças *" value={qtd} onChangeText={(t) => setQtd(t.replace(/\D/g, '').slice(0, 4))} keyboardType="number-pad" />}
+          <Campo rotulo="O que tem" value={obs} onChangeText={setObs} autoCapitalize="sentences" placeholder="Ex.: acidose, casco, pneumonia" />
+          {linhaBotoes('Levar', hospital)}
+        </View>
+      )}
+      {painel === 'readaptar' && (
+        <View style={estilos.painel}>
+          <Text style={estilos.nota}>O lote volta para Adaptação a partir da data, com o mesmo número. Para só alguns animais, use Transferir para outro lote.</Text>
+          <CampoData rotulo="Data *" valor={data} aoMudar={setData} />
+          <Campo rotulo="Dias de adaptação" value={dias} onChangeText={(t) => setDias(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" />
+          <CampoManga rotulo="Mudar também de manga/curral (opcional)" fazendaId={fazendaId} valorId={manga} aoMudar={setManga} />
+          {linhaBotoes('Readaptar', readaptar)}
+        </View>
+      )}
       {painel === 'curral' && (
         <View style={estilos.painel}>
           <CampoData rotulo="Data *" valor={data} aoMudar={setData} />
@@ -247,9 +295,7 @@ export default function AcoesConfinamento({ fazendaId, lote, cabecas, sigla, aoC
             </>
           )}
           <CampoManga rotulo={destino[0] === 'novo' ? 'Manga/curral do lote novo' : 'Mudar o lote de destino de manga/curral (opcional)'} fazendaId={fazendaId} valorId={manga} aoMudar={setManga} />
-          {lote.parceria && (
-            <Aviso tipo="info" texto="Lote de parceria: depois da transferência, a dieta e os medicamentos do lote de destino não entram sozinhos no acerto desta parceria. Se vai o lote todo, prefira Passar para Fechado ou Trocar de manga/curral, que mantêm o mesmo lote." />
-          )}
+          <Text style={estilos.nota}>O dono, a parceria, a dieta e os remédios seguem cada animal: no acerto entra o que ele consumiu em cada lote.</Text>
           {linhaBotoes('Transferir', transferir)}
         </View>
       )}

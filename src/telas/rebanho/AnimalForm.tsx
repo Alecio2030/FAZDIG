@@ -515,6 +515,14 @@ export default function AnimalForm() {
         delete alteracao.peso_atual_kg;
         delete alteracao.peso_atual_data;
       }
+      // V265: troca de lote fica registrada com a data (dieta e dias de cada lote são contados por ela)
+      if (f.situacao[0] === 'ativo') {
+        const { error: eLote } = await supabase.rpc('trocar_lote_animal', { p_animal: id, p_lote: f.loteId, p_data: hojeBanco() });
+        if (eLote) {
+          setSalvando('nao');
+          return setErro(traduzirErro(eLote));
+        }
+      }
       let { error } = await supabase.from('animais').update(alteracao).eq('id', id);
       // banco ainda sem o arquivo da V127 (colunas dos bisavós): grava o resto
       if (error && /bisavo/i.test(error.message ?? '')) {

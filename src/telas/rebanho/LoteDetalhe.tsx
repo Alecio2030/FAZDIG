@@ -13,6 +13,7 @@ import { idadeRotulo } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import { codigoDoLote, textoFinalidade, textoOrigem } from '../../lib/lotes';
 import { textoFase } from '../../lib/confinamento';
+import { EntradasSaidas, FichaAnimais } from './FichaConfinamento';
 import { PesagensLote, PesosIndividuais } from './PesosLote';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -197,6 +198,15 @@ export default function LoteDetalhe() {
           <Secao titulo="Outros" />
           <Dado rotulo="Descrição" valor={l.descricao} />
           <Dado rotulo="Observações" valor={l.observacoes} />
+        </>
+      )}
+
+      {l.finalidade === 'confinamento' && fazendaAtiva?.id && (
+        <>
+          <Secao titulo="Por animal e por dono" />
+          <FichaAnimais fazendaId={fazendaAtiva.id} loteId={l.id} versao={versao} />
+          <Secao titulo="Entradas e saídas do lote" />
+          <EntradasSaidas loteId={l.id} versao={versao} />
         </>
       )}
 

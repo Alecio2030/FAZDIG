@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { excluirComEstorno } from '../../lib/excluir';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../../lib/alerta';
+import { perguntar } from '../../lib/perguntar';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import Tela from '../../componentes/Tela';
@@ -173,8 +174,10 @@ export default function VendaForm() {
       vivo = false;
     };
   }, [fid]);
-  const docIgualProxima =
-    !!proxNf && !!documento.trim() && Number(documento) === proxNf.numero && (!docSerie.trim() || Number(docSerie) === proxNf.serie);
+  // V271: em Produção, o nº digitado é (ou passa d)a próxima NF-e do sistema: a nota saiu em outro emissor; confirma e a numeração daqui pula para a seguinte.
+  // Em Teste a numeração do sistema não vale na Sefaz e não interfere.
+  const docPassaProxima =
+    proxNf?.ambiente === 1 && !!documento.trim() && Number(documento) >= proxNf.numero && (!docSerie.trim() || Number(docSerie) === proxNf.serie);
   // V203: gado em itens (cada item com sexo, idade, lote, peso e preço próprios)
   const [itensGado, setItensGado] = useState<ItemGado[]>([itemGadoVazio()]);
   const lotesVenda = useLotesVenda(fid);
@@ -485,7 +488,6 @@ export default function VendaForm() {
     if (!iso) e.data = 'Informe a data da venda.';
     else if (iso > hojeBanco()) e.data = 'A data da venda não pode ser futura.';
     if (fotoNf && !documento.trim()) e.documento = 'A NF foi fotografada: informe o número dela.';
-    if (docIgualProxima) e.documento = `Nº ${proxNf!.numero} série ${proxNf!.serie} é a próxima NF-e que o sistema emite: deixe o campo em branco para emitir por aqui.`;
     if (!pessoaId) e.pessoa = 'Informe o cliente.';
     else if (mesmoTitular) e.pessoa = 'O cliente é o titular desta fazenda: entre fazendas do mesmo titular é transferência (Mais › Transferências).';
     else if (fazGrupo.length && !destinoId) e.pessoa = 'Escolha a fazenda do Grupo que compra.';
@@ -589,6 +591,15 @@ export default function VendaForm() {
         ],
       );
       return;
+    }
+    if (docPassaProxima && !fotoNf) {
+      const ok = await perguntar(
+        'Nota já emitida?',
+        `A NF nº ${Number(documento)} série ${proxNf!.serie} já foi emitida em outro sistema?\n\nSe já foi, a venda é gravada com ela e a próxima NF-e emitida por aqui passa a ser a nº ${Number(documento) + 1}.\n\nSe ainda não foi, volte e deixe o campo em branco: o sistema emite e põe o número.`,
+        'Já foi emitida',
+        'Voltar',
+      );
+      if (!ok) return;
     }
     setSalvando(true);
     const { data: r, error } = contratoAtivo ? await supabase.rpc('salvar_venda_contrato', { p: { ...p, cafe_contrato_id: contratoAtivo.id } }) : await supabase.rpc('salvar_venda', { p });
@@ -812,10 +823,8 @@ export default function VendaForm() {
         </Text>
       ) : null}
       {/* V204: nº informado = NF já emitida fora do sistema; não se pergunta nem se emite outra (evita NF em duplicidade) */}
-      {docIgualProxima ? (
-        <Aviso tipo="erro" texto={`Nº ${proxNf!.numero} série ${proxNf!.serie} é a próxima NF-e que o sistema vai emitir. Para emitir por aqui, deixe o campo em branco: o número entra sozinho.`} />
-      ) : documento.trim() ? (
-        <Aviso tipo="info" texto={`NF nº ${documento.trim()} já emitida fora do sistema: ao gravar, não pergunta da NF-e, e esta venda não entra em Emitir NF-e de vendas (assim não sai nota em duplicidade).`} />
+      {documento.trim() ? (
+        <Aviso tipo="info" texto={`NF nº ${documento.trim()} já emitida fora do sistema: ao gravar, não pergunta da NF-e, e esta venda não entra em Emitir NF-e de vendas (assim não sai nota em duplicidade).${docPassaProxima ? ` A próxima NF-e emitida por aqui passa a ser a nº ${Number(documento) + 1}. Se esta nota ainda não foi emitida, deixe o campo em branco.` : ''}`} />
       ) : (
         <Text style={estilos.nota}>Se ainda não tem a nota, deixe em branco: ao gravar, o sistema pergunta se quer emitir a NF-e agora, e o número entra sozinho.</Text>
       )}

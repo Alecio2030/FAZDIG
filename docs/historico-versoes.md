@@ -4218,3 +4218,7 @@ Banco: nada a rodar nesta versão.
 - Cadastro em Mais › Usuários e acessos, só para o Produtor Master. Vale 7 dias.
 - Corrigido: compra/despesa e financiamento do Administrativo davam "Sem permissão para excluir" até para o Produtor.
 - Banco: supabase/historico-sql/V270-banco.sql (rodar ANTES de publicar o app).
+
+## V271 · Venda com NF emitida em outro sistema
+- Aceita registrar a NF com o número que seria o próximo do sistema: pergunta se já foi emitida e a numeração daqui pula para o seguinte.
+- Banco: supabase/historico-sql/V271-banco.sql.

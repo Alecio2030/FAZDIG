@@ -18,6 +18,7 @@ import AcessosOperacoes, { ABAS_ACESSO, abasMarcadas, marcouFinanceiro, soCampo 
 import { Pressable } from 'react-native';
 import ConsultaUsuarios from './ConsultaUsuarios';
 import DefinirSenha from '../../componentes/DefinirSenha';
+import CadastroSenhaMaster from '../../componentes/CadastroSenhaMaster';
 import CampoData from '../../componentes/CampoData';
 import { diaMes, lerEncerramento, salvarEncerramento } from '../../lib/apuracao';
 import { dataValida, paraBanco } from '../../lib/datas';
@@ -285,6 +286,8 @@ export default function UsuarioForm() {
   return (
     <Tela>
       {abas}
+      {!emailEditado && <CadastroSenhaMaster />}
+      {!emailEditado && <Secao titulo="Cadastrar usuário" />}
       {!emailEditado && params?.aviso && <Aviso tipo="sucesso" texto={params.aviso} />}
       {erro && <Aviso tipo="erro" texto={erro} />}
       {!emailEditado && !params?.aviso && adminSistema && (

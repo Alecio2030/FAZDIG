@@ -4212,3 +4212,9 @@ Banco: nada a rodar nesta versão.
   Machos: cabeças · peso bruto · média; Fêmeas: cabeças · peso bruto · média.
 - Com machos e fêmeas, aparece também o total (peso bruto e média geral).
 - Na ficha, cada item da entrada também mostra o peso por sexo.
+
+## V270 · Senha Master
+- Alterar ou excluir o que foi feito há mais de 2 horas pede a Senha Master, em todo o sistema.
+- Cadastro em Mais › Usuários e acessos, só para o Produtor Master. Vale 7 dias.
+- Corrigido: compra/despesa e financiamento do Administrativo davam "Sem permissão para excluir" até para o Produtor.
+- Banco: supabase/historico-sql/V270-banco.sql (rodar ANTES de publicar o app).

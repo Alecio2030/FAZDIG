@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { AppState } from 'react-native';
 import { SUPABASE_URL, SUPABASE_CHAVE } from '../config';
+import { fetchComSenhaMaster } from './senhaMaster';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_CHAVE, {
   auth: {
@@ -11,6 +12,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_CHAVE, {
     persistSession: true,
     detectSessionInUrl: false,
   },
+  // V270: pede a Senha Master quando o banco exige
+  global: { fetch: fetchComSenhaMaster },
 });
 
 // Renova o login só com o app aberto na tela.

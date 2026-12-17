@@ -1,5 +1,5 @@
 // DEPs oficiais: programas de avaliação genética e leitura/gravação das DEPs do animal.
-import { consulta, supabase } from './supabase';
+import { consulta, supabase, traduzirErro } from './supabase';
 
 export const PROGRAMAS_DEP = [
   { valor: 'PMGZ', rotulo: 'PMGZ (ABCZ)' },
@@ -35,18 +35,33 @@ export async function lerDepsAnimal(animalId: string): Promise<ValoresDep> {
 }
 
 /** Grava as DEPs informadas (só as do programa escolhido; linha vazia não é gravada). */
+/** V270: salvar sem mexer nas DEPs não pode contar como alteração (Senha Master). */
+const chaveDeps = (l: any[]) =>
+  l.map((x) => [x.caracteristica_id, ...[x.dep, x.acuracia, x.classe].map((v) => (v == null ? '' : Number(v)))].join('|')).sort().join(';');
+async function depsIguais(tabela: string, chave: string, ids: string[], linhas: any[]): Promise<boolean> {
+  const { data, error } = await supabase.from(tabela).select('*').in(chave, ids);
+  if (error || !data) return false;
+  return ids.every((id) => chaveDeps(data.filter((x: any) => x[chave] === id)) === chaveDeps(linhas.filter((x) => x[chave] === id)));
+}
+
 export async function gravarDepsAnimal(animalId: string, programa: string | null, valores: ValoresDep): Promise<string | null> {
-  const { error: e1 } = await supabase.from('animal_deps').delete().eq('animal_id', animalId);
-  if (e1) return e1.message;
-  if (!programa) return null;
-  const doPrograma = new Set((await caracteristicasDep(programa)).map((c) => c.id));
-  const linhas = Object.entries(valores)
+  return gravarDeps('animal_deps', 'animal_id', [animalId], programa, valores);
+}
+
+async function gravarDeps(tabela: string, chave: string, ids: string[], programa: string | null, valores: ValoresDep): Promise<string | null> {
+  if (!ids.length) return null;
+  const doPrograma = new Set(programa ? (await caracteristicasDep(programa)).map((c) => c.id) : []);
+  const base = Object.entries(valores)
     .filter(([id]) => doPrograma.has(id))
-    .map(([id, v]) => ({ animal_id: animalId, caracteristica_id: id, dep: lerDep(v.dep), acuracia: lerDep(v.ac), classe: lerDep(v.classe) }))
+    .map(([id, v]) => ({ caracteristica_id: id, dep: lerDep(v.dep), acuracia: lerDep(v.ac), classe: lerDep(v.classe) }))
     .filter((l) => l.dep != null || l.acuracia != null || l.classe != null);
+  const linhas = ids.flatMap((id) => base.map((l) => ({ ...l, [chave]: id })));
+  if (await depsIguais(tabela, chave, ids, linhas)) return null;
+  const { error: e1 } = await supabase.from(tabela).delete().in(chave, ids);
+  if (e1) return traduzirErro(e1);
   if (!linhas.length) return null;
-  const { error } = await supabase.from('animal_deps').insert(linhas);
-  return error ? error.message : null;
+  const { error } = await supabase.from(tabela).insert(linhas);
+  return error ? traduzirErro(error) : null;
 }
 
 /** Confere o que foi digitado; devolve o texto do erro ou null. */
@@ -72,19 +87,7 @@ export async function lerDepsDe(t: TabelaDeps, id: string): Promise<ValoresDep> 
 
 /** Grava as DEPs de um ou mais registros (ex.: os embriões de uma coleta saem com as mesmas DEPs). */
 export async function gravarDepsDe(t: TabelaDeps, ids: string[], programa: string | null, valores: ValoresDep): Promise<string | null> {
-  if (!ids.length) return null;
-  const { error: e1 } = await supabase.from(t.tabela).delete().in(t.chave, ids);
-  if (e1) return e1.message;
-  if (!programa) return null;
-  const doPrograma = new Set((await caracteristicasDep(programa)).map((c) => c.id));
-  const base = Object.entries(valores)
-    .filter(([id]) => doPrograma.has(id))
-    .map(([id, v]) => ({ caracteristica_id: id, dep: lerDep(v.dep), acuracia: lerDep(v.ac), classe: lerDep(v.classe) }))
-    .filter((l) => l.dep != null || l.acuracia != null || l.classe != null);
-  if (!base.length) return null;
-  const linhas = ids.flatMap((id) => base.map((l) => ({ ...l, [t.chave]: id })));
-  const { error } = await supabase.from(t.tabela).insert(linhas);
-  return error ? error.message : null;
+  return gravarDeps(t.tabela, t.chave, ids, programa, valores);
 }
 
 export const temDepPreenchida = (v: ValoresDep) => Object.values(v).some((x) => x.dep.trim() || x.ac.trim() || x.classe.trim());

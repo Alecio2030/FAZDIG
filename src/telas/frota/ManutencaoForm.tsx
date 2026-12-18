@@ -17,6 +17,8 @@ import Vazio from '../../componentes/Vazio';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
 import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
+import PagamentoCartao from '../../componentes/PagamentoCartao';
+import { aplicarCartaoCompra } from '../../lib/cartaoFornecedor';
 import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBR, paraBanco } from '../../lib/datas';
@@ -68,6 +70,7 @@ export default function ManutencaoForm() {
   const [pagto, setPagto] = useState<string[]>([padraoPagto]);
   const [bancoId, setBancoId] = useState<string | null>(null);
   const [vencimento, setVencimento] = useState('');
+  const [cartaoId, setCartaoId] = useState<string | null>(null); // V273: pago com cartão (fornecedor do cartão)
   const [uso, setUso] = useState<string[]>([]);
   const [obs, setObs] = useState('');
   const [alterarNum, setAlterarNum] = useState('');
@@ -130,6 +133,7 @@ export default function ManutencaoForm() {
     setDocumento('');
     setPagto([padraoPagto]);
     setVencimento('');
+    setCartaoId(null);
     setUso([]);
     setObs('');
     setErros({});
@@ -140,7 +144,7 @@ export default function ManutencaoForm() {
     setErro(null);
     try {
       const [m, itens, movs] = await Promise.all([
-        consulta<any>(supabase.from('frota_manutencoes').select('*, compra:compras ( pago_na_hora, conta_bancaria_id, numero_documento, lancamentos ( data_vencimento ) )').eq('id', mid).single()),
+        consulta<any>(supabase.from('frota_manutencoes').select('*, compra:compras ( pago_na_hora, conta_bancaria_id, numero_documento, cartao_pessoa_id, lancamentos ( data_vencimento ) )').eq('id', mid).single()),
         consulta<any[]>(supabase.from('frota_manutencao_itens').select('plano_id, item').eq('manutencao_id', mid)),
         consulta<any[]>(supabase.from('estoque_movimentos').select('insumo_id, quantidade').eq('frota_manutencao_id', mid)),
       ]);
@@ -158,7 +162,8 @@ export default function ManutencaoForm() {
       setOficinaId(m.pessoa_id);
       setValor(Number(m.valor_servico) > 0 ? moedaParaCampo(m.valor_servico) : '');
       setDocumento(c?.numero_documento ?? '');
-      setPagto([c && !c.pago_na_hora ? 'prazo' : 'pago']);
+      setPagto([c?.cartao_pessoa_id ? 'cartao' : c && !c.pago_na_hora ? 'prazo' : 'pago']);
+      setCartaoId(c?.cartao_pessoa_id ?? null);
       setBancoId(c?.conta_bancaria_id ?? null);
       setVencimento(c && !c.pago_na_hora && c.lancamentos?.[0]?.data_vencimento ? doBanco(c.lancamentos[0].data_vencimento) : '');
       setUso([m.uso]);
@@ -203,6 +208,9 @@ export default function ManutencaoForm() {
       if (!oficinaId) e.oficina = 'Informe a oficina ou o mecânico.';
       if (pagto[0] === 'pago' && !bancoId) e.banco = 'Escolha o caixa ou o banco de onde saiu o dinheiro.';
       if (pagto[0] === 'prazo' && !dataValida(vencimento)) e.venc = 'Informe o vencimento.';
+      if (pagto[0] === 'cartao' && !cartaoId) e.cartao = 'Escolha qual cartão (ou cadastre o cartão).';
+      if (pagto[0] === 'cartao' && !dataValida(vencimento)) e.venc = 'Informe o vencimento da fatura.';
+      if (pagto[0] !== 'pago' && dataValida(vencimento) && dataValida(data) && paraBanco(vencimento)! < paraBanco(data)!) e.venc = 'O vencimento é antes da data da manutenção.';
     }
     setErros(e);
     const lista = Object.values(e);
@@ -223,8 +231,8 @@ export default function ManutencaoForm() {
       valor_servico: terceiro ? v : 0,
       numero_documento: documento.trim(),
       pago: pagto[0] === 'pago',
-      conta_bancaria_id: bancoId,
-      parcelas: terceiro && v > 0 && pagto[0] === 'prazo' ? [{ vencimento: paraBanco(vencimento), valor: v }] : [],
+      conta_bancaria_id: pagto[0] === 'cartao' ? null : bancoId,
+      parcelas: terceiro && v > 0 && pagto[0] !== 'pago' ? [{ vencimento: paraBanco(vencimento), valor: v }] : [],
       uso: uso[0] ?? null,
       observacoes: obs,
     };
@@ -233,6 +241,16 @@ export default function ManutencaoForm() {
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     const res = r as { numero: number; pecas: number; servico: number; itens: number | null; compra_numero: number | null; baixa: string | null; pago: boolean | null };
+    // V273: no cartão, a conta a pagar vai para o nome do cartão (e sai dele se mudou a forma de pagar)
+    let avisoCartao = '';
+    if (terceiro && v > 0) {
+      const mt = await supabase.from('frota_manutencoes').select('compra_id').eq('fazenda_id', fid).eq('numero', res.numero).maybeSingle();
+      const compraId = (mt.data as any)?.compra_id as string | undefined;
+      if (pagto[0] === 'cartao' || compraId) {
+        const e2 = await aplicarCartaoCompra(compraId, pagto[0] === 'cartao' ? cartaoId : null);
+        if (e2) avisoCartao = ` Atenção: o cartão não foi aplicado (${e2}).`;
+      }
+    }
     const partes = [`Manutenção nº ${res.numero} ${id ? 'alterada' : 'lançada'}.`];
     if (res.itens) partes.push(`${res.itens} ${res.itens === 1 ? 'item do plano zerado' : 'itens do plano zerados'}: a próxima conta a partir de agora.`);
     if (res.pecas > 0) partes.push(`Peças do estoque: ${formatarMoeda(res.pecas)}.`);
@@ -242,7 +260,7 @@ export default function ManutencaoForm() {
           ? res.baixa === 'pendente'
             ? `Serviço de ${formatarMoeda(res.servico)}: pagamento aguardando a confirmação do dono.`
             : `Serviço de ${formatarMoeda(res.servico)} pago.`
-          : `Serviço de ${formatarMoeda(res.servico)} no contas a pagar (compra nº ${res.compra_numero}).`,
+          : `Serviço de ${formatarMoeda(res.servico)} no contas a pagar${pagto[0] === 'cartao' ? ` do cartão, vencimento ${vencimento}` : ''} (compra nº ${res.compra_numero}).${avisoCartao}`,
       );
     setAviso(partes.join(' '));
     limpar();
@@ -394,11 +412,14 @@ export default function ManutencaoForm() {
                 opcoes={[
                   { valor: 'pago', rotulo: 'Já paguei' },
                   { valor: 'prazo', rotulo: 'A pagar' },
+                  { valor: 'cartao', rotulo: 'Cartão de crédito' },
                 ]}
                 valor={pagto}
                 aoMudar={setPagto}
               />
-              {pagto[0] === 'pago' ? (
+              {pagto[0] === 'cartao' ? (
+                <PagamentoCartao cartaoId={cartaoId} aoMudarCartao={setCartaoId} dataCompra={data} vencimento={vencimento} aoMudarVencimento={setVencimento} erroCartao={erros.cartao} erroVenc={erros.venc} />
+              ) : pagto[0] === 'pago' ? (
                 <SeletorLista rotulo="De onde saiu o dinheiro *" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} erro={erros.banco} vazio={fazendaAtiva?.financeiro === false ? 'Seu acesso não mostra o caixa e os bancos. Escolha "A pagar" (ou "A receber"): o escritório dá a baixa.' : 'Nenhuma conta. Cadastre em Financeiro › Bancos e caixa.'} />
               ) : (
                 <CampoData rotulo="Vencimento *" valor={vencimento} aoMudar={setVencimento} erro={erros.venc} />

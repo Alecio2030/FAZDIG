@@ -17,6 +17,8 @@ import Vazio from '../../componentes/Vazio';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
 import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
+import PagamentoCartao from '../../componentes/PagamentoCartao';
+import { aplicarCartaoCompra } from '../../lib/cartaoFornecedor';
 import RateioCentros, { rateioDoBanco, rateioInicial, validarRateio, type LinhaRateio } from '../../componentes/RateioCentros';
 import { centroDaUnidade } from '../../lib/unidades';
 import { useSessao } from '../../contexto/SessaoContext';
@@ -69,6 +71,7 @@ export default function AbastecimentoForm() {
   const [pagto, setPagto] = useState<string[]>([padraoPagto]);
   const [bancoId, setBancoId] = useState<string | null>(null);
   const [vencimento, setVencimento] = useState('');
+  const [cartaoId, setCartaoId] = useState<string | null>(null); // V273: pago com cartão (fornecedor do cartão)
   const [uso, setUso] = useState<string[]>([]);
   const [motoristaId, setMotoristaId] = useState<string | null>(null);
   const [obs, setObs] = useState('');
@@ -152,6 +155,7 @@ export default function AbastecimentoForm() {
     setDocumento('');
     setPagto([padraoPagto]);
     setVencimento('');
+    setCartaoId(null);
     setMotoristaId(null);
     setObs('');
     setRateio(rateioInicial());
@@ -162,7 +166,7 @@ export default function AbastecimentoForm() {
     setCarregando(true);
     setErro(null);
     try {
-      const a = await consulta<any>(supabase.from('frota_abastecimentos').select('*, compra:compras ( pago_na_hora, conta_bancaria_id, numero_documento, lancamentos ( data_vencimento ) )').eq('id', aid).single());
+      const a = await consulta<any>(supabase.from('frota_abastecimentos').select('*, compra:compras ( pago_na_hora, conta_bancaria_id, numero_documento, cartao_pessoa_id, lancamentos ( data_vencimento ) )').eq('id', aid).single());
       const c = um(a.compra);
       const rat = await consulta<any[]>(supabase.from('frota_abastecimento_rateios').select('centro_custo_id, percentual').eq('abastecimento_id', aid));
       setId(a.id);
@@ -181,7 +185,8 @@ export default function AbastecimentoForm() {
       setArlaLitros(numeroParaCampo(a.arla_litros));
       setArlaValor(moedaParaCampo(a.arla_valor));
       setDocumento(c?.numero_documento ?? '');
-      setPagto([c && !c.pago_na_hora ? 'prazo' : 'pago']);
+      setPagto([c?.cartao_pessoa_id ? 'cartao' : c && !c.pago_na_hora ? 'prazo' : 'pago']);
+      setCartaoId(c?.cartao_pessoa_id ?? null);
       setBancoId(c?.conta_bancaria_id ?? null);
       setVencimento(c && !c.pago_na_hora && c.lancamentos?.[0]?.data_vencimento ? doBanco(c.lancamentos[0].data_vencimento) : '');
       setUso([a.uso]);
@@ -222,6 +227,9 @@ export default function AbastecimentoForm() {
       if (!(n(valorTotal)! > 0)) e.valor = 'Informe o valor pago (total ou por litro).';
       if (pagto[0] === 'pago' && !bancoId) e.banco = 'Escolha o caixa ou o banco de onde saiu o dinheiro.';
       if (pagto[0] === 'prazo' && !dataValida(vencimento)) e.venc = 'Informe o vencimento.';
+      if (pagto[0] === 'cartao' && !cartaoId) e.cartao = 'Escolha qual cartão (ou cadastre o cartão).';
+      if (pagto[0] === 'cartao' && !dataValida(vencimento)) e.venc = 'Informe o vencimento da fatura.';
+      if (pagto[0] !== 'pago' && dataValida(vencimento) && dataValida(data) && paraBanco(vencimento)! < paraBanco(data)!) e.venc = 'O vencimento é antes da data do abastecimento.';
     }
     const rat = validarRateio(rateio);
     if (rat.erro) e.rateio = rat.erro;
@@ -247,8 +255,8 @@ export default function AbastecimentoForm() {
       arla_valor: posto ? n(arlaValor) ?? 0 : 0,
       numero_documento: documento.trim(),
       pago: pagto[0] === 'pago',
-      conta_bancaria_id: bancoId,
-      parcelas: posto && pagto[0] === 'prazo' ? [{ vencimento: paraBanco(vencimento), valor: r2(total + (n(arlaValor) ?? 0)) }] : [],
+      conta_bancaria_id: pagto[0] === 'cartao' ? null : bancoId,
+      parcelas: posto && pagto[0] !== 'pago' ? [{ vencimento: paraBanco(vencimento), valor: r2(total + (n(arlaValor) ?? 0)) }] : [],
       uso: uso[0] ?? null,
       motorista_id: motoristaId,
       observacoes: obs,
@@ -260,6 +268,16 @@ export default function AbastecimentoForm() {
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     const res = r as { numero: number; total: number | null; arla: number | null; sem_custo: boolean; compra_numero: number | null; baixa: string | null; pago: boolean | null };
+    // V273: no cartão, a conta a pagar vai para o nome do cartão (e sai dele se mudou a forma de pagar)
+    let avisoCartao = '';
+    if (posto) {
+      const ab = await supabase.from('frota_abastecimentos').select('compra_id').eq('fazenda_id', fid).eq('numero', res.numero).maybeSingle();
+      const compraId = (ab.data as any)?.compra_id as string | undefined;
+      if (pagto[0] === 'cartao' || compraId) {
+        const e2 = await aplicarCartaoCompra(compraId, pagto[0] === 'cartao' ? cartaoId : null);
+        if (e2) avisoCartao = ` Atenção: o cartão não foi aplicado (${e2}).`;
+      }
+    }
 
     // consumo do trecho (tanque cheio a tanque cheio), para mostrar na hora
     let consumo = '';
@@ -274,7 +292,9 @@ export default function AbastecimentoForm() {
         ? res.baixa === 'pendente'
           ? ' O pagamento ficou aguardando a confirmação do dono.'
           : ' Já saiu do caixa/banco.'
-        : ` Lançado no contas a pagar (compra nº ${res.compra_numero}).`
+        : pagto[0] === 'cartao'
+          ? ` Lançado no contas a pagar do cartão, vencimento ${vencimento} (compra nº ${res.compra_numero}).${avisoCartao}`
+          : ` Lançado no contas a pagar (compra nº ${res.compra_numero}).${avisoCartao}`
       : res.sem_custo
         ? ' Saiu do estoque, mas o produto ainda não tem custo (falta a compra com valor).'
         : ' Saiu do estoque do tanque.';
@@ -409,11 +429,14 @@ export default function AbastecimentoForm() {
             opcoes={[
               { valor: 'pago', rotulo: 'Já paguei' },
               { valor: 'prazo', rotulo: 'A pagar' },
+              { valor: 'cartao', rotulo: 'Cartão de crédito' },
             ]}
             valor={pagto}
             aoMudar={setPagto}
           />
-          {pagto[0] === 'pago' ? (
+          {pagto[0] === 'cartao' ? (
+            <PagamentoCartao cartaoId={cartaoId} aoMudarCartao={setCartaoId} dataCompra={data} vencimento={vencimento} aoMudarVencimento={setVencimento} erroCartao={erros.cartao} erroVenc={erros.venc} />
+          ) : pagto[0] === 'pago' ? (
             <SeletorLista rotulo="De onde saiu o dinheiro *" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} erro={erros.banco} vazio={fazendaAtiva?.financeiro === false ? 'Seu acesso não mostra o caixa e os bancos. Escolha "A pagar" (ou "A receber"): o escritório dá a baixa.' : 'Nenhuma conta. Cadastre em Financeiro › Bancos e caixa.'} />
           ) : (
             <CampoData rotulo="Vencimento *" valor={vencimento} aoMudar={setVencimento} erro={erros.venc} />

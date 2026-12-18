@@ -16,6 +16,8 @@ import Aviso from '../../componentes/Aviso';
 import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
+import PagamentoCartao from '../../componentes/PagamentoCartao';
+import { aplicarCartaoCompra, vencimentosMensais } from '../../lib/cartaoFornecedor';
 import CampoBuscaRapida, { type ItemRapido } from '../../componentes/CampoBuscaRapida';
 import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
@@ -147,6 +149,7 @@ export default function CompraForm() {
   const [rateio, setRateio] = useState<Rateio[]>([]);
   const [bancoId, setBancoId] = useState<string | null>(null);
   const [forma, setForma] = useState<string[]>(['avista']);
+  const [cartaoId, setCartaoId] = useState<string | null>(null); // V273: pago com cartão (fornecedor do cartão)
   const [nParc, setNParc] = useState('2');
   const [primeiro, setPrimeiro] = useState('');
   const [intervalo, setIntervalo] = useState('30');
@@ -269,6 +272,15 @@ export default function CompraForm() {
   const gerarParcelas = useCallback(() => {
     if (forma[0] === 'avista') {
       setParcelas([{ chave: chave(), venc: data, valor: moedaParaCampo(total) }]);
+      return;
+    }
+    if (forma[0] === 'cartao') {
+      // V273: uma parcela por fatura, mês a mês, a partir do vencimento da 1ª fatura
+      const qc = Math.max(1, Math.min(24, Number(nParc) || 1));
+      const b1 = paraBanco(primeiro);
+      if (!b1 || total <= 0) return setParcelas([]);
+      const vs = vencimentosMensais(primeiro, qc);
+      setParcelas(gerarSerie(qc, b1, 30, total, 0).map((x, i) => ({ ...x, venc: vs[i] ?? x.venc })));
       return;
     }
     const q = Math.max(1, Math.min(120, Number(nParc) || 1));
@@ -747,7 +759,8 @@ export default function CompraForm() {
       const todas = ((c.parcelas as any[]) ?? []).sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)) || a.parcela - b.parcela);
       const ps = todas.filter((x) => !x.intermediaria);
       const pi = todas.filter((x) => x.intermediaria);
-      setForma([c.forma_pagamento ?? (todas.length > 1 ? 'prazo' : 'avista')]);
+      setForma([c.cartao_pessoa_id ? 'cartao' : c.forma_pagamento ?? (todas.length > 1 ? 'prazo' : 'avista')]);
+      setCartaoId(c.cartao_pessoa_id ?? null);
       if (ps.length > 1) setNParc(String(ps.length));
       if (ps.length) setPrimeiro(doBanco(ps[0].data_vencimento));
       setNInterm(String(pi.length));
@@ -836,6 +849,7 @@ export default function CompraForm() {
     setRateio([]);
     setBancoId(null);
     setForma(['avista']);
+    setCartaoId(null);
     setPrimeiro('');
     setNInterm('0');
     setInterm([]);
@@ -886,7 +900,9 @@ export default function CompraForm() {
       else if (Math.abs(somaRateio - 100) > 0.001) e.rateio = `O rateio soma ${formatarNumero(somaRateio, 2)}%: precisa fechar 100%.`;
     }
     const eInt = forma[0] === 'prazo' ? erroIntermediarias(interm) : null;
-    if (!parcelas.length) e.parcelas = 'Informe o pagamento.';
+    if (forma[0] === 'cartao' && !cartaoId) e.cartao = 'Escolha qual cartão (ou cadastre o cartão).';
+    else if (forma[0] === 'cartao' && !dataValida(primeiro)) e.parcelas = 'Informe o vencimento da fatura.';
+    else if (!parcelas.length) e.parcelas = 'Informe o pagamento.';
     else if (eInt) e.parcelas = eInt;
     else if (parcelas.some((p) => !dataValida(p.venc) || n(p.valor) == null || n(p.valor)! <= 0)) e.parcelas = 'Confira o vencimento e o valor de cada parcela.';
     else if (Math.abs(somaParcelas - total) > 0.009) e.parcelas = `As parcelas somam ${formatarMoeda(somaParcelas)} e o total é ${formatarMoeda(total)}.`;
@@ -907,8 +923,8 @@ export default function CompraForm() {
       numero_documento: documento,
       // classificação automática pela categoria dos produtos; V178: bem do imobilizado vai na conta escolhida
       conta_contabil_id: contaImob,
-      conta_bancaria_id: bancoId,
-      forma_pagamento: forma[0],
+      conta_bancaria_id: forma[0] === 'cartao' ? null : bancoId,
+      forma_pagamento: forma[0] === 'cartao' ? 'prazo' : forma[0],
       frete: n(frete) ?? 0,
       seguro: n(seguro) ?? 0,
       acrescimo_financeiro: n(acrescimo) ?? 0,
@@ -968,6 +984,12 @@ export default function CompraForm() {
     if (error) return setErro(traduzirErro(error));
     const res = r as { id: string; numero: number; total: number; frete_aparte?: number };
     let extra = '';
+    // V273: no cartão, as contas a pagar vão para o nome do cartão (e saem dele se mudou a forma de pagar)
+    if (forma[0] === 'cartao' || id) {
+      const eCartao = await aplicarCartaoCompra(res.id, forma[0] === 'cartao' ? cartaoId : null);
+      if (eCartao) extra += ` Atenção: o cartão não foi aplicado (${eCartao}).`;
+      else if (forma[0] === 'cartao') extra += ' A conta a pagar ficou no nome do cartão, no vencimento da fatura.';
+    }
     if (contaImob) {
       // V178: a compra e os títulos dela ficam na conta do Ativo Imobilizado (não vão para a despesa)
       const [u1, u2] = await Promise.all([
@@ -1478,16 +1500,22 @@ export default function CompraForm() {
 
       {/* ---------- pagamento ---------- */}
       <Secao titulo="Pagamento (contas a pagar)" />
-      <SeletorLista rotulo="Conta bancária de saída" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} permitirLimpar vazio="Nenhuma conta. Cadastre em Financeiro › Bancos e caixa." />
+      {forma[0] !== 'cartao' && (
+        <SeletorLista rotulo="Conta bancária de saída" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} permitirLimpar vazio="Nenhuma conta. Cadastre em Financeiro › Bancos e caixa." />
+      )}
       <Escolha
         rotulo="Forma"
         opcoes={[
           { valor: 'avista', rotulo: 'À vista' },
           { valor: 'prazo', rotulo: 'A prazo / parcelado' },
+          { valor: 'cartao', rotulo: 'Cartão de crédito' },
         ]}
         valor={forma}
         aoMudar={setForma}
       />
+      {forma[0] === 'cartao' && (
+        <PagamentoCartao cartaoId={cartaoId} aoMudarCartao={setCartaoId} dataCompra={data} vencimento={primeiro} aoMudarVencimento={setPrimeiro} parcelas={nParc} aoMudarParcelas={setNParc} erroCartao={erros.cartao} />
+      )}
       {forma[0] === 'prazo' && (
         <>
           <View style={estilos.linha}>

@@ -52,6 +52,11 @@ type Form = {
   rgn_ultimo: string;
   mo_base: string;
   mo_valor: string;
+  // V273: cartão de crédito como fornecedor
+  cartao_credito: boolean;
+  cartao_final: string;
+  cartao_dia_fechamento: string;
+  cartao_dia_vencimento: string;
 };
 
 const VAZIO: Form = {
@@ -59,6 +64,7 @@ const VAZIO: Form = {
   cep: '', logradouro: '', numero: '', complemento: '', bairro: '', municipio: '', uf: '',
   banco: '', banco_numero: '', agencia_local: '', agencia: '', conta: '', pix: '', observacoes: '', ativo: true,
   sui: '', sufixo: '', rgn_ultimo: '0', mo_base: 'dia', mo_valor: '',
+  cartao_credito: false, cartao_final: '', cartao_dia_fechamento: '', cartao_dia_vencimento: '',
 };
 
 const texto = (v: string) => (v.trim() ? v.trim() : null);
@@ -69,7 +75,7 @@ export default function PessoaForm() {
   const id = params?.id;
   const [aba, setAba] = useState<Aba>(params?.aba ?? 'cadastrar');
   // V158: cadastro pedido de outra tela já vem com o nome digitado e o tipo (ex.: cliente)
-  const [f, setF] = useState<Form>(() => (params?.novo ? { ...VAZIO, nome: params.novo.nome, tipos: [params.novo.tipo] } : VAZIO));
+  const [f, setF] = useState<Form>(() => (params?.novo ? { ...VAZIO, nome: params.novo.nome, tipos: [params.novo.tipo], cartao_credito: !!params.cartao } : VAZIO));
   const [carregando, setCarregando] = useState(!!id);
   // V159: fazendas do cliente produtor rural
   const [fazCli, setFazCli] = useState<FazendaCliente[]>([]);
@@ -107,6 +113,9 @@ export default function PessoaForm() {
         lido.rgn_ultimo = String(d.rgn_ultimo ?? 0);
         lido.mo_base = d.mo_base ?? 'dia';
         lido.mo_valor = moedaParaCampo(d.mo_valor);
+        lido.cartao_credito = !!d.cartao_credito;
+        lido.cartao_dia_fechamento = d.cartao_dia_fechamento ? String(d.cartao_dia_fechamento) : '';
+        lido.cartao_dia_vencimento = d.cartao_dia_vencimento ? String(d.cartao_dia_vencimento) : '';
         setF(lido);
       }
       setCarregando(false);
@@ -122,7 +131,12 @@ export default function PessoaForm() {
     if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = 'E-mail inválido.';
     if (f.uf && f.uf.length !== 2) e.uf = '2 letras';
     // V162: cliente e fornecedor precisam de CEP, cidade e UF (a NF-e e a GTA exigem)
-    if (!eBanco && (f.tipos.includes('cliente') || f.tipos.includes('fornecedor'))) Object.assign(e, conferirEndereco(f));
+    // V273: cartão de crédito não precisa de endereço (não sai NF-e nem GTA para ele)
+    const eCartao = !eBanco && f.tipos.includes('fornecedor') && f.cartao_credito;
+    if (!eBanco && !eCartao && (f.tipos.includes('cliente') || f.tipos.includes('fornecedor'))) Object.assign(e, conferirEndereco(f));
+    const diaOk = (v: string) => !v || (/^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 31);
+    if (eCartao && !diaOk(f.cartao_dia_fechamento)) e.cartao_dia_fechamento = 'Dia de 1 a 31.';
+    if (eCartao && !diaOk(f.cartao_dia_vencimento)) e.cartao_dia_vencimento = 'Dia de 1 a 31.';
     const tipos = eBanco ? Array.from(new Set([...f.tipos, 'banco'])) : f.tipos.filter((t) => t !== 'banco');
     const criador = f.tipos.includes('criador');
     const trabalha = f.tipos.includes('funcionario') || f.tipos.includes('parceiro');
@@ -194,6 +208,10 @@ export default function PessoaForm() {
       rgn_ultimo: criador ? Number(f.rgn_ultimo || 0) : 0,
       mo_base: valorMo ? f.mo_base : null,
       mo_valor: valorMo,
+      cartao_credito: eCartao,
+      cartao_final: eCartao ? texto(f.cartao_final) : null,
+      cartao_dia_fechamento: eCartao && f.cartao_dia_fechamento ? Number(f.cartao_dia_fechamento) : null,
+      cartao_dia_vencimento: eCartao && f.cartao_dia_vencimento ? Number(f.cartao_dia_vencimento) : null,
     };
     const { data: gravada, error } = id
       ? await supabase.from('pessoas').update(registro).eq('id', id).select('id').single()
@@ -310,6 +328,30 @@ export default function PessoaForm() {
         erro={erros.cpf_cnpj}
       />
       <Campo rotulo="RG ou inscrição estadual" value={f.rg_ie} onChangeText={(t) => muda('rg_ie', t)} autoCapitalize="characters" />
+
+      {f.tipos.includes('fornecedor') && !eBanco && (
+        <>
+          <Interruptor
+            rotulo="É cartão de crédito"
+            descricao="Aparece para escolher quando a compra for paga com cartão; a conta a pagar fica no nome dele, no vencimento da fatura."
+            valor={f.cartao_credito}
+            aoMudar={(v) => muda('cartao_credito', v)}
+          />
+          {f.cartao_credito && (
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Campo rotulo="Final do cartão" value={f.cartao_final} onChangeText={(t) => muda('cartao_final', t.replace(/\D/g, '').slice(0, 4))} keyboardType="number-pad" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Campo rotulo="Dia que fecha" value={f.cartao_dia_fechamento} onChangeText={(t) => muda('cartao_dia_fechamento', t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" erro={erros.cartao_dia_fechamento} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Campo rotulo="Dia que vence" value={f.cartao_dia_vencimento} onChangeText={(t) => muda('cartao_dia_vencimento', t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" erro={erros.cartao_dia_vencimento} />
+              </View>
+            </View>
+          )}
+        </>
+      )}
 
       {f.tipos.includes('criador') && (
         <>

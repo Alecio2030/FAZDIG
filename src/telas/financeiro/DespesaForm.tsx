@@ -12,6 +12,8 @@ import Aviso from '../../componentes/Aviso';
 import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
+import PagamentoCartao from '../../componentes/PagamentoCartao';
+import { aplicarCartaoCompra, vencimentosMensais } from '../../lib/cartaoFornecedor';
 import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import EntradaDocumento from '../../componentes/EntradaDocumento';
 import { useSessao } from '../../contexto/SessaoContext';
@@ -81,6 +83,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
   };
   const [pagto, setPagto] = useState<string[]>(['pago']);
   const [bancoId, setBancoId] = useState<string | null>(null);
+  const [cartaoId, setCartaoId] = useState<string | null>(null); // V273: pago com cartão (fornecedor do cartão)
   const [nParc, setNParc] = useState('1');
   const [primeiro, setPrimeiro] = useState('');
   const [intervalo, setIntervalo] = useState('30');
@@ -101,6 +104,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
   const [erros, setErros] = useState<Record<string, string>>({});
 
   const pago = pagto[0] === 'pago';
+  const noCartao = pagto[0] === 'cartao';
   const total = n(valor) ?? 0;
   const somaRateio = rateio.reduce((s, x) => s + (n(x.perc) ?? 0), 0);
   const somaParcelas = parcelas.reduce((s, x) => s + (n(x.valor) ?? 0), 0);
@@ -127,9 +131,11 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     if (!base || total <= 0) return setParcelas([]);
     const cada = Math.floor((total / q) * 100) / 100;
     const ultima = r2(total - cada * (q - 1));
-    setParcelas(Array.from({ length: q }, (_, i) => ({ chave: chave(), venc: doBanco(somarDias(base, i * (Number(intervalo) || 30))), valor: moedaParaCampo(i === q - 1 ? ultima : cada) })));
+    // V273: no cartão, uma parcela por fatura (mês a mês)
+    const vencs = noCartao ? vencimentosMensais(primeiro, q) : [];
+    setParcelas(Array.from({ length: q }, (_, i) => ({ chave: chave(), venc: noCartao ? vencs[i] : doBanco(somarDias(base, i * (Number(intervalo) || 30))), valor: moedaParaCampo(i === q - 1 ? ultima : cada) })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nParc, primeiro, intervalo, total, pago, carregando]);
+  }, [nParc, primeiro, intervalo, total, pago, noCartao, carregando]);
 
   // ---- listas ----
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
@@ -175,7 +181,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
       const { data: ult } = await filtrarUnidade(
         supabase
           .from('compras')
-          .select('tipo_despesa, conta_bancaria_id, pago_na_hora, itens:compra_itens ( descricao ), rateio:compra_rateios ( centro_custo_id, percentual )'),
+          .select('tipo_despesa, conta_bancaria_id, pago_na_hora, cartao_pessoa_id, itens:compra_itens ( descricao ), rateio:compra_rateios ( centro_custo_id, percentual )'),
         unidade,
       )
         .eq('tipo', 'despesa')
@@ -202,7 +208,10 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
         setBancoId(u.conta_bancaria_id);
         usou.push('conta de pagamento');
       }
-      if (!t0.pagtoDefinido) setPagto([u.pago_na_hora ? 'pago' : 'prazo']);
+      if (!t0.pagtoDefinido) {
+        setPagto([u.cartao_pessoa_id ? 'cartao' : u.pago_na_hora ? 'pago' : 'prazo']);
+        if (u.cartao_pessoa_id) setCartaoId(u.cartao_pessoa_id);
+      }
       if (usou.length) setSugestao(`Sugerido pela última despesa deste fornecedor: ${usou.join(', ')}. Mude o que for diferente.`);
     } catch {
       /* sem sugestão: a tela segue em branco */
@@ -328,7 +337,8 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
       setRateio(((c.rateio as any[]) ?? []).map((x) => ({ chave: chave(), centroId: x.centro_custo_id, perc: numeroParaCampo(x.percentual) })));
       setBancoId(c.conta_bancaria_id);
       const ps = ((c.parcelas as any[]) ?? []).sort((a, b) => a.parcela - b.parcela);
-      setPagto([c.pago_na_hora ? 'pago' : 'prazo']);
+      setPagto([c.cartao_pessoa_id ? 'cartao' : c.pago_na_hora ? 'pago' : 'prazo']);
+      setCartaoId(c.cartao_pessoa_id ?? null);
       if (!c.pago_na_hora && ps.length) {
         manterParcelas.current = true;
         setNParc(String(ps.length));
@@ -384,6 +394,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     setGuardarPadrao([]);
     setPagto(['pago']);
     setBancoId(null);
+    setCartaoId(null);
     setNParc('1');
     setPrimeiro('');
     setIntervalo('30');
@@ -418,7 +429,8 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     }
     if (pago) {
       if (!bancoId) e.banco = 'Escolha o caixa ou o banco de onde saiu o dinheiro.';
-    } else if (!dataValida(primeiro)) e.venc = Number(nParc) > 1 ? 'Informe o primeiro vencimento.' : 'Informe o vencimento.';
+    } else if (noCartao && !cartaoId) e.cartao = 'Escolha qual cartão (ou cadastre o cartão).';
+    else if (!dataValida(primeiro)) e.venc = noCartao ? 'Informe o vencimento da fatura.' : Number(nParc) > 1 ? 'Informe o primeiro vencimento.' : 'Informe o vencimento.';
     else if (!e.valor) {
       if (!parcelas.length || parcelas.some((p) => !dataValida(p.venc) || (n(p.valor) ?? 0) <= 0)) e.parcelas = 'Confira o vencimento e o valor de cada parcela.';
       else if (Math.abs(somaParcelas - total) > 0.009) e.parcelas = `As parcelas somam ${formatarMoeda(somaParcelas)} e o valor é ${formatarMoeda(total)}.`;
@@ -455,7 +467,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
       numero_documento: documento,
       valor: total,
       pago,
-      conta_bancaria_id: bancoId,
+      conta_bancaria_id: noCartao ? null : bancoId,
       rateio: rateio.map((x) => ({ centro_custo_id: x.centroId, percentual: n(x.perc) })),
       parcelas: pago ? [] : parcelas.map((x) => ({ vencimento: paraBanco(x.venc), valor: n(x.valor) })),
       codigo_barras: cb ?? '',
@@ -468,13 +480,17 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     const res = r as { id: string; numero: number; total: number; pago: boolean; baixa: string | null; parcelas: number };
+    // V273: no cartão, a conta a pagar vai para o nome do cartão (e sai dele se mudou a forma de pagar)
+    const eCartao = noCartao || id ? await aplicarCartaoCompra(res.id, noCartao ? cartaoId : null) : null;
     const destino = res.pago
       ? res.baixa === 'pendente'
         ? 'O pagamento ficou aguardando a confirmação do dono, em Contas a pagar.'
         : 'Já saiu do caixa/banco escolhido.'
-      : res.parcelas > 1
-        ? `${res.parcelas} parcelas lançadas no contas a pagar.`
-        : `Lançada no contas a pagar, vence ${primeiro}.`;
+      : noCartao
+        ? `${res.parcelas > 1 ? `${res.parcelas} parcelas lançadas` : 'Lançada'} no contas a pagar do cartão, 1ª fatura ${primeiro}.${eCartao ? ` Atenção: o cartão não foi aplicado (${eCartao}).` : ''}`
+        : res.parcelas > 1
+          ? `${res.parcelas} parcelas lançadas no contas a pagar.`
+          : `Lançada no contas a pagar, vence ${primeiro}.`;
     const aprendeu = particular ? null : await aprenderRateio(idUnidade(unidade), tipoDesp, p.rateio as unknown as ItemRateio[], guardarPadrao.length > 0);
     setAviso(`Despesa gravada na compra nº ${res.numero}: ${formatarMoeda(res.total)}. ${destino}${aprendeu ? ` ${aprendeu}` : ''}`);
     limpar();
@@ -616,6 +632,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
         opcoes={[
           { valor: 'pago', rotulo: 'Já paguei' },
           { valor: 'prazo', rotulo: 'A pagar' },
+          { valor: 'cartao', rotulo: 'Cartão de crédito' },
         ]}
         valor={pagto}
         aoMudar={setPagto}
@@ -627,6 +644,9 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
         </>
       ) : (
         <>
+          {noCartao ? (
+            <PagamentoCartao cartaoId={cartaoId} aoMudarCartao={setCartaoId} dataCompra={data} vencimento={primeiro} aoMudarVencimento={setPrimeiro} parcelas={nParc} aoMudarParcelas={setNParc} erroCartao={erros.cartao} erroVenc={erros.venc} />
+          ) : (
           <View style={estilos.linha}>
             <View style={{ width: 86 }}>
               <Campo rotulo="Parcelas" value={nParc} onChangeText={(t) => setNParc(t.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" />
@@ -640,6 +660,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
               </View>
             )}
           </View>
+          )}
           {parcelas.length > 1 &&
             parcelas.map((x, k) => (
               <View key={x.chave} style={estilos.linha}>
@@ -654,9 +675,13 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
             ))}
           {parcelas.length > 1 && <Text style={[estilos.soma, Math.abs(somaParcelas - total) > 0.009 && { color: cores.erro }]}>Parcelas somam {formatarMoeda(somaParcelas)}</Text>}
           {erros.parcelas && <Text style={estilos.erro}>{erros.parcelas}</Text>}
-          <SeletorLista rotulo="Conta bancária / caixa prevista" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} permitirLimpar vazio="Nenhuma conta. Cadastre em Financeiro › Bancos e caixa." />
-          <Campo rotulo="Linha digitável do boleto (opcional)" value={linha} onChangeText={(t) => setLinha(t.replace(/[^\d. ]/g, ''))} keyboardType="number-pad" erro={erros.linha} />
-          <Text style={estilos.nota}>Fica em aberto em Financeiro › Contas a pagar. O pagamento (baixa) é dado lá.</Text>
+          {!noCartao && (
+            <>
+              <SeletorLista rotulo="Conta bancária / caixa prevista" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} permitirLimpar vazio="Nenhuma conta. Cadastre em Financeiro › Bancos e caixa." />
+              <Campo rotulo="Linha digitável do boleto (opcional)" value={linha} onChangeText={(t) => setLinha(t.replace(/[^\d. ]/g, ''))} keyboardType="number-pad" erro={erros.linha} />
+              <Text style={estilos.nota}>Fica em aberto em Financeiro › Contas a pagar. O pagamento (baixa) é dado lá.</Text>
+            </>
+          )}
         </>
       )}
 

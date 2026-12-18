@@ -26,6 +26,7 @@ import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
 import { useSessao } from '../../contexto/SessaoContext';
 import { useAvisoTemporario } from '../../lib/useAvisoTemporario';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
+import { aplicarCartaoCompra } from '../../lib/cartaoFornecedor';
 import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../../lib/datas';
 import { ultimasPesagens } from './PesosLote';
 import type { PesoLote } from '../../lib/lotes';
@@ -640,7 +641,17 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     else if (saida) aviso = `Lançado: ${ROTULO_MOV[tipo].toLowerCase()} de ${cab} do lote ${lo}. ${res.cabecas === 1 ? 'Saiu' : 'Saíram'} do rebanho.`;
     else if (tipo === 'transferencia_lote') aviso = `${cab} passaram do lote ${lo} para o ${ldx}.`;
     else aviso = `Lote ${lo} (${cab}) mudou de manga.`;
-    if (res.compra && tipo === 'compra') aviso += ` Compra nº ${res.compra}, de ${formatarMoeda(Number(res.valor))}, lançada no contas a pagar.`;
+    if (res.compra && tipo === 'compra') {
+      // V273: compra paga com cartão: a conta a pagar vai para o nome do cartão
+      const cartao = (valor?.dados as any)?.cartao_pessoa_id as string | undefined;
+      let noCartao = '';
+      if (cartao) {
+        const { data: cp } = await supabase.from('compras').select('id').eq('numero', res.compra).maybeSingle();
+        const e2 = await aplicarCartaoCompra((cp as any)?.id, cartao);
+        noCartao = e2 ? ` Atenção: o cartão não foi aplicado (${e2}).` : ' (no nome do cartão, no vencimento da fatura)';
+      }
+      aviso += ` Compra nº ${res.compra}, de ${formatarMoeda(Number(res.valor))}, lançada no contas a pagar${noCartao.startsWith(' (') ? noCartao + '.' : '.' + noCartao}`;
+    }
     // V182: parceria
     if (tipo === 'entrada_parceria' && res.parceria) {
       aviso += ` Parceria nº ${res.parceria} gravada.`;

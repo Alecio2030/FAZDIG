@@ -6,6 +6,7 @@ import CampoData from './CampoData';
 import Escolha from './Escolha';
 import Secao from './Secao';
 import SeletorLista, { type ItemLista } from './SeletorLista';
+import PagamentoCartao from './PagamentoCartao';
 import { consulta, supabase } from '../lib/supabase';
 import { centroDaUnidade } from '../lib/unidades';
 import { dataValida, doBanco, paraBanco } from '../lib/datas';
@@ -48,6 +49,7 @@ const ValorCompraAnimais = forwardRef<ValorCompraRef, Props>(function ValorCompr
   const [centroId, setCentroId] = useState<string | null>(null);
   const [bancoId, setBancoId] = useState<string | null>(null);
   const [pagto, setPagto] = useState<string[]>(['avista']);
+  const [cartaoId, setCartaoId] = useState<string | null>(null); // V273: pago com cartão (fornecedor do cartão)
   const [nParc, setNParc] = useState('1');
   const [prazo1, setPrazo1] = useState('30');
   const [intervalo, setIntervalo] = useState('30');
@@ -101,6 +103,8 @@ const ValorCompraAnimais = forwardRef<ValorCompraRef, Props>(function ValorCompr
         if (usaBarriga && (n(barrigaValor) ?? 0) <= 0) return { erro: 'Informe o desconto de barriga, ou marque "Sem desconto".' };
         if (valor <= 0) return { erro: 'O valor da compra ficou zerado: confira as cabeças, o peso e o preço.' };
         if (pagto[0] === 'data' && !dataValida(primeiro)) return { erro: 'Condições de pagamento: informe a data do 1º vencimento.' };
+        if (pagto[0] === 'cartao' && !cartaoId) return { erro: 'Condições de pagamento: escolha qual cartão (ou cadastre o cartão).' };
+        if (pagto[0] === 'cartao' && !dataValida(primeiro)) return { erro: 'Condições de pagamento: informe o vencimento da fatura.' };
         if (!parcelas.length || parcelas.some((p) => !dataValida(p.venc) || (n(p.valor) ?? 0) <= 0)) return { erro: 'Condições de pagamento: confira o vencimento e o valor de cada parcela.' };
         if (dataIso && parcelas.some((p) => (paraBanco(p.venc) ?? '') < dataIso)) return { erro: 'Condições de pagamento: há parcela com vencimento antes da data da compra.' };
         if (Math.abs(somaParcelas - valor) > 0.009) return { erro: `As parcelas somam ${formatarMoeda(somaParcelas)} e o valor da compra é ${formatarMoeda(valor)}.` };
@@ -114,14 +118,16 @@ const ValorCompraAnimais = forwardRef<ValorCompraRef, Props>(function ValorCompr
             valor,
             conta_contabil_id: null, // classificação automática (compra de animais)
             centro_custo_id: centroId,
-            conta_bancaria_id: bancoId,
+            conta_bancaria_id: pagto[0] === 'cartao' ? null : bancoId,
             forma_pagamento: pagto[0] === 'avista' ? 'avista' : 'prazo',
+            // V273: a tela aplica o cartão depois de gravar (a conta a pagar fica no nome dele)
+            cartao_pessoa_id: pagto[0] === 'cartao' ? cartaoId : null,
             parcelas: parcelas.map((x) => ({ vencimento: paraBanco(x.venc), valor: n(x.valor) })),
           },
         };
       },
     }),
-    [preco, formaPreco, pesoBruto, kgArroba, usaBarriga, barrigaTipo, barrigaValor, valor, parcelas, somaParcelas, centroId, bancoId, pagto, primeiro, dataIso],
+    [preco, formaPreco, pesoBruto, kgArroba, usaBarriga, barrigaTipo, barrigaValor, valor, parcelas, somaParcelas, centroId, bancoId, pagto, primeiro, dataIso, cartaoId],
   );
 
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
@@ -217,7 +223,7 @@ const ValorCompraAnimais = forwardRef<ValorCompraRef, Props>(function ValorCompr
           </View>
 
           <SeletorLista rotulo="Centro de custo" valorId={centroId} aoMudar={setCentroId} carregar={carregarCentros} permitirLimpar vazio="Nenhum centro de custo. Cadastre em Financeiro › Centros de custo." />
-          <SeletorLista rotulo="Conta bancária / caixa prevista" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} permitirLimpar vazio="Nenhuma conta. Cadastre em Financeiro › Bancos e caixa." />
+          {pagto[0] !== 'cartao' && <SeletorLista rotulo="Conta bancária / caixa prevista" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} permitirLimpar vazio="Nenhuma conta. Cadastre em Financeiro › Bancos e caixa." />}
 
           {/* ----- condições de pagamento ----- */}
           <Secao titulo="Condições de pagamento" />
@@ -227,10 +233,14 @@ const ValorCompraAnimais = forwardRef<ValorCompraRef, Props>(function ValorCompr
               { valor: 'avista', rotulo: 'À vista' },
               { valor: 'dias', rotulo: 'Prazo em dias' },
               { valor: 'data', rotulo: 'Data fixa' },
+              { valor: 'cartao', rotulo: 'Cartão de crédito' },
             ]}
             valor={pagto}
             aoMudar={(v) => v.length && setPagto(v)}
           />
+          {pagto[0] === 'cartao' && (
+            <PagamentoCartao cartaoId={cartaoId} aoMudarCartao={setCartaoId} dataCompra={data} vencimento={primeiro} aoMudarVencimento={setPrimeiro} parcelas={nParc} aoMudarParcelas={setNParc} />
+          )}
           {pagto[0] === 'dias' && (
             <View style={estilos.linha}>
               <View style={{ flex: 1 }}>

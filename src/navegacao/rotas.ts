@@ -33,7 +33,7 @@ export type PilhaParams = {
   // Padrão das telas: sem id abre nas abas Cadastrar | Consultar;
   // "aviso" é a mensagem de sucesso depois de cadastrar.
   /** novo (V158): cadastro pedido de outra tela (ex.: cliente na Venda); ao salvar, volta para ela com a pessoa escolhida */
-  PessoaForm: { id?: string; banco?: boolean; novo?: { nome: string; tipo: string } } & Abertura;
+  PessoaForm: { id?: string; banco?: boolean; novo?: { nome: string; tipo: string }; cartao?: boolean } & Abertura;
   FazendaForm: { id?: string } & Abertura;
   ProdutorForm: undefined;
   UsuarioForm: { email?: string } & Abertura;

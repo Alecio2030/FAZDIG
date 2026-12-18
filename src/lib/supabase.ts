@@ -41,6 +41,20 @@ const NOMES_TABELAS: Record<string, string> = {
   plano_contas: 'plano de contas', pc_locais: 'locais de secagem/armazém',
 };
 
+/** V279: regras do banco (check constraints) com a explicação para quem está lançando. */
+const REGRAS_BANCO: Record<string, string> = {
+  mov_tem_lote: 'Informe o lote (de origem ou de destino) desta movimentação.',
+  movimentacoes_tipo_check: 'Tipo de movimentação não aceito pelo banco. Avise o suporte.',
+  lancamentos_valor_check: 'O valor do título precisa ser maior que zero.',
+  baixas_valor_principal_check: 'O valor pago precisa ser maior que zero.',
+  compras_desconto_check: 'O desconto não pode ser negativo.',
+  compras_outras_despesas_check: 'Outras despesas não pode ser negativo.',
+  pessoas_cartao_dias: 'Os dias de fechamento e de vencimento do cartão vão de 1 a 31.',
+  imobilizados_residual_perc_check: 'O residual vai de 0 a 99%.',
+  imobilizados_vida_util_check: 'Informe a vida útil do bem (maior que zero).',
+  imobilizados_valor_aquisicao_check: 'Informe o valor do bem (maior que zero).',
+};
+
 export function traduzirErro(erro: unknown): string {
   const msg =
     typeof erro === 'string'
@@ -93,6 +107,29 @@ export function traduzirErro(erro: unknown): string {
   if (m.includes('jwt expired')) return 'Sua sessão expirou. Saia e entre de novo.';
   if (m.includes('row-level security') || m.includes('permission denied'))
     return 'Você não tem permissão para fazer isso nesta fazenda.';
+  // V279: as demais mensagens do banco (vêm em inglês) em português
+  const tabela = (t?: string) => (t ? NOMES_TABELAS[t] ?? t.replace(/_/g, ' ') : null);
+  const regra = /violates check constraint "([^"]+)"/i.exec(msg);
+  if (regra) {
+    const rel = /for relation "([^"]+)"/i.exec(msg)?.[1];
+    if (REGRAS_BANCO[regra[1]]) return REGRAS_BANCO[regra[1]];
+    return `O banco recusou o lançamento: um dos dados não passou na conferência (regra "${regra[1]}"${rel ? ` em ${tabela(rel)}` : ''}). Confira os campos e tente de novo; se continuar, avise o suporte com esta mensagem.`;
+  }
+  const nulo = /null value in column "([^"]+)"(?: of relation "([^"]+)")? violates not-null constraint/i.exec(msg);
+  if (nulo) return `Falta informar um dado obrigatório ("${nulo[1].replace(/_/g, ' ')}"${nulo[2] ? ` em ${tabela(nulo[2])}` : ''}). Preencha e tente de novo.`;
+  if (m.includes('value too long')) return 'Um dos textos está maior que o permitido. Encurte e tente de novo.';
+  if (m.includes('invalid input syntax') || m.includes('invalid input value')) return 'Um valor está em formato inválido (número, data ou código). Confira os campos e tente de novo.';
+  if (m.includes('numeric field overflow') || m.includes('out of range')) return 'Um valor ficou grande demais para o campo. Confira os números (vírgula e pontos) e tente de novo.';
+  if (m.includes('division by zero')) return 'Divisão por zero no cálculo: confira quantidades, pesos e valores.';
+  if (m.includes('statement timeout') || m.includes('canceling statement'))
+    return 'O banco demorou demais para responder e a consulta foi cancelada. Tente de novo; se continuar, avise o suporte (pode ser preciso deixar esta consulta mais rápida).';
+  if (m.includes('more than one relationship') || m.includes('could not embed'))
+    return 'Erro interno na consulta (duas ligações entre as mesmas tabelas). Avise o suporte com esta mensagem.';
+  if (m.includes('deadlock') || m.includes('could not serialize') || m.includes('lock timeout'))
+    return 'Outro lançamento estava gravando ao mesmo tempo. Espere um instante e tente de novo.';
+  if (m.includes('payload too large') || m.includes('request entity too large')) return 'O arquivo é grande demais para enviar. Use uma foto menor e tente de novo.';
+  if (msg && /\b(the|of|for|violates|relation|column|could not|invalid|failed|error|must|cannot|not found|unexpected)\b/i.test(msg) && !/[ãõçáéíóúâêô]/i.test(msg))
+    return `Não foi possível concluir: o banco devolveu um erro. Tente de novo; se continuar, avise o suporte com este detalhe: ${msg}`;
   if (msg) return msg; // mensagens do nosso banco já vêm em português
   return 'Algo deu errado. Tente de novo.';
 }

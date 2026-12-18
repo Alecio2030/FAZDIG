@@ -1,8 +1,11 @@
+import { supabase } from './supabase';
+
 // Imobilizado: depreciação (máquinas, benfeitorias) e exaustão (lavouras perenes), linear por mês.
 
 export type Metodo = 'depreciacao' | 'exaustao';
 
-export const CATEGORIAS_IMOB: { valor: string; rotulo: string; metodo: Metodo; vida: number }[] = [
+export type CategoriaImob = { valor: string; rotulo: string; metodo: Metodo; vida: number; residual?: number | null; usaHora?: boolean; propria?: boolean };
+export const CATEGORIAS_IMOB: CategoriaImob[] = [
   { valor: 'tratores', rotulo: 'Tratores', metodo: 'depreciacao', vida: 10 },
   { valor: 'maquinas', rotulo: 'Máquinas agrícolas', metodo: 'depreciacao', vida: 10 },
   { valor: 'implementos', rotulo: 'Implementos', metodo: 'depreciacao', vida: 10 },
@@ -18,6 +21,42 @@ export const CATEGORIAS_IMOB: { valor: string; rotulo: string; metodo: Metodo; v
   { valor: 'pastagem', rotulo: 'Pastagem plurianual (formação)', metodo: 'exaustao', vida: 8 },
 ];
 export const ROTULO_CAT_IMOB: Record<string, string> = Object.fromEntries(CATEGORIAS_IMOB.map((c) => [c.valor, c.rotulo]));
+
+/** Categorias que trabalham por hora (custo por hora nas atividades). */
+export const USA_HORA_IMOB = new Set(['tratores', 'maquinas', 'veiculos', 'implementos', 'equipamentos']);
+
+/**
+ * V278: categorias próprias (cadastradas no Imobilizado), somadas às fixas do sistema.
+ * Ficam na mesma lista (CATEGORIAS_IMOB e ROTULO_CAT_IMOB), para todas as telas.
+ */
+export async function carregarCategoriasImob(): Promise<CategoriaImob[]> {
+  const { data, error } = await supabase.from('imobilizado_categorias').select('valor, rotulo, metodo, vida, residual_perc, usa_hora, ativo').order('rotulo');
+  if (error) return CATEGORIAS_IMOB;
+  for (const c of (data ?? []) as any[]) {
+    ROTULO_CAT_IMOB[c.valor] = c.rotulo;
+    if (c.usa_hora) USA_HORA_IMOB.add(c.valor);
+    else USA_HORA_IMOB.delete(c.valor);
+    const item: CategoriaImob = { valor: c.valor, rotulo: c.rotulo, metodo: c.metodo, vida: Number(c.vida) || 10, residual: c.residual_perc == null ? null : Number(c.residual_perc), usaHora: !!c.usa_hora, propria: true };
+    const k = CATEGORIAS_IMOB.findIndex((x) => x.valor === c.valor);
+    if (c.ativo === false) {
+      if (k >= 0) CATEGORIAS_IMOB.splice(k, 1);
+    } else if (k >= 0) CATEGORIAS_IMOB[k] = item;
+    else CATEGORIAS_IMOB.push(item);
+  }
+  return CATEGORIAS_IMOB;
+}
+
+/** Valor interno de uma categoria nova pelo nome (ex.: "Ferramentas manuais" → u_ferramentas_manuais). */
+export function valorCategoriaNova(nome: string): string {
+  const base = nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  return `u_${base || 'categoria'}`;
+}
 export const ROTULO_METODO: Record<string, string> = { depreciacao: 'Depreciação', exaustao: 'Exaustão' };
 export const ROTULO_SITUACAO_IMOB: Record<string, string> = { ativo: 'Em uso', baixado: 'Baixado', formacao: 'Em formação' };
 

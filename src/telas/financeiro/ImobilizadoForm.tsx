@@ -25,7 +25,8 @@ import { voltarDaConsulta } from '../../lib/voltarConsulta';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBanco, hojeBR, paraBanco } from '../../lib/datas';
 import { formatarMoeda, formatarNumero, lerNumero, moedaParaCampo, numeroParaCampo } from '../../lib/formatos';
-import { CATEGORIAS_IMOB, calcular, textoMes, type Metodo } from '../../lib/imobilizado';
+import { CATEGORIAS_IMOB, USA_HORA_IMOB, calcular, carregarCategoriasImob, textoMes, type Metodo } from '../../lib/imobilizado';
+import NovaCategoriaImob from '../../componentes/NovaCategoriaImob';
 import { carregarParametros, residualDaCategoria, vidaDaCategoria } from '../../lib/parametros';
 import { custoHoraBem } from '../../lib/maoObra';
 import { chaveNfeValida, lerXmlNfe } from '../../lib/notaFiscal';
@@ -164,6 +165,12 @@ export default function ImobilizadoForm() {
   useEffect(() => {
     carregarParametros();
   }, []);
+  // V278: categorias próprias (além das fixas) e o quadro de cadastrar uma nova
+  const [, setVersaoCat] = useState(0);
+  const [novaCat, setNovaCat] = useState(false);
+  useEffect(() => {
+    carregarCategoriasImob().then(() => setVersaoCat((x) => x + 1));
+  }, []);
 
   // V145: código patrimonial automático = sigla da fazenda da entrada + sequência (ex.: TI 001).
   // Fica para sempre com o bem, mesmo transferido. Pode ser digitado outro.
@@ -180,7 +187,7 @@ export default function ImobilizadoForm() {
   const somaRateio = rateio.reduce((s, x) => s + (n(x.perc) ?? 0), 0);
   const formacao = situacao[0] === 'formacao';
   const unidade = metodo === 'exaustao' ? 'safras' : 'anos';
-  const usaHora = ['tratores', 'maquinas', 'veiculos', 'implementos', 'equipamentos'].includes(categoria[0] ?? '');
+  const usaHora = USA_HORA_IMOB.has(categoria[0] ?? '');
   const custoHora = custoHoraBem({ consumo_l_hora: n(consumo), preco_litro: n(precoLitro), manutencao_hora: n(manutHora) });
   const ativIso = paraBanco(ativacao);
   const calc =
@@ -207,7 +214,8 @@ export default function ImobilizadoForm() {
     setCategoria(v);
     const c = CATEGORIAS_IMOB.find((x) => x.valor === v[0]);
     if (c && !vida.trim()) setVida(numeroParaCampo(vidaDaCategoria(c.valor, c.vida)));
-    if (c && !residual.trim() && residualDaCategoria(c.valor) > 0) setResidual(numeroParaCampo(residualDaCategoria(c.valor)));
+    const resid = c?.propria ? c.residual ?? 0 : c ? residualDaCategoria(c.valor) : 0;
+    if (c && !residual.trim() && resid > 0) setResidual(numeroParaCampo(resid));
     if (naFrota && !fr.tipo[0] && TIPO_POR_CATEGORIA[v[0] ?? '']) mudarTipoFrota([TIPO_POR_CATEGORIA[v[0]]]);
   }
   /** O tipo da Frota sugere o medidor (km ou horas). */
@@ -928,7 +936,22 @@ export default function ImobilizadoForm() {
         valor={[metodo]}
         aoMudar={(v) => mudarMetodo(v[0] as Metodo)}
       />
-      <Escolha rotulo="Categoria *" opcoes={CATEGORIAS_IMOB.filter((c) => c.metodo === metodo && (!formacao || CATEGORIAS_FORMACAO.includes(c.valor))).map((c) => ({ valor: c.valor, rotulo: c.rotulo }))} valor={categoria} aoMudar={mudarCategoria} erro={erros.categoria} />
+      <Escolha rotulo="Categoria *" opcoes={CATEGORIAS_IMOB.filter((c) => c.metodo === metodo && (!formacao || CATEGORIAS_FORMACAO.includes(c.valor) || c.propria)).map((c) => ({ valor: c.valor, rotulo: c.rotulo }))} valor={categoria} aoMudar={mudarCategoria} erro={erros.categoria} />
+      {novaCat ? (
+        <NovaCategoriaImob
+          metodo={metodo}
+          aoCancelar={() => setNovaCat(false)}
+          aoCriar={(v) => {
+            setNovaCat(false);
+            setVersaoCat((x) => x + 1);
+            mudarCategoria([v]);
+          }}
+        />
+      ) : (
+        <Text style={estilos.linkCat} onPress={() => setNovaCat(true)}>
+          + Não achou a categoria? Cadastrar uma nova
+        </Text>
+      )}
       {metodo === 'exaustao' && <SeletorLista rotulo="Talhão / área" valorId={areaId} aoMudar={setAreaId} carregar={carregarAreas} permitirLimpar vazio="Nenhuma área cadastrada." />}
       {formacao && metodo === 'exaustao' && !areaId && (
         <>
@@ -1162,6 +1185,7 @@ function Linha2({ a, b, forte }: { a: string; b: string; forte?: boolean }) {
 }
 
 const estilos = StyleSheet.create({
+  linkCat: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '700' },
   linha: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   linhaEntre: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   numero: { minWidth: 110, gap: 6 },

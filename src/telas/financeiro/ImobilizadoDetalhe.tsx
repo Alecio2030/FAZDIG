@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import Tela from '../../componentes/Tela';
@@ -11,7 +11,7 @@ import { useSessao } from '../../contexto/SessaoContext';
 import { nomeUnidade } from '../../lib/unidades';
 import { doBanco, hojeBanco } from '../../lib/datas';
 import { formatarMoeda, formatarNumero } from '../../lib/formatos';
-import { ROTULO_CAT_IMOB, ROTULO_METODO, calcular, tabelaAnual, textoMes } from '../../lib/imobilizado';
+import { ROTULO_CAT_IMOB, carregarCategoriasImob, ROTULO_METODO, calcular, tabelaAnual, textoMes } from '../../lib/imobilizado';
 import { PARTES_FORMACAO, custoFormacao, type CustoFormacao } from '../../lib/formacao';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -21,6 +21,11 @@ const VAZIO = '–';
 
 /** Um bem na Consulta: todos os dados, rateio e a tabela ano a ano. Só mostra. */
 export default function ImobilizadoDetalhe() {
+  // V278: nomes das categorias próprias do Imobilizado
+  const [, setCatV] = useState(0);
+  useEffect(() => {
+    carregarCategoriasImob().then(() => setCatV((x) => x + 1));
+  }, []);
   const navegacao = useNavigation<NavPilha>();
   const { params } = useRoute<RouteProp<PilhaParams, 'ImobilizadoDetalhe'>>();
   const { fazendas } = useSessao();

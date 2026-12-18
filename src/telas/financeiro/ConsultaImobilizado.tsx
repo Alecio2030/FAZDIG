@@ -15,7 +15,7 @@ import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { doBanco, hojeBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { limparBusca } from '../../lib/useBusca';
-import { ROTULO_CAT_IMOB, ROTULO_METODO, calcular, quotaDoMes, somarMes, textoMes } from '../../lib/imobilizado';
+import { ROTULO_CAT_IMOB, carregarCategoriasImob, ROTULO_METODO, calcular, quotaDoMes, somarMes, textoMes } from '../../lib/imobilizado';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -35,6 +35,11 @@ type Relacao = 'bens' | 'formacao' | 'mes';
 
 /** Consulta do imobilizado: pelo nome, código ou nº; bens e valor contábil; depreciação/exaustão do mês por centro. Só mostra. */
 export default function ConsultaImobilizado() {
+  // V278: nomes das categorias próprias do Imobilizado
+  const [, setCatV] = useState(0);
+  useEffect(() => {
+    carregarCategoriasImob().then(() => setCatV((x) => x + 1));
+  }, []);
   const navegacao = useNavigation<NavPilha>();
   const { fazendaAtiva, fazendas, modoAdm } = useSessao();
   const fid = fazendaAtiva?.id;

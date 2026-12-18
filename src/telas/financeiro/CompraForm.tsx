@@ -126,7 +126,7 @@ export default function CompraForm() {
 
   const [aba, setAba] = useState<Aba>(params?.aba ?? 'cadastrar');
   /** o que está sendo lançado: produtos (estoque) ou despesa (sem estoque, tela própria) */
-  const [modo, setModo] = useState<'produtos' | 'despesa'>(soDespesa ? 'despesa' : 'produtos');
+  const [modo, setModo] = useState<'produtos' | 'despesa' | 'imobilizado'>(soDespesa ? 'despesa' : 'produtos');
   const [despesaId, setDespesaId] = useState<string | null>(null);
   // V172: nota lida na Despesa que tem vários produtos: vai para Produtos e é aplicada lá
   const [leituraPendente, setLeituraPendente] = useState<{ d: LeituraNota; arq: string | null } | null>(null);
@@ -138,12 +138,10 @@ export default function CompraForm() {
   const [pessoaId, setPessoaId] = useState<string | null>(null);
   const [documento, setDocumento] = useState('');
   const [itens, setItens] = useState<Item[]>([itemVazio()]);
-  // V276: no início, "É compra de bem do Imobilizado?": os itens já entram como bem e a conta é escolhida uma vez
-  const [compraImob, setCompraImob] = useState<string[]>(['nao']);
-  const ehImob = compraImob[0] === 'sim';
+  // V276/V277: no início, ao lado de Produtos e Despesa, "Imobilizado (bem)": os itens já entram como bem e a conta é escolhida uma vez
+  const ehImob = modo === 'imobilizado';
   const novoItem = (): Item => (ehImob ? { ...itemVazio(), tipo: 'imobilizado', contaId: itens.find((i) => i.contaId)?.contaId ?? null, contaNome: itens.find((i) => i.contaId)?.contaNome } : itemVazio());
   function mudarCompraImob(v: string[]) {
-    setCompraImob(v);
     if (v[0] === 'sim') setItens((l) => l.map((i) => (i.tipo === 'insumo' ? { ...i, tipo: 'imobilizado', insumoId: null } : i)));
     else setItens((l) => l.map((i) => (i.tipo === 'imobilizado' ? { ...i, tipo: 'servico', contaId: null, contaNome: undefined } : i)));
   }
@@ -726,7 +724,7 @@ export default function CompraForm() {
         if (pc) contaBem = { id: pc.id, nome: pc.nome };
       }
       setId(c.id);
-      setCompraImob([contaBem ? 'sim' : 'nao']);
+      setModo(contaBem ? 'imobilizado' : 'produtos');
       setFazCompra(c.fazenda_id ?? null);
       setNumero(c.numero);
       setData(doBanco(c.data));
@@ -855,7 +853,6 @@ export default function CompraForm() {
     setPessoaId(null);
     setDocumento('');
     setItens([itemVazio()]);
-    setCompraImob(['nao']);
     setFrete('');
     setSeguro('');
     setAcrescimo('');
@@ -1092,10 +1089,15 @@ export default function CompraForm() {
       opcoes={[
         { valor: 'produtos', rotulo: 'Produtos (estoque)' },
         { valor: 'despesa', rotulo: 'Despesa (sem estoque)' },
+        { valor: 'imobilizado', rotulo: 'Imobilizado (bem)' },
       ]}
       valor={[modo]}
       aoMudar={(v) => {
-        setModo(v[0] as 'produtos' | 'despesa');
+        if (!v.length) return;
+        const novo = v[0] as 'produtos' | 'despesa' | 'imobilizado';
+        if (novo === 'imobilizado' && modo !== 'imobilizado') mudarCompraImob(['sim']);
+        if (novo === 'produtos' && modo === 'imobilizado') mudarCompraImob(['nao']);
+        setModo(novo);
         setDespesaId(null);
         setErro(null);
         setAviso(null);
@@ -1132,6 +1134,17 @@ export default function CompraForm() {
     <Tela>
       {abas}
       {seletorModo}
+      {ehImob && (
+        <View style={estilos.caixaImob}>
+          <Text style={estilos.tituloImob}>Compra de bem do Imobilizado</Text>
+          <Text style={estilos.nota2}>Trator, máquina, veículo, implemento, equipamento, benfeitoria... O bem não entra no estoque nem na despesa: vai para o Ativo Imobilizado. Ao gravar a compra, abre o cadastro do bem (código, vida útil, depreciação, Frota) já ligado a ela; ao terminar, volta para as Compras.</Text>
+          <ContaImobilizado
+            valor={contaTopo?.contaId ?? null}
+            aoMudar={(cid, nomeC) => setItens((l) => l.map((i) => (i.tipo === 'imobilizado' ? { ...i, contaId: cid, contaNome: nomeC } : i)))}
+            erro={Object.keys(erros).some((k) => /^c\d+$/.test(k)) ? 'Escolha o tipo (conta) do imobilizado.' : null}
+          />
+        </View>
+      )}
       {aviso && <Aviso tipo="sucesso" texto={aviso} />}
       {erro && <Aviso tipo="erro" texto={erro} />}
 
@@ -1273,26 +1286,7 @@ export default function CompraForm() {
       )}
 
       {/* ---------- itens ---------- */}
-      <Secao titulo="Itens" />
-      <Escolha
-        rotulo="É compra de bem do Imobilizado? (trator, máquina, veículo, implemento, benfeitoria...)"
-        opcoes={[
-          { valor: 'nao', rotulo: 'Não (produto ou serviço)' },
-          { valor: 'sim', rotulo: 'Sim, é Imobilizado' },
-        ]}
-        valor={compraImob}
-        aoMudar={(v) => v.length && mudarCompraImob(v)}
-      />
-      {ehImob && (
-        <>
-          <ContaImobilizado
-            valor={contaTopo?.contaId ?? null}
-            aoMudar={(cid, nomeC) => setItens((l) => l.map((i) => (i.tipo === 'imobilizado' ? { ...i, contaId: cid, contaNome: nomeC } : i)))}
-            erro={Object.keys(erros).some((k) => /^c\d+$/.test(k)) ? 'Escolha o tipo (conta) do imobilizado.' : null}
-          />
-          <Text style={estilos.nota2}>O bem não entra no estoque nem na despesa: vai para o Ativo Imobilizado. Ao gravar a compra, abre o cadastro do bem (código, vida útil, depreciação, Frota) já ligado a ela; ao terminar, volta para as Compras.</Text>
-        </>
-      )}
+      <Secao titulo={ehImob ? 'Bens (e serviços que entram no custo do bem)' : 'Itens'} />
       {itens.map((it, k) => (
         <View key={it.chave} style={estilos.item}>
           <View style={estilos.itemTopo}>
@@ -1616,6 +1610,8 @@ const estilos = StyleSheet.create({
   notaTitulo: { fontSize: tam.texto, fontWeight: '800', color: cores.info },
   notaTexto: { fontSize: tam.pequeno, color: cores.textoSuave, lineHeight: 19, flexShrink: 1 },
   nota2: { fontSize: tam.pequeno, color: cores.textoSuave, lineHeight: 19 },
+  caixaImob: { backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1.5, borderColor: cores.primaria, padding: 12, gap: 8 },
+  tituloImob: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
   frete: { backgroundColor: cores.infoFundo, borderRadius: tam.raio, padding: 12, gap: 10 },
   freteTitulo: { flex: 1, fontSize: tam.texto, fontWeight: '800', color: cores.info },
   freteLinha: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 10 },

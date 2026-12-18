@@ -425,7 +425,7 @@ export default function VendaForm() {
       sexo: x.sexo,
       faixa: x.faixa,
       forma: x.forma,
-      preco: x.preco === null ? '' : Math.round(x.preco * 100) === x.preco * 100 ? moedaParaCampo(x.preco) : numeroParaCampo(x.preco),
+      preco: x.preco === null ? '' : unitarioParaCampo(x.preco),
       peso: x.peso !== null ? numeroParaCampo(x.peso) : '',
       kgArroba: '30',
     }));

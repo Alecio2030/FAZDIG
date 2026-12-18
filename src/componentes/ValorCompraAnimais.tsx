@@ -194,7 +194,7 @@ const ValorCompraAnimais = forwardRef<ValorCompraRef, Props>(function ValorCompr
           ajuda={(n(kgArroba) ?? 0) > 0 ? `Arroba de 15 kg de carcaça com ${formatarNumero((15 / n(kgArroba)!) * 100, 2)}% de rendimento. 30 kg = boi em pé a 50%.` : '30 kg = boi em pé a 50% de rendimento.'}
         />
       )}
-      <CampoMoeda rotulo={`Preço (R$ por ${textoFormaPreco(formaPreco)})`} valor={preco} aoMudar={setPreco} placeholder="Em branco = sem valor" />
+      <CampoMoeda casas={4} rotulo={`Preço (R$ por ${textoFormaPreco(formaPreco)})`} valor={preco} aoMudar={setPreco} placeholder="Em branco = sem valor" />
       {temPreco && formaPreco !== 'cabeca' && pesoBruto <= 0 && <Text style={estilos.alerta}>Informe o "Peso total (kg)" acima para fazer a conta.</Text>}
 
       {temPreco && cabecas > 0 && valor > 0 && (

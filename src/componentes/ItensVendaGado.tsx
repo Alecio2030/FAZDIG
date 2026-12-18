@@ -8,10 +8,10 @@ import SeletorAnimais, { type AnimalSel } from './SeletorAnimais';
 import { CampoFerro, CampoRaca } from './CamposApoio';
 import { consulta, supabase, traduzirErro } from '../lib/supabase';
 import { doBanco } from '../lib/datas';
-import { formatarMoeda, formatarNumero, lerNumero, moedaParaCampo, numeroParaCampo } from '../lib/formatos';
+import { formatarMoeda, formatarNumero, lerNumero, numeroParaCampo, unitarioParaCampo } from '../lib/formatos';
 import { FAIXAS_IDADE, faixaDaIdade, type Sexo } from '../lib/faixas';
 import { mesesEntre } from '../lib/rebanho';
-import { calcularItemGado, r2v, type FormaPreco } from '../lib/vendas';
+import { calcularItemGado, type FormaPreco } from '../lib/vendas';
 import { cores, tam } from '../tema';
 
 /** V203: um item da venda de gado (uma linha da nota). */
@@ -244,7 +244,7 @@ export default function ItensVendaGado({ itens, setItens, lotes, fid, dataIso, e
         const cab = cabecasItem(it);
         const c = calcItem(it);
         const erro = erros[`g${i + 1}`];
-        const caixaPreco = (forma: FormaPreco, equivalente: number) => (it.forma === forma ? it.preco : equivalente > 0 ? moedaParaCampo(r2v(equivalente)) : '');
+        const caixaPreco = (forma: FormaPreco, equivalente: number) => (it.forma === forma ? it.preco : equivalente > 0 ? unitarioParaCampo(equivalente) : '');
         return (
           <View key={it.chave} style={[estilos.item, !!erro && { borderColor: cores.erro }]}>
             <View style={estilos.topo}>
@@ -353,13 +353,13 @@ export default function ItensVendaGado({ itens, setItens, lotes, fid, dataIso, e
                 <Campo rotulo="Kg da @" value={it.kgArroba} onChangeText={(t) => mudar(it.chave, { kgArroba: t })} keyboardType="decimal-pad" />
               </View>
               <View style={{ width: 125 }}>
-                <CampoMoeda rotulo={`Preço/@${it.forma === 'arroba' ? ' •' : ''}`} valor={caixaPreco('arroba', c.porArroba)} aoMudar={(t) => mudar(it.chave, { forma: 'arroba', preco: t })} />
+                <CampoMoeda rotulo={`Preço/@${it.forma === 'arroba' ? ' •' : ''}`} casas={4} valor={caixaPreco('arroba', c.porArroba)} aoMudar={(t) => mudar(it.chave, { forma: 'arroba', preco: t })} />
               </View>
               <View style={{ width: 125 }}>
-                <CampoMoeda rotulo={`Preço/kg bruto${it.forma === 'kg' ? ' •' : ''}`} valor={caixaPreco('kg', c.porKg)} aoMudar={(t) => mudar(it.chave, { forma: 'kg', preco: t })} />
+                <CampoMoeda rotulo={`Preço/kg bruto${it.forma === 'kg' ? ' •' : ''}`} casas={4} valor={caixaPreco('kg', c.porKg)} aoMudar={(t) => mudar(it.chave, { forma: 'kg', preco: t })} />
               </View>
               <View style={{ width: 135 }}>
-                <CampoMoeda rotulo={`Preço/cabeça${it.forma === 'cabeca' ? ' •' : ''}`} valor={caixaPreco('cabeca', c.porCabeca)} aoMudar={(t) => mudar(it.chave, { forma: 'cabeca', preco: t })} />
+                <CampoMoeda rotulo={`Preço/cabeça${it.forma === 'cabeca' ? ' •' : ''}`} casas={4} valor={caixaPreco('cabeca', c.porCabeca)} aoMudar={(t) => mudar(it.chave, { forma: 'cabeca', preco: t })} />
               </View>
             </View>
 

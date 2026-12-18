@@ -77,6 +77,31 @@ export function mascaraMoeda(texto: string, negativo = false): string {
   return `${menos ? '-' : ''}${formatarNumero(n, 2)}`;
 }
 
+/**
+ * V280: preço unitário com mais casas (até `casas`, padrão 4): digita com vírgula, como 6,4899.
+ * Ponto de milhar automático; um ponto digitado no fim (teclado do PC) vira a vírgula.
+ */
+export function mascaraUnitario(texto: string, casas = 4): string {
+  let t = texto;
+  if (!t.includes(',') && t.endsWith('.')) t = t.slice(0, -1) + ',';
+  const semPontos = t.replace(/[^\d,]/g, '');
+  const i = semPontos.indexOf(',');
+  const inteiro = (i >= 0 ? semPontos.slice(0, i) : semPontos).replace(/^0+(?=\d)/, '').slice(0, 12);
+  const decimal = i >= 0 ? ',' + semPontos.slice(i + 1).replace(/,/g, '').slice(0, casas) : '';
+  if (!inteiro && !decimal) return '';
+  return `${(inteiro || '0').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${decimal}`;
+}
+
+/** Valor do banco -> texto do preço unitário: pelo menos 2 casas e até `casas` (6,49 · 6,4899). */
+export function unitarioParaCampo(valor: number | string | null | undefined, casas = 4): string {
+  if (valor === null || valor === undefined || valor === '') return '';
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return '';
+  const arred = Math.round(n * 10 ** casas) / 10 ** casas;
+  const dec = String(arred).split('.')[1]?.length ?? 0;
+  return formatarNumero(arred, Math.max(2, Math.min(casas, dec)));
+}
+
 /** Valor do banco -> texto do campo de dinheiro ("1.234,56"). Vazio se não houver. */
 export function moedaParaCampo(valor: number | string | null | undefined): string {
   if (valor === null || valor === undefined || valor === '') return '';

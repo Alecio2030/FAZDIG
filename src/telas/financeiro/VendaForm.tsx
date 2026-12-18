@@ -33,7 +33,7 @@ import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { centroDaUnidade } from '../../lib/unidades';
 import { dataValida, doBanco, hojeBanco, hojeBR, paraBanco } from '../../lib/datas';
-import { formatarMoeda, formatarNumero, lerNumero, moedaParaCampo, numeroParaCampo } from '../../lib/formatos';
+import { formatarMoeda, formatarNumero, lerNumero, moedaParaCampo, unitarioParaCampo, numeroParaCampo } from '../../lib/formatos';
 import { ROTULO_CATEGORIA_INSUMO, saldoDe, textoSaldo } from '../../lib/insumos';
 import { useSigla } from '../../lib/useSigla';
 import { somarDias } from '../../lib/reproducao';
@@ -395,7 +395,7 @@ export default function VendaForm() {
     setItens((l) =>
       l.map((i) => {
         if (i.chave !== k) return i;
-        const unit = custo != null ? moedaParaCampo(r2v(custo)) : i.unit;
+        const unit = custo != null ? unitarioParaCampo(custo) : i.unit;
         const q = n(i.qtd), u = n(unit);
         return { ...i, insumoId: iid, unidade: p?.unidade ?? 'un', descricao: p?.nome ?? '', custo, unit, total: q != null && u != null ? moedaParaCampo(r2v(q * u)) : i.total };
       }),
@@ -1002,7 +1002,7 @@ export default function VendaForm() {
                       <Campo rotulo={`Qtde. (${it.unidade}) *`} value={it.qtd} onChangeText={(t) => mudarQtdOuUnit(it, 'qtd', t)} keyboardType="decimal-pad" erro={erros[`q${k}`]} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <CampoMoeda rotulo="Valor de venda unitário" valor={it.unit} aoMudar={(t) => mudarQtdOuUnit(it, 'unit', t)} />
+                      <CampoMoeda casas={4} rotulo="Valor de venda unitário" valor={it.unit} aoMudar={(t) => mudarQtdOuUnit(it, 'unit', t)} />
                     </View>
                   </View>
                   {it.insumoId && (
@@ -1029,7 +1029,7 @@ export default function VendaForm() {
                       <Campo rotulo={`Qtde. (${it.unidade})`} value={it.qtd} onChangeText={(t) => mudarQtdOuUnit(it, 'qtd', t)} keyboardType="decimal-pad" />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <CampoMoeda rotulo="Valor unitário" valor={it.unit} aoMudar={(t) => mudarQtdOuUnit(it, 'unit', t)} />
+                      <CampoMoeda casas={4} rotulo="Valor unitário" valor={it.unit} aoMudar={(t) => mudarQtdOuUnit(it, 'unit', t)} />
                     </View>
                   </View>
                 </>

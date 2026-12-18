@@ -29,7 +29,7 @@ import { voltarDaConsulta } from '../../lib/voltarConsulta';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { centroDaUnidade } from '../../lib/unidades';
 import { dataValida, doBanco, hojeBR, paraBanco } from '../../lib/datas';
-import { formatarMoeda, formatarNumero, formatarQtd, lerNumero, mascaraCpfCnpj, moedaParaCampo, numeroParaCampo, somenteDigitos } from '../../lib/formatos';
+import { formatarMoeda, formatarNumero, formatarQtd, lerNumero, mascaraCpfCnpj, moedaParaCampo, unitarioParaCampo, numeroParaCampo, somenteDigitos } from '../../lib/formatos';
 import { chaveItemNota, chaveNfeValida, codigoBarras, dadosDaChave, lerXmlCte, lerXmlNfe, numeroBase, type LeituraNota } from '../../lib/notaFiscal';
 import { perguntar } from '../../lib/perguntar';
 import { fornecedorPeloDocumento, lerFotoDocumento, listaCompradores, type DocComprador } from '../../lib/documentos';
@@ -372,7 +372,7 @@ export default function CompraForm() {
     const q = n(it.qtd);
     const v = n(t);
     const d = n(it.desc) ?? 0;
-    mudar(it.chave, { total: t, ...(it.tipo === 'insumo' && q && v != null ? { unit: moedaParaCampo(r2((v + d) / q)) } : {}) });
+    mudar(it.chave, { total: t, ...(it.tipo === 'insumo' && q && v != null ? { unit: unitarioParaCampo((v + d) / q) } : {}) });
   }
 
   // ---- frete à parte (CT-e / NF de frete) ----
@@ -608,7 +608,7 @@ export default function CompraForm() {
         qtd: qtd != null ? numeroParaCampo(Math.round(qtd * 10000) / 10000) : '',
         total: totalItem != null ? moedaParaCampo(totalItem) : '',
         desc: descItem ? moedaParaCampo(descItem) : '',
-        unit: bruto != null && qtd ? moedaParaCampo(r2(bruto / qtd)) : '',
+        unit: bruto != null && qtd ? unitarioParaCampo(bruto / qtd) : '',
         lote: x.lote ?? '',
         validade: x.validade ? doBanco(x.validade) : '',
         icms: x.valor_icms ? moedaParaCampo(x.valor_icms) : '',
@@ -749,7 +749,7 @@ export default function CompraForm() {
             temMinimo: ins?.estoque_minimo != null,
             descricao: i.descricao ?? '',
             qtd: numeroParaCampo(comoVeio ? i.embalagens : i.quantidade),
-            unit: comoVeio ? moedaParaCampo(r2((Number(i.valor_total) + Number(i.desconto ?? 0)) / Number(i.embalagens))) : Number(i.valor_unitario) ? moedaParaCampo(i.valor_unitario) : '',
+            unit: comoVeio ? unitarioParaCampo((Number(i.valor_total) + Number(i.desconto ?? 0)) / Number(i.embalagens)) : Number(i.valor_unitario) ? unitarioParaCampo(i.valor_unitario) : '',
             desc: Number(i.desconto) ? moedaParaCampo(i.desconto) : '',
             total: Number(i.valor_total) ? moedaParaCampo(i.valor_total) : '',
             lote: i.lote_fabricacao ?? '',
@@ -1351,7 +1351,7 @@ export default function CompraForm() {
                   <Campo rotulo={`Qtde. (${it.unidade}) *`} value={it.qtd} onChangeText={(t) => mudarQtdOuUnit(it, 'qtd', t)} keyboardType="decimal-pad" erro={erros[`q${k}`]} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <CampoMoeda rotulo="R$ unitário" valor={it.unit} aoMudar={(t) => mudarQtdOuUnit(it, 'unit', t)} />
+                  <CampoMoeda rotulo="R$ unitário" valor={it.unit} aoMudar={(t) => mudarQtdOuUnit(it, 'unit', t)} casas={4} placeholder="0,00" />
                 </View>
               </View>
               {pedeConteudo(it) && (

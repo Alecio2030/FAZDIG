@@ -16,7 +16,8 @@ do $$ begin
   end if;
 end $$;
 
-alter table public.compras add column if not exists cartao_pessoa_id uuid references public.pessoas (id);
+-- sem chave estrangeira: um 2º vínculo compras→pessoas confunde as consultas do app ("more than one relationship"); ver V275
+alter table public.compras add column if not exists cartao_pessoa_id uuid;
 create index if not exists compras_cartao_pessoa_idx on public.compras (cartao_pessoa_id) where cartao_pessoa_id is not null;
 
 -- Título nascido de uma compra no cartão: o credor é o cartão (as funções de gravar a compra recriam os títulos).

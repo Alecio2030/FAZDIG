@@ -138,6 +138,21 @@ export default function CompraForm() {
   const [pessoaId, setPessoaId] = useState<string | null>(null);
   const [documento, setDocumento] = useState('');
   const [itens, setItens] = useState<Item[]>([itemVazio()]);
+  // V276: no início, "É compra de bem do Imobilizado?": os itens já entram como bem e a conta é escolhida uma vez
+  const [compraImob, setCompraImob] = useState<string[]>(['nao']);
+  const ehImob = compraImob[0] === 'sim';
+  const novoItem = (): Item => (ehImob ? { ...itemVazio(), tipo: 'imobilizado', contaId: itens.find((i) => i.contaId)?.contaId ?? null, contaNome: itens.find((i) => i.contaId)?.contaNome } : itemVazio());
+  function mudarCompraImob(v: string[]) {
+    setCompraImob(v);
+    if (v[0] === 'sim') setItens((l) => l.map((i) => (i.tipo === 'insumo' ? { ...i, tipo: 'imobilizado', insumoId: null } : i)));
+    else setItens((l) => l.map((i) => (i.tipo === 'imobilizado' ? { ...i, tipo: 'servico', contaId: null, contaNome: undefined } : i)));
+  }
+  const contaTopo = itens.find((i) => i.tipo === 'imobilizado' && i.contaId);
+  // itens que entram depois (foto ou XML da nota) numa compra de Imobilizado: viram bem
+  useEffect(() => {
+    if (ehImob && itens.some((i) => i.tipo === 'insumo')) setItens((l) => l.map((i) => (i.tipo === 'insumo' ? { ...i, tipo: 'imobilizado', insumoId: null, contaId: contaTopo?.contaId ?? null, contaNome: contaTopo?.contaNome } : i)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ehImob, itens]);
   const [frete, setFrete] = useState('');
   const [seguro, setSeguro] = useState('');
   const [acrescimo, setAcrescimo] = useState('');
@@ -711,6 +726,7 @@ export default function CompraForm() {
         if (pc) contaBem = { id: pc.id, nome: pc.nome };
       }
       setId(c.id);
+      setCompraImob([contaBem ? 'sim' : 'nao']);
       setFazCompra(c.fazenda_id ?? null);
       setNumero(c.numero);
       setData(doBanco(c.data));
@@ -839,6 +855,7 @@ export default function CompraForm() {
     setPessoaId(null);
     setDocumento('');
     setItens([itemVazio()]);
+    setCompraImob(['nao']);
     setFrete('');
     setSeguro('');
     setAcrescimo('');
@@ -999,7 +1016,7 @@ export default function CompraForm() {
       const eImob = u1.error ?? u2.error;
       extra += eImob
         ? ` Atenção: a compra foi gravada, mas a conta do imobilizado não foi aplicada (${traduzirErro(eImob)}).`
-        : ` Bem no Ativo Imobilizado (${nomeContaImob ?? 'conta escolhida'}). Para a depreciação, cadastre o bem em Mais › Imobilizado › "Veio de uma compra?" nº ${res.numero}.`;
+        : ` Bem no Ativo Imobilizado (${nomeContaImob ?? 'conta escolhida'}).${id ? ` Para a depreciação, o bem fica em Mais › Imobilizado › "Veio de uma compra?" nº ${res.numero}.` : ' O cadastro do bem (código, vida útil, depreciação) abriu já ligado a esta compra.'}`;
     }
     if (origem) {
       const vinculos = origem.cnpj
@@ -1021,6 +1038,11 @@ export default function CompraForm() {
     );
     limpar();
     recarregarTopo();
+    // V276: compra de bem do Imobilizado: abre o cadastro do bem já ligado a esta compra; ao gravar, volta para cá
+    if (contaImob && !id) {
+      const bem = itens.find((i) => i.tipo === 'imobilizado');
+      navegacao.push('ImobilizadoForm', { daCompra: res.numero, nomeBem: bem?.descricao.trim() || undefined, qtdBens: itens.filter((i) => i.tipo === 'imobilizado').length });
+    }
   }
 
   function excluir() {
@@ -1252,6 +1274,25 @@ export default function CompraForm() {
 
       {/* ---------- itens ---------- */}
       <Secao titulo="Itens" />
+      <Escolha
+        rotulo="É compra de bem do Imobilizado? (trator, máquina, veículo, implemento, benfeitoria...)"
+        opcoes={[
+          { valor: 'nao', rotulo: 'Não (produto ou serviço)' },
+          { valor: 'sim', rotulo: 'Sim, é Imobilizado' },
+        ]}
+        valor={compraImob}
+        aoMudar={(v) => v.length && mudarCompraImob(v)}
+      />
+      {ehImob && (
+        <>
+          <ContaImobilizado
+            valor={contaTopo?.contaId ?? null}
+            aoMudar={(cid, nomeC) => setItens((l) => l.map((i) => (i.tipo === 'imobilizado' ? { ...i, contaId: cid, contaNome: nomeC } : i)))}
+            erro={Object.keys(erros).some((k) => /^c\d+$/.test(k)) ? 'Escolha o tipo (conta) do imobilizado.' : null}
+          />
+          <Text style={estilos.nota2}>O bem não entra no estoque nem na despesa: vai para o Ativo Imobilizado. Ao gravar a compra, abre o cadastro do bem (código, vida útil, depreciação, Frota) já ligado a ela; ao terminar, volta para as Compras.</Text>
+        </>
+      )}
       {itens.map((it, k) => (
         <View key={it.chave} style={estilos.item}>
           <View style={estilos.itemTopo}>
@@ -1277,13 +1318,19 @@ export default function CompraForm() {
             </View>
           )}
           <Escolha
-            opcoes={[
-              { valor: 'insumo', rotulo: 'Produto (estoque)' },
-              { valor: 'servico', rotulo: 'Serviço / outro' },
-              { valor: 'imobilizado', rotulo: 'Bem do Imobilizado' },
-            ]}
+            opcoes={
+              ehImob
+                ? [
+                    { valor: 'imobilizado', rotulo: 'Bem do Imobilizado' },
+                    { valor: 'servico', rotulo: 'Serviço / outro (frete, montagem...)' },
+                  ]
+                : [
+                    { valor: 'insumo', rotulo: 'Produto (estoque)' },
+                    { valor: 'servico', rotulo: 'Serviço / outro' },
+                  ]
+            }
             valor={[it.tipo]}
-            aoMudar={(v) => mudar(it.chave, { tipo: v[0] as any })}
+            aoMudar={(v) => v.length && mudar(it.chave, v[0] === 'imobilizado' ? { tipo: 'imobilizado', contaId: contaTopo?.contaId ?? null, contaNome: contaTopo?.contaNome } : { tipo: v[0] as any })}
           />
           {it.tipo === 'insumo' ? (
             <>
@@ -1376,7 +1423,7 @@ export default function CompraForm() {
             </>
           ) : (
             <>
-              {it.tipo === 'imobilizado' && (
+              {it.tipo === 'imobilizado' && !ehImob && (
                 <>
                   <ContaImobilizado valor={it.contaId ?? null} aoMudar={(cid, nomeC) => mudar(it.chave, { contaId: cid, contaNome: nomeC })} erro={erros[`c${k}`]} />
                   <Text style={estilos.nota2}>O bem não entra no estoque nem na despesa: vai para o Ativo Imobilizado, na conta escolhida. Depois, cadastre-o em Mais › Imobilizado › "Veio de uma compra?" com o nº desta compra, para a depreciação.</Text>
@@ -1405,7 +1452,7 @@ export default function CompraForm() {
           )}
         </View>
       ))}
-      <Botao titulo={`+ Adicionar outro item (${itens.length} até agora)`} tipo="secundario" onPress={() => setItens((l) => [...l, itemVazio()])} />
+      <Botao titulo={`+ Adicionar outro item (${itens.length} até agora)`} tipo="secundario" onPress={() => setItens((l) => [...l, novoItem()])} />
       <Text style={estilos.nota2}>Cada produto num item separado: é assim que o estoque de cada um fica certo.</Text>
 
       {/* ---------- totais ---------- */}

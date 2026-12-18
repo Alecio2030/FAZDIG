@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../../lib/alerta';
 import { Ionicons } from '@expo/vector-icons';
@@ -274,9 +274,9 @@ export default function ImobilizadoForm() {
     return null;
   }
 
-  async function puxarCompra() {
+  async function puxarCompra(numTxt?: string) {
     setErro(null);
-    const m = /^0*(\d+)$/.exec(compraNum.trim());
+    const m = /^0*(\d+)$/.exec((numTxt ?? compraNum).trim());
     if (!m || !fid) return setErro('Digite o número da compra.');
     const { data: c } = await supabase.from('compras').select('id, data, valor_total, pessoa_id, numero_documento, chave_nfe, arquivo_documento').eq('numero', Number(m[1])).maybeSingle();
     if (!c) return setErro(`Não há compra nº ${m[1]}.`);
@@ -471,6 +471,20 @@ export default function ImobilizadoForm() {
       setErro(traduzirErro(e));
     }
   }
+  // V276: veio da Compra de Imobilizado recém-gravada: já liga à compra e puxa valor, data, fornecedor e nota
+  const puxouCompra = useRef(false);
+  useEffect(() => {
+    if (!params?.daCompra || !fid || puxouCompra.current) return;
+    puxouCompra.current = true;
+    setCompraNum(String(params.daCompra));
+    if (params.nomeBem) setNome(params.nomeBem);
+    puxarCompra(String(params.daCompra)).then(() => {
+      if ((params.qtdBens ?? 1) > 1)
+        setAviso(`Compra nº ${params.daCompra} com ${params.qtdBens} bens: o valor puxado é o da compra inteira. Ajuste o valor deste bem; os outros você cadastra depois com "Veio de uma compra?" nº ${params.daCompra}.`);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params?.daCompra, fid]);
+
   // V149: veio da Consulta pelo botão "Alterar ou excluir": abre o bem já carregado
   useEffect(() => {
     if (params?.abrirId) abrir(params.abrirId);
@@ -652,6 +666,8 @@ export default function ImobilizadoForm() {
     const nota = !id && notaLida && idx != null ? { ...notaLida, usados: [...notaLida.usados, idx] } : null;
     const faltam = nota ? nota.itens.length - nota.usados.length : 0;
     if (id && voltarDaConsulta(navegacao, params?.abrirId, false)) return;
+    // V276: cadastro aberto pela Compra: volta para as Compras
+    if (!id && params?.daCompra && navegacao.canGoBack()) return navegacao.goBack();
     const rr = r as any;
     if (formacao) {
       setAviso(
@@ -797,7 +813,7 @@ export default function ImobilizadoForm() {
           <Campo rotulo="Veio de uma compra? Nº da compra" value={compraNum} onChangeText={(t) => setCompraNum(t.replace(/\D/g, ''))} keyboardType="number-pad" />
         </View>
         <View style={{ width: 110, paddingTop: 26 }}>
-          <Botao titulo="Puxar" tipo="secundario" onPress={puxarCompra} />
+          <Botao titulo="Puxar" tipo="secundario" onPress={() => puxarCompra()} />
         </View>
       </View>
 

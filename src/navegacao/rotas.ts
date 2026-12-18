@@ -66,7 +66,8 @@ export type PilhaParams = {
   /** V183: pagar pelo banco (copia o código e abre o app do banco) */
   PagamentoBanco: { id: string };
   TituloDetalhe: { id: string };
-  ImobilizadoForm: Abertura | undefined;
+  /** V276: daCompra = nº da compra de Imobilizado que acabou de ser gravada (puxa os dados e volta ao gravar) */
+  ImobilizadoForm: (Abertura & { daCompra?: number; nomeBem?: string; qtdBens?: number }) | undefined;
   FinanciamentoForm: Abertura | undefined;
   RelatorioCaixa: undefined;
   RelatorioResultado: undefined;

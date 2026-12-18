@@ -47,6 +47,9 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   // V178: totais vencidos e a vencer no alto; V232: contas em aberto por período, por fornecedor/cliente ou por tipo.
   const [abertos, setAbertos] = useState<Titulo[] | null>(null);
   const termo = limparBusca(busca);
+  // V272: a partir de 2 letras aparecem os fornecedores (ou clientes) com títulos; escolhido um, só os títulos dele.
+  const [pessoaSel, setPessoaSel] = useState<{ id: string; nome: string } | null>(null);
+  const [sugestoes, setSugestoes] = useState<{ id: string; nome: string; detalhe: string | null }[]>([]);
 
   useFocusEffect(
     useCallback(() => {
@@ -65,7 +68,11 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
     if (!fid || !termo) return setAchados(null);
     const t = setTimeout(async () => {
       try {
-        const pessoas = await consulta<any[]>(supabase.from('pessoas').select('id').ilike('nome', `%${termo}%`).limit(30));
+        if (pessoaSel) {
+          setAchados(await consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).eq('pessoa_id', pessoaSel.id), und).order('data_vencimento', { ascending: false }).limit(1000)));
+          return;
+        }
+        const pessoas = await consulta<any[]>(supabase.from('pessoas').select('id').or(`nome.ilike.*${termo}*,nome_fantasia.ilike.*${termo}*`).limit(30));
         const partes = [`descricao.ilike.*${termo}*`, `documento.ilike.*${termo}*`];
         if (/^\d+$/.test(termo)) partes.unshift(`numero.eq.${termo}`);
         if (pessoas.length) partes.push(`pessoa_id.in.(${pessoas.map((p) => p.id).join(',')})`);
@@ -75,7 +82,42 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       }
     }, 350);
     return () => clearTimeout(t);
-  }, [fid, termo, tipo, und]);
+  }, [fid, termo, tipo, und, pessoaSel]);
+
+  // V272: lista de fornecedores/clientes ao digitar as primeiras letras (só quem tem título deste tipo)
+  useEffect(() => {
+    if (!fid || pessoaSel || termo.length < 2 || /^\d+$/.test(termo)) return setSugestoes([]);
+    const t = setTimeout(async () => {
+      try {
+        const ps = await consulta<any[]>(supabase.from('pessoas').select('id, nome, nome_fantasia, cpf_cnpj').or(`nome.ilike.*${termo}*,nome_fantasia.ilike.*${termo}*`).order('nome').limit(60));
+        if (!ps.length) return setSugestoes([]);
+        const ls = await consulta<any[]>(filtrarUnidade(supabase.from('lancamentos').select('pessoa_id, valor, valor_pago, situacao').eq('tipo', tipo).neq('situacao', 'cancelado').in('pessoa_id', ps.map((p) => p.id)), und).limit(5000));
+        const resumo = new Map<string, { qt: number; aberto: number }>();
+        for (const l of ls) {
+          const r = resumo.get(l.pessoa_id) ?? { qt: 0, aberto: 0 };
+          r.qt += 1;
+          if (l.situacao === 'aberto' || l.situacao === 'parcial') r.aberto += Number(l.valor) - Number(l.valor_pago ?? 0);
+          resumo.set(l.pessoa_id, r);
+        }
+        setSugestoes(
+          ps
+            .filter((p) => resumo.has(p.id))
+            .slice(0, 10)
+            .map((p) => {
+              const r = resumo.get(p.id)!;
+              return {
+                id: p.id,
+                nome: p.nome,
+                detalhe: [p.nome_fantasia && p.nome_fantasia !== p.nome ? p.nome_fantasia : null, p.cpf_cnpj, `${r.qt} ${r.qt === 1 ? 'título' : 'títulos'}${r.aberto > 0 ? ` · em aberto ${formatarMoeda(r.aberto)}` : ''}`].filter(Boolean).join(' · '),
+              };
+            }),
+        );
+      } catch (e) {
+        setErro(traduzirErro(e));
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [fid, termo, tipo, und, pessoaSel]);
 
   useFocusEffect(
     useCallback(() => {
@@ -249,8 +291,22 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   return (
     <>
       <Escolha rotulo="De qual unidade" opcoes={opcoesFiltroUnidade(fazendas)} valor={unidade} aoMudar={setUnidade} />
-      <Busca valor={busca} aoMudar={(t) => { setBusca(t); if (t) setRelacao(null); }} dica={tipo === 'receber' ? 'Cliente, nº do título, descrição ou documento' : 'Fornecedor, nº do título, descrição ou documento'} />
+      <Busca valor={busca} aoMudar={(t) => { setBusca(t); setPessoaSel(null); if (t) setRelacao(null); }} dica={tipo === 'receber' ? 'Cliente, nº do título, descrição ou documento' : 'Fornecedor, nº do título, descrição ou documento'} />
       {erro && <Aviso tipo="erro" texto={erro} />}
+      {pessoaSel ? (
+        <Text style={estilos.link} onPress={() => { setPessoaSel(null); setBusca(''); }}>
+          Só os títulos de {pessoaSel.nome} · limpar
+        </Text>
+      ) : sugestoes.length > 0 ? (
+        <View style={{ gap: 4 }}>
+          <Text style={estilos.nota}>{tipo === 'receber' ? 'Clientes' : 'Fornecedores'} com títulos — toque para ver só os dele:</Text>
+          <Lista>
+            {sugestoes.map((p) => (
+              <Linha key={p.id} titulo={p.nome} linhas={[p.detalhe]} onPress={() => { setPessoaSel({ id: p.id, nome: p.nome }); setBusca(p.nome); setSugestoes([]); setAchados(null); }} />
+            ))}
+          </Lista>
+        </View>
+      ) : null}
       {termo ? (
         achados === null ? (
           <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />
@@ -282,6 +338,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
 const estilos = StyleSheet.create({
   dica: { fontSize: tam.texto, color: cores.textoSuave, textAlign: 'center', lineHeight: 24, marginTop: 8 },
   nota: { fontSize: tam.pequeno, color: cores.textoSuave, lineHeight: 19 },
+  link: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '700' },
   resumo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 12 },
   resumoTexto: { flex: 1, fontSize: tam.pequeno + 1, color: cores.textoSuave, fontWeight: '600' },
   resumoValor: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.primariaEscura },

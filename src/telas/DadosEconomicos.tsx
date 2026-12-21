@@ -45,7 +45,16 @@ export default function DadosEconomicos() {
 
   const ini = linhas?.[0]?.inicio;
   const col = (a: string) => linhas?.find((l) => l.atividade === a);
-  const ordem = ['Pecuária', 'Agrícola', 'Outras', 'Total'];
+  // V285: receitas e custos por atividade, um embaixo do outro, e o resultado (azul = positivo, vermelho = negativo)
+  const partes = [
+    { rotulo: 'Receita Pecuária', valor: col('Pecuária')?.receitas ?? 0 },
+    { rotulo: 'Receita Agrícola', valor: col('Agrícola')?.receitas ?? 0 },
+    { rotulo: 'Demais receitas', valor: col('Outras')?.receitas ?? 0 },
+    { rotulo: 'Custo Pecuária', valor: col('Pecuária')?.custos ?? 0, separa: true },
+    { rotulo: 'Custo Agrícola', valor: col('Agrícola')?.custos ?? 0 },
+    { rotulo: 'Outros custos e despesas', valor: col('Outras')?.custos ?? 0 },
+  ];
+  const resultado = col('Total')?.resultado ?? 0;
 
   const categorias = useMemo(() => {
     const m = new Map<string, ResumoEstoques['insumos']>();
@@ -74,16 +83,20 @@ export default function DadosEconomicos() {
         <ActivityIndicator size="large" color={cores.primaria} style={{ marginTop: 30 }} />
       ) : linhas.length > 0 ? (
         <>
-          <TabelaResumo
-            colunas={ordem}
-            linhas={[
-              { chave: 'r', rotulo: 'Receita total', valores: ordem.map((a) => col(a)?.receitas ?? 0) },
-              { chave: 'c', rotulo: 'Custos e despesas', negativa: true, valores: ordem.map((a) => col(a)?.custos ?? 0) },
-              { chave: 'x', rotulo: 'Resultado', total: true, valores: ordem.map((a) => col(a)?.resultado ?? 0) },
-            ]}
-          />
+          <View style={estilos.cartao}>
+            {partes.map((x) => (
+              <View key={x.rotulo} style={[estilos.linha, x.separa && estilos.separa]}>
+                <Text style={estilos.parte}>{x.rotulo}</Text>
+                <Text style={estilos.qtd}>{formatarMoeda(x.valor)}</Text>
+              </View>
+            ))}
+            <View style={[estilos.linha, estilos.separa]}>
+              <Text style={estilos.resultado}>Resultado</Text>
+              <Text style={[estilos.resultado, { color: resultado < 0 ? VERMELHO : AZUL }]}>{formatarMoeda(resultado)}</Text>
+            </View>
+          </View>
           <Text style={estilos.nota}>
-            Período em aberto: {ini ? `de ${doBanco(ini)} até hoje` : 'desde o início do sistema'}. Outras: despesas operacionais, financeiras e outras das fazendas e o Administrativo. Os detalhes estão em Financeiro › Resultado da atividade.
+            Período em aberto: {ini ? `de ${doBanco(ini)} até hoje` : 'desde o início do sistema'}. Outros custos e despesas: operacionais, financeiras e outras das fazendas e o Administrativo. Os detalhes estão em Financeiro › Resultado da atividade.
           </Text>
         </>
       ) : null}
@@ -176,7 +189,13 @@ export default function DadosEconomicos() {
   );
 }
 
+const AZUL = '#1D4ED8';
+const VERMELHO = '#C62828';
+
 const estilos = StyleSheet.create({
+  parte: { fontSize: tam.texto, color: cores.texto, flex: 1 },
+  separa: { borderTopWidth: 1, borderTopColor: cores.borda, paddingTop: 6 },
+  resultado: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.texto },
   nota: { fontSize: tam.pequeno, color: cores.textoSuave, lineHeight: 19 },
   cartao: { backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
   linha: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, minHeight: 30 },

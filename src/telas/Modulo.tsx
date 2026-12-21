@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Tela from '../componentes/Tela';
 import ItemMenu from '../componentes/ItemMenu';
-import CentrosDaAba from '../componentes/CentrosDaAba';
 import { MODULOS, abrirFuncao, type ChaveModulo } from '../navegacao/modulos';
 import { useSessao } from '../contexto/SessaoContext';
 import { nivelOperacao } from '../lib/acessos';
@@ -21,8 +20,6 @@ export default function Modulo({ chave }: { chave: ChaveModulo }) {
   const funcoes = (fora ? modulo.funcoes.filter((f) => !fora.includes(f.chave)) : modulo.funcoes).filter((f) => nivelOperacao(fazendaAtiva, chave, f.chave) !== null);
   return (
     <Tela emAba>
-      {/* V173: soma dos centros de custo (grau 3) da unidade em uso; tocando, abre os lançamentos */}
-      <CentrosDaAba chave={chave} />
       <View style={estilos.lista}>
         {funcoes.map((f, i) => (
           <View key={f.chave} style={i > 0 && estilos.divisor}>

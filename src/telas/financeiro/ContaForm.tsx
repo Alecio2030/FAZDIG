@@ -256,7 +256,7 @@ export default function ContaForm() {
         value={codigo}
         onChangeText={(t) => setCodigo(t.replace(/[^\d.]/g, ''))}
         keyboardType="numbers-and-punctuation"
-        ajuda={id ? (filhas > 0 ? 'Mudando o código ou a conta de cima, as contas de baixo acompanham.' : 'Máscara 9.9.99.999 (4 graus).') : 'Sugerido o próximo número livre. Máscara 9.9.99.99.9999.'}
+        ajuda={id ? (filhas > 0 ? 'Mudando o código ou a conta de cima, as contas de baixo acompanham.' : 'Máscara 9.99.99.999 (4 graus).') : 'Sugerido o próximo número livre. Máscara 9.9.99.99.9999.'}
         erro={erros.codigo}
       />
 

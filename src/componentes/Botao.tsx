@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 import { cores, tam } from '../tema';
 
@@ -12,10 +12,24 @@ type Props = {
 
 export default function Botao({ titulo, onPress, tipo = 'primario', carregando = false, desabilitado = false }: Props) {
   const inativo = desabilitado || carregando;
+  // V286: um toque só vale por vez. Enquanto a gravação (promessa) não termina, o segundo toque é ignorado:
+  // o "carregando" da tela só liga depois das conferências, e nesse meio tempo dava para confirmar duas vezes.
+  const ocupado = useRef(false);
+  const tocar = (e: unknown) => {
+    if (ocupado.current) return;
+    const r = (onPress as (e: unknown) => unknown)(e);
+    if (r && typeof (r as Promise<unknown>).then === 'function') {
+      ocupado.current = true;
+      const livre = () => {
+        ocupado.current = false;
+      };
+      (r as Promise<unknown>).then(livre, livre);
+    }
+  };
   const corTexto = tipo === 'primario' ? '#FFFFFF' : tipo === 'perigo' ? cores.erro : cores.primaria;
   return (
     <Pressable
-      onPress={onPress}
+      onPress={tocar}
       disabled={inativo}
       accessibilityRole="button"
       accessibilityState={{ disabled: inativo, busy: carregando }}

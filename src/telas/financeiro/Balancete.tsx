@@ -135,11 +135,11 @@ export default function Balancete() {
                     </View>
                     <View style={estilos.resumo}>
                       <Text style={estilos.resumoRotulo}>Passivo</Text>
-                      <Text style={estilos.resumoValor}>{formatarMoeda((patr.find((c) => c.codigo === '2.1')?.valor ?? 0) + (patr.find((c) => c.codigo === '2.2')?.valor ?? 0))}</Text>
+                      <Text style={estilos.resumoValor}>{formatarMoeda((patr.find((c) => c.codigo === '2.01')?.valor ?? 0) + (patr.find((c) => c.codigo === '2.02')?.valor ?? 0))}</Text>
                     </View>
                     <View style={estilos.resumo}>
                       <Text style={[estilos.resumoRotulo, estilos.forte]}>Patrimônio Líquido</Text>
-                      <Text style={[estilos.resultado, (patr.find((c) => c.codigo === '2.3')?.valor ?? 0) < 0 && { color: cores.erro }]}>{formatarMoeda(patr.find((c) => c.codigo === '2.3')?.valor ?? 0)}</Text>
+                      <Text style={[estilos.resultado, (patr.find((c) => c.codigo === '2.03')?.valor ?? 0) < 0 && { color: cores.erro }]}>{formatarMoeda(patr.find((c) => c.codigo === '2.03')?.valor ?? 0)}</Text>
                     </View>
                   </>
                 )}

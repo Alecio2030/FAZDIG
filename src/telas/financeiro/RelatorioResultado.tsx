@@ -43,11 +43,11 @@ function secaoDe(c: Conta | undefined, contaAbertura?: string | null): Secao {
   if (contaAbertura && c.id === contaAbertura) return 'abertura';
   if (c.tipo === 'receita') return 'receitas';
   if (c.tipo === 'despesa') return 'despesas';
-  if (c.codigo.startsWith('1.1.03')) return 'estoque';
-  if (c.codigo.startsWith('1.6') || c.codigo.startsWith('1.2')) return 'investimentos'; // V142: Permanente 1.6
-  if (c.codigo.startsWith('2.1.04') || c.codigo.startsWith('2.2')) return 'financiamentos';
+  if (c.codigo.startsWith('1.01.03')) return 'estoque';
+  if (c.codigo.startsWith('1.06') || c.codigo.startsWith('1.02')) return 'investimentos'; // V142: Permanente 1.6
+  if (c.codigo.startsWith('2.01.04') || c.codigo.startsWith('2.02')) return 'financiamentos';
   // V137: Particular dos sócios e retiradas (Patrimônio Líquido), fora do resultado
-  if (c.codigo.startsWith('2.3.05')) return 'socios';
+  if (c.codigo.startsWith('2.03.05')) return 'socios';
   return 'outros';
 }
 const TITULOS: Record<Secao, string> = {

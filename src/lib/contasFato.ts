@@ -31,12 +31,12 @@ export function somarContas(linhas: { conta: Conta | null; valor: number }[]): C
 /** Conta do estoque pela categoria do produto. Espelha a regra de eventos_patrimonial (banco): mudou lá, mude aqui. */
 export function codigoEstoque(categoria: string | null | undefined): string {
   const c = (categoria ?? '').toLowerCase();
-  if (c === 'defensivo') return '1.1.03.001';
-  if (['fertilizante', 'adubo', 'corretivo'].includes(c)) return '1.1.03.002';
-  if (c === 'semente') return '1.1.03.003';
-  if (['racao', 'sal_mineral', 'nucleo_mineral', 'sal', 'proteinado', 'suplemento', 'silagem', 'volumoso'].includes(c)) return '1.1.03.004';
-  if (['medicamento', 'vacina', 'semen', 'embriao'].includes(c)) return '1.1.03.005';
-  return '1.1.03.006';
+  if (c === 'defensivo') return '1.01.03.001';
+  if (['fertilizante', 'adubo', 'corretivo'].includes(c)) return '1.01.03.002';
+  if (c === 'semente') return '1.01.03.003';
+  if (['racao', 'sal_mineral', 'nucleo_mineral', 'sal', 'proteinado', 'suplemento', 'silagem', 'volumoso'].includes(c)) return '1.01.03.004';
+  if (['medicamento', 'vacina', 'semen', 'embriao'].includes(c)) return '1.01.03.005';
+  return '1.01.03.006';
 }
 
 export async function contasPorCodigo(codigos: string[]): Promise<Conta[]> {

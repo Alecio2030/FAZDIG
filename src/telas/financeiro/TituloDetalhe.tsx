@@ -16,6 +16,7 @@ import { perguntar } from '../../lib/perguntar';
 import { Alert } from '../../lib/alerta';
 import { ROTULO_BAIXA, saldoTitulo, textoCompetencia, textoPrazo, textosTitulo, um } from '../../lib/titulos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
+import { contaDoTitulo, textoConta, type Conta } from '../../lib/contasFato';
 import { cores, tam } from '../../tema';
 
 const VAZIO = '–';
@@ -29,6 +30,8 @@ export default function TituloDetalhe() {
   const [baixas, setBaixas] = useState<any[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [excluindo, setExcluindo] = useState(false);
+  /** V283: parcela de financiamento: a parte de juros e correção vai para a conta de juros */
+  const [juros, setJuros] = useState<{ conta: Conta | null; valor: number } | null>(null);
   const [grupo, setGrupo] = useState(0); // V171: parcelas do mesmo lançamento
 
   useLayoutEffect(() => {
@@ -43,7 +46,7 @@ export default function TituloDetalhe() {
             consulta<any>(
               supabase
                 .from('lancamentos')
-                .select('*, pessoa:pessoas ( nome ), compra:compras ( id, numero ), venda:vendas ( id, numero ), conta:plano_contas!conta_contabil_id ( nome ), banco:contas_bancarias ( nome ), rateio:lancamento_rateios ( percentual, centro:centros_custo ( codigo, nome ) )')
+                .select('*, pessoa:pessoas ( nome ), compra:compras ( id, numero, conta:plano_contas ( codigo, nome ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), venda:vendas ( id, numero, rateio:venda_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), centro_unico:centros_custo!centro_custo_id ( codigo, nome ), conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ), banco:contas_bancarias ( nome ), rateio:lancamento_rateios ( percentual, centro:centros_custo ( codigo, nome ) )')
                 .eq('id', params.id)
                 .single(),
             ),
@@ -53,6 +56,18 @@ export default function TituloDetalhe() {
           setBaixas(bs);
           const { data: g } = await supabase.rpc('contar_grupo_titulo', { p_id: params.id });
           setGrupo(Number(g ?? 0));
+          setJuros(null);
+          if (tit.financiamento_id) {
+            const { data: fp } = await supabase.from('financiamento_parcelas').select('principal, juros, vm').eq('lancamento_id', params.id).maybeSingle();
+            const parte = Number(fp?.juros ?? 0) + Number(fp?.vm ?? 0);
+            const todo = parte + Number(fp?.principal ?? 0);
+            if (parte > 0 && todo > 0) {
+              const { data: cid } = await supabase.rpc('conta_do_tipo', { p_chave: 'juros', p_faz: tit.fazenda_id });
+              const { data: cj } = cid ? await supabase.from('plano_contas').select('codigo, nome').eq('id', cid).maybeSingle() : { data: null };
+              const principal = Math.round(Number(tit.valor) * (1 - parte / todo) * 100) / 100;
+              setJuros({ conta: cj, valor: Number(tit.valor) - principal });
+            }
+          }
         } catch (e) {
           setErro(traduzirErro(e));
         }
@@ -66,7 +81,8 @@ export default function TituloDetalhe() {
   const tx = textosTitulo(t.tipo === 'receber' ? 'receber' : 'pagar');
   const ROTULO_SITUACAO = tx.situacao;
   const aberto = t.situacao === 'aberto' || t.situacao === 'parcial';
-  const rateio = (t.rateio as any[]) ?? [];
+  // V283: sem rateio no próprio título, vale o centro dele ou o rateio da compra/venda que o gerou
+  const rateio: any[] = [t.rateio, um(t.centro_unico) ? [{ percentual: 100, centro: t.centro_unico }] : [], um(t.compra)?.rateio, um(t.venda)?.rateio].find((r: any) => r?.length) ?? [];
   // título lançado direto no contas a pagar/receber (não veio de compra, venda, financiamento, colheita...)
   const avulso = !t.compra_id && !t.venda_id && !t.financiamento_id && !t.frete_id && !t.colheita_id && !t.fech_colheita_id && !t.vale_colheita_id &&
     !t.cafe_secagem_id && !t.cafe_pilagem_id && !t.cafe_movimento_id && !t.cafe_contrato_id && !t.venda_producao_id;
@@ -163,7 +179,15 @@ export default function TituloDetalhe() {
       {t.arquivo_documento ? <Botao titulo="📷  Ver a foto do documento" tipo="secundario" onPress={() => abrir(t.arquivo_documento, 'a foto do documento')} /> : null}
 
       <Secao titulo="Classificação" />
-      <Dado rotulo="Classificação" valor={um(t.conta)?.nome} />
+      {juros ? (
+        <>
+          <Dado rotulo={textoConta(contaDoTitulo(t)) ?? 'Conta contábil'} valor={formatarMoeda(Number(t.valor) - juros.valor)} />
+          <Dado rotulo={textoConta(juros.conta) ?? 'Juros'} valor={formatarMoeda(juros.valor)} />
+        </>
+      ) : (
+        <Dado rotulo="Conta contábil" valor={textoConta(contaDoTitulo(t)) ?? 'Sem conta definida'} />
+      )}
+      {t.abertura && um(t.conta) && contaDoTitulo(t)?.codigo !== um(t.conta).codigo ? <Dado rotulo="Contrapartida (saldo de abertura)" valor={textoConta(t.conta)} /> : null}
       {rateio.length === 0 ? (
         <Dado rotulo="Centros de custo" valor={null} />
       ) : (

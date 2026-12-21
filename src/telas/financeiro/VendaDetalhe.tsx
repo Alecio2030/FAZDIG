@@ -25,6 +25,7 @@ import { textoSacas } from '../../lib/posColheita';
 import { rotuloTipo } from '../../lib/armazem';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { TEXTO_SITUACAO, type SituacaoNota } from '../../lib/nfe';
+import { contaDoTitulo, somarContas, textoConta } from '../../lib/contasFato';
 import { cores, tam } from '../../tema';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -83,11 +84,11 @@ export default function VendaDetalhe() {
             supabase
               .from('vendas')
               .select(
-                '*, fazenda:fazendas ( nome, razao_social, cpf_cnpj ), pessoa:pessoas ( nome, cpf_cnpj ), faturamento:pessoas_faturamento ( nome_fazenda, inscricao_estadual, inscricao_sanitaria ), conta:plano_contas ( nome ), banco:contas_bancarias ( nome ), lote:lotes ( numero, descricao ), pesagem:pesagens ( numero ), contrato:cafe_contratos ( id, numero, tipo ),' +
+                '*, fazenda:fazendas ( nome, razao_social, cpf_cnpj ), pessoa:pessoas ( nome, cpf_cnpj ), faturamento:pessoas_faturamento ( nome_fazenda, inscricao_estadual, inscricao_sanitaria ), conta:plano_contas ( codigo, nome ), banco:contas_bancarias ( nome ), lote:lotes ( numero, descricao ), pesagem:pesagens ( numero ), contrato:cafe_contratos ( id, numero, tipo ),' +
                   ' itens:venda_itens ( id, tipo_item, descricao, quantidade, unidade, valor_unitario, valor_total, custo_unitario, custo_total, cafe_lote_id, insumo:insumos ( nome ), cafe:cafe_lotes ( numero, especie, tipo, peneira ), armazem:pc_locais ( nome ),' +
                   '   ordem, cabecas, sexo, idade_de, idade_ate, raca_id, ferro_id, movimentacao_id, peso_kg, peso_liquido_kg, barriga_tipo, barriga_valor, kg_arroba, arrobas, forma_preco, lote_item:lotes ( numero ), raca:racas ( nome ), pesagem_item:pesagens ( numero ) ),' +
                   ' rateio:venda_rateios ( percentual, centro:centros_custo ( codigo, nome ) ),' +
-                  ' parcelas:lancamentos ( id, numero, parcela, intermediaria, total_parcelas, valor, valor_pago, data_vencimento, situacao, data_pagamento )',
+                  ' parcelas:lancamentos ( id, numero, parcela, intermediaria, total_parcelas, valor, valor_pago, data_vencimento, situacao, data_pagamento, abertura, conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ) )',
               )
               .eq('id', params.id)
               .single(),
@@ -202,6 +203,8 @@ export default function VendaDetalhe() {
   const itens = (v.itens as any[]) ?? [];
   const rateio = (v.rateio as any[]) ?? [];
   const parcelas = ((v.parcelas as any[]) ?? []).sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)) || a.parcela - b.parcela);
+  // V283: conta de grau 4 em que a venda ficou no Contas a receber
+  const contas = somarContas(parcelas.filter((p) => p.situacao !== 'cancelado').map((p) => ({ conta: contaDoTitulo(p), valor: Number(p.valor) })));
   const descontos = Number(v.funrural_valor) + Number(v.comissao) + Number(v.frete) + Number(v.outros_descontos);
   const cab = Number(v.cabecas ?? 0);
   const fatorLiquido = Number(v.valor_bruto) > 0 ? Number(v.valor_total) / Number(v.valor_bruto) : 1;
@@ -388,7 +391,11 @@ export default function VendaDetalhe() {
       <Dado rotulo="Valor a receber" valor={formatarMoeda(Number(v.valor_total))} />
 
       <Secao titulo="Classificação" />
-      <Dado rotulo="Classificação" valor={um(v.conta)?.nome} />
+      {contas.length > 1 ? (
+        contas.map((x) => <Dado key={x.codigo} rotulo={textoConta(x)!} valor={formatarMoeda(x.valor)} />)
+      ) : (
+        <Dado rotulo="Conta contábil" valor={textoConta(contas[0]) ?? textoConta(v.conta)} />
+      )}
       {rateio.length === 0 ? (
         <Dado rotulo="Centros de custo" valor={null} />
       ) : (

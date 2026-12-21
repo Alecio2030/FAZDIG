@@ -12,6 +12,7 @@ import { doBanco } from '../../lib/datas';
 import { formatarMoeda, formatarNumero, formatarQtd } from '../../lib/formatos';
 import { nomeUnidade } from '../../lib/insumos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
+import { codigoEstoque, contaDoTitulo, contasPorCodigo, somarContas, textoConta, type Conta } from '../../lib/contasFato';
 import { cores, tam } from '../../tema';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -28,6 +29,8 @@ export default function CompraDetalhe() {
   /** frete à parte: as compras que esta nota de frete transportou, e os fretes que esta compra recebeu */
   const [transportadas, setTransportadas] = useState<any[]>([]);
   const [fretes, setFretes] = useState<any[]>([]);
+  /** V283: contas do estoque dos produtos comprados */
+  const [contasEstoque, setContasEstoque] = useState<Conta[]>([]);
 
   useLayoutEffect(() => {
     navegacao.setOptions({ title: c ? `Compra nº ${c.numero}` : 'Compra' });
@@ -39,14 +42,18 @@ export default function CompraDetalhe() {
         supabase
           .from('compras')
           .select(
-            '*, pessoa:pessoas ( nome ), comprador:documentos_comprador ( nome, cpf_cnpj ), conta:plano_contas ( nome ), tipo_desp:tipos_lancamento ( nome ), banco:contas_bancarias ( nome ),' +
-              ' itens:compra_itens ( *, insumo:insumos ( nome, conteudo_medida, unidade_dose ) ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ),' +
-              ' parcelas:lancamentos ( parcela, intermediaria, total_parcelas, valor, valor_pago, data_vencimento, situacao, data_pagamento )',
+            '*, pessoa:pessoas ( nome ), comprador:documentos_comprador ( nome, cpf_cnpj ), conta:plano_contas ( codigo, nome ), tipo_desp:tipos_lancamento ( nome ), banco:contas_bancarias ( nome ),' +
+              ' itens:compra_itens ( *, insumo:insumos ( nome, categoria, conteudo_medida, unidade_dose ) ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ),' +
+              ' parcelas:lancamentos ( parcela, intermediaria, total_parcelas, valor, valor_pago, data_vencimento, situacao, data_pagamento, abertura, conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ) )',
           )
           .eq('id', params.id)
           .single(),
       )
-        .then(setC)
+        .then((x) => {
+          setC(x);
+          const cods = ((x.itens as any[]) ?? []).filter((i) => i.insumo_id).map((i) => codigoEstoque(um(i.insumo)?.categoria));
+          contasPorCodigo(cods).then(setContasEstoque).catch(() => undefined);
+        })
         .catch((e) => setErro(traduzirErro(e)));
       // frete à parte, dos dois lados
       (async () => {
@@ -74,6 +81,11 @@ export default function CompraDetalhe() {
   const somaItens = itens.reduce((s, i) => s + Number(i.valor_total ?? 0), 0);
   const parcelas = ((c.parcelas as any[]) ?? []).sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)) || a.parcela - b.parcela);
   const custoNota = itens.reduce((s, i) => s + Number(i.custo_total ?? i.valor_total ?? 0), 0);
+  // V283: contas de grau 4. Produto: a conta do estoque de cada um; despesa, gado e imobilizado: a conta que ficou no Contas a pagar
+  const produtos = c.tipo !== 'despesa' && !um(c.conta) ? itens.filter((i) => i.insumo_id) : [];
+  const contas = produtos.length
+    ? somarContas(produtos.map((i) => ({ conta: contasEstoque.find((x) => x.codigo === codigoEstoque(um(i.insumo)?.categoria)) ?? null, valor: Number(i.custo_total ?? i.valor_total ?? 0) })))
+    : somarContas(parcelas.filter((p) => p.situacao !== 'cancelado').map((p) => ({ conta: contaDoTitulo({ ...p, compra: c }), valor: Number(p.valor) })));
   const ligada = (x: any, rotulo: string) => (
     <Pressable key={x.id} onPress={() => navegacao.push('CompraDetalhe', { id: x.id })} style={({ pressed }) => [estilos.item, pressed && { opacity: 0.8 }]} accessibilityRole="button">
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
@@ -207,7 +219,12 @@ export default function CompraDetalhe() {
       )}
 
       <Secao titulo="Classificação" />
-      {c.tipo === 'despesa' ? <Dado rotulo="Tipo de despesa" valor={um(c.tipo_desp)?.nome ?? um(c.conta)?.nome} /> : <Dado rotulo="Classificação" valor={um(c.conta)?.nome ?? 'Automática, pelos produtos'} />}
+      {c.tipo === 'despesa' ? <Dado rotulo="Tipo de despesa" valor={um(c.tipo_desp)?.nome ?? um(c.conta)?.nome} /> : null}
+      {contas.length > 1 ? (
+        contas.map((x) => <Dado key={x.codigo} rotulo={textoConta(x)!} valor={formatarMoeda(x.valor)} />)
+      ) : (
+        <Dado rotulo="Conta contábil" valor={textoConta(contas[0]) ?? textoConta(c.conta) ?? 'Automática, pelos produtos'} />
+      )}
       {(c.rateio as any[]).length === 0 ? (
         <Dado rotulo="Centros de custo" valor={null} />
       ) : (

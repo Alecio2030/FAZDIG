@@ -11,6 +11,7 @@ import { formatarMoeda, formatarNumero, formatarQtd } from '../../lib/formatos';
 import { ICONE_ATIVIDADE, custoItem, mediosAtuais, textoDoseAplicada, tituloAtividade } from '../../lib/atividades';
 import { custoOperacao } from '../../lib/maoObra';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
+import { contasDaAtividade, textoConta, type ContaValor } from '../../lib/contasFato';
 import { cores, tam } from '../../tema';
 
 const VAZIO = '–';
@@ -22,6 +23,7 @@ export default function AtividadeDetalhe() {
   const { params } = useRoute<RouteProp<PilhaParams, 'AtividadeDetalhe'>>();
   const [d, setD] = useState<any>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [contas, setContas] = useState<ContaValor[]>([]);
 
   useLayoutEffect(() => {
     navegacao.setOptions({ title: d ? `Atividade nº ${d.a.numero}` : 'Atividade' });
@@ -45,6 +47,7 @@ export default function AtividadeDetalhe() {
           ]);
           const semCusto = itens.filter((i) => i.custo_unitario == null).map((i) => i.insumo_id);
           const movs = semCusto.length ? await consulta<any[]>(supabase.from('estoque_movimentos').select('insumo_id, tipo, quantidade, valor_unitario, data').eq('fazenda_id', a.fazenda_id).eq('tipo', 'entrada').in('insumo_id', semCusto)) : [];
+          contasDaAtividade(params.id).then(setContas).catch(() => setContas([]));
           setD({ a, areas, itens, ops, medios: mediosAtuais(movs) });
         } catch (e) {
           setErro(traduzirErro(e));
@@ -148,6 +151,15 @@ export default function AtividadeDetalhe() {
           {itens.some((i: any) => i.baixou && Number(i.quantidade_estoque) - Number(i.retornado ?? 0) > 0.00001) && (
             <Botao titulo="↩  Retorno ao estoque (o que sobrou)" tipo="secundario" onPress={() => navegacao.push('AtividadeForm', { aba: 'retorno', numeroRetorno: a.numero })} />
           )}
+        </>
+      )}
+
+      {contas.length > 0 && (
+        <>
+          <Secao titulo="Classificação" />
+          {contas.map((x) => (
+            <Dado key={x.codigo} rotulo={textoConta(x)!} valor={formatarMoeda(x.valor)} />
+          ))}
         </>
       )}
 

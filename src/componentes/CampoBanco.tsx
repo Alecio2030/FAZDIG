@@ -172,7 +172,7 @@ export default function CampoBanco({ valor, aoMudar, cadastrados, erro }: Props)
         escolhido ? (
           <Text style={estilos.ok}>Banco cadastrado: {rotuloBanco(escolhido)}{semAgenciaTexto(escolhido, valor)}</Text>
         ) : (
-          <Text style={estilos.nota}>Banco/agência novo: ao gravar, entra em Cadastros › Pessoas › Banco e aparece aqui nas próximas vezes.</Text>
+          <Text style={estilos.nota}>Banco/agência novo: ao gravar, entra em Mais › EMPRESAS e PESSOAS › Banco e aparece aqui nas próximas vezes.</Text>
         )
       ) : null}
     </View>

@@ -1,6 +1,6 @@
-// V143: as 3 últimas compras de cada produto (Consulta do estoque) e os 3 últimos fornecimentos
-// de cada fornecedor (Consulta de Pessoas). Os dados vêm das funções do banco
-// ultimas_compras_insumos e ultimos_fornecimentos, que respeitam os acessos de quem consulta.
+// V143: as 3 últimas compras de cada produto (Consulta do estoque), pela função do banco
+// ultimas_compras_insumos, que respeita os acessos de quem consulta.
+// V284: o que cada fornecedor vendeu saiu da consulta de pessoas (componentes/FornecedoresInsumos).
 import { supabase } from './supabase';
 import { doBanco } from './datas';
 import { formatarMoeda, formatarQtd } from './formatos';
@@ -22,29 +22,6 @@ export type CompraDoProduto = {
   situacao: string;
 };
 
-export type ItemFornecido = {
-  produto: string;
-  codigo: number | null;
-  quantidade: number | null;
-  unidade: string | null;
-  conteudo_embalagem: number | null;
-  conteudo_medida: string | null;
-  valor_unitario: number | null;
-  custo_unitario: number | null;
-};
-
-export type Fornecimento = {
-  pessoa_id: string;
-  compra_id: string;
-  numero: number | null;
-  data: string;
-  fazenda_id: string | null;
-  numero_documento: string | null;
-  valor_total: number | null;
-  prazo: string | null;
-  itens: ItemFornecido[];
-};
-
 const agrupar = <T extends Record<string, any>>(l: T[], chave: keyof T) =>
   l.reduce<Record<string, T[]>>((m, x) => {
     const k = String(x[chave]);
@@ -58,14 +35,6 @@ export async function ultimasComprasDosProdutos(ids: string[]): Promise<Record<s
   const { data, error } = await supabase.rpc('ultimas_compras_insumos', { p_insumos: ids, p_qtd: 3 });
   if (error || !data) return {};
   return agrupar(data as CompraDoProduto[], 'insumo_id');
-}
-
-/** pessoa_id -> até 3 compras feitas a ele, da mais nova para a mais antiga, com os itens. */
-export async function ultimosFornecimentos(ids: string[]): Promise<Record<string, Fornecimento[]>> {
-  if (!ids.length) return {};
-  const { data, error } = await supabase.rpc('ultimos_fornecimentos', { p_pessoas: ids, p_qtd: 3 });
-  if (error || !data) return {};
-  return agrupar(data as Fornecimento[], 'pessoa_id');
 }
 
 /** "10 Sacos (25 kg)" */
@@ -98,22 +67,4 @@ export function linhaCompraDoProduto(c: CompraDoProduto, medida: string | null, 
   ]
     .filter(Boolean)
     .join(' · ');
-}
-
-/** Linhas de um fornecimento: cabeçalho da compra e um item por linha. */
-export function linhasFornecimento(f: Fornecimento, unidadeDaCompra?: string): string[] {
-  const cab = [
-    `• ${doBanco(f.data)}`,
-    f.numero ? `Compra nº ${f.numero}` : null,
-    f.numero_documento ? `Nota ${f.numero_documento}` : null,
-    f.prazo ? `Prazo: ${f.prazo}` : 'Prazo não informado',
-    unidadeDaCompra,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  const itens = (f.itens ?? []).map(
-    (i) =>
-      `    ${i.codigo != null ? `[${i.codigo}] ` : ''}${i.produto} · ${textoQuantidade(i.quantidade, i.unidade, i.conteudo_embalagem, i.conteudo_medida)} · ${textoPreco(i.valor_unitario, i.custo_unitario, i.unidade)}`,
-  );
-  return [cab, ...(itens.length ? itens : ['    (sem itens)'])];
 }

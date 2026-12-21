@@ -9,6 +9,7 @@ import Aviso from '../../componentes/Aviso';
 import Secao from '../../componentes/Secao';
 import { useSessao } from '../../contexto/SessaoContext';
 import Escolha from '../../componentes/Escolha';
+import FornecedoresInsumos from '../../componentes/FornecedoresInsumos';
 import { ADM, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade, TODAS } from '../../lib/unidades';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { doBanco } from '../../lib/datas';
@@ -23,6 +24,16 @@ type Relacao = 'completar' | 'ultimas' | 'minimo';
 
 /** Consulta de compras: pelo nº da compra, nº da nota ou fornecedor; ou as relações. Só mostra. */
 export default function ConsultaCompras() {
+  const [ver, setVer] = useState<string[]>(['compras']);
+  return (
+    <>
+      <Escolha opcoes={[{ valor: 'compras', rotulo: 'Compras (notas)' }, { valor: 'fornecedores', rotulo: 'Fornecedores × insumos' }]} valor={ver} aoMudar={setVer} />
+      {ver[0] === 'fornecedores' ? <FornecedoresInsumos abreCompra /> : <Notas />}
+    </>
+  );
+}
+
+function Notas() {
   const navegacao = useNavigation<NavPilha>();
   const { fazendaAtiva, fazendas, modoAdm } = useSessao();
   const fid = fazendaAtiva?.id;

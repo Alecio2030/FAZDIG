@@ -92,7 +92,7 @@ export default function PessoaForm() {
   const muda = <K extends keyof Form>(campo: K, valor: Form[K]) => setF((atual) => ({ ...atual, [campo]: valor }));
 
   useLayoutEffect(() => {
-    navegacao.setOptions({ title: id ? (eBanco ? 'Editar banco' : 'Editar pessoa') : 'Pessoas' });
+    navegacao.setOptions({ title: id ? (eBanco ? 'Editar banco' : 'Editar cadastro') : 'EMPRESAS e PESSOAS' });
   }, [navegacao, id, eBanco]);
 
   useEffect(() => {

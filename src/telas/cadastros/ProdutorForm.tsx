@@ -121,7 +121,7 @@ export default function ProdutorForm() {
         const mesma = await consulta<any[]>(q.limit(1));
         if (mesma.length) {
           setSalvando(false);
-          setErros({ serie: `A Série ${serie} já é de ${mesma[0].nome} (Mais › Pessoas).` });
+          setErros({ serie: `A Série ${serie} já é de ${mesma[0].nome} (Mais › EMPRESAS e PESSOAS).` });
           return setErro('Série Alfabética repetida.');
         }
         const dadosCriador = {

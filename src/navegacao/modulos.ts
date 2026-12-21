@@ -97,7 +97,7 @@ export const MODULOS: Record<ChaveModulo, { titulo: string; funcoes: Funcao[] }>
     funcoes: [
       { chave: 'agenda', titulo: 'Agenda', descricao: 'Do Produtor, das Fazendas e do Escritório: participantes, envio de tarefas e obrigações automáticas', icone: 'calendar-outline', tela: { rota: 'Agenda' } },
       { chave: 'app_campo', titulo: 'App de Campo', descricao: 'O app do celular para o campo (contagem, vistoria, trato, sanidade, nascimento...): funciona sem sinal', icone: 'phone-portrait-outline', tela: { rota: 'ModoVaqueiro' } },
-      { chave: 'pessoas', titulo: 'Pessoas', descricao: 'Clientes, fornecedores, funcionários e parceiros', icone: 'people-outline', tela: { rota: 'PessoaForm', params: {} } },
+      { chave: 'pessoas', titulo: 'EMPRESAS e PESSOAS', descricao: 'Clientes, fornecedores, funcionários, parceiros e bancos', icone: 'people-outline', tela: { rota: 'PessoaForm', params: {} } },
       { chave: 'fazendas', titulo: 'Fazendas e Particular', descricao: 'Dados das fazendas, do produtor e o Particular dos sócios', icone: 'home-outline', tela: { rota: 'FazendaForm', params: {} } },
       { chave: 'compras', titulo: 'Compras', descricao: 'Produtos (estoque) e despesas sem estoque: custo, centro de custo e contas a pagar', soFinanceiro: true, icone: 'cart-outline', tela: { rota: 'CompraForm', params: {} } },
       { chave: 'despesas_classificar', titulo: 'Despesas a classificar', descricao: 'Recibo, Pix, boleto ou anotação sem nota fiscal, por foto: a IA lê e classifica; o que não souber vai para Outros a Classificar (999). Vai para Contas a pagar ou a receber', soFinanceiro: true, icone: 'camera-outline', tela: { rota: 'DespesasClassificar' } },

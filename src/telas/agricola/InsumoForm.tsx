@@ -20,6 +20,7 @@ import DepsAnimal from '../../componentes/DepsAnimal';
 import { DEPS_SEMEN, gravarDepsDe, lerDepsDe, validarDeps, type ValoresDep } from '../../lib/deps';
 import { formatarMoeda, lerNumero, numeroParaCampo } from '../../lib/formatos';
 import ConsultaInsumos from './ConsultaInsumos';
+import FornecedoresInsumos from '../../componentes/FornecedoresInsumos';
 import { useSessao } from '../../contexto/SessaoContext';
 import { supabase, traduzirErro } from '../../lib/supabase';
 import {
@@ -48,6 +49,7 @@ export default function InsumoForm() {
   const opcoesCategoria = grupo === 'veterinario' ? CATEGORIAS_INSUMO.filter((c) => CATEGORIAS_VETERINARIAS.includes(c.valor)) : CATEGORIAS_INSUMO;
 
   const [aba, setAba] = useState<Aba>(params?.aba ?? 'cadastrar');
+  const [verConsulta, setVerConsulta] = useState<string[]>(['cadastro']); // V284: dados do cadastro | quem vendeu
   const [nome, setNome] = useState('');
   const [categoria, setCategoria] = useState<string[]>(grupo === 'veterinario' ? ['medicamento'] : []);
   const [un, setUn] = useState<Unidades>(() => {
@@ -317,7 +319,8 @@ export default function InsumoForm() {
     return (
       <Tela>
         {abas}
-        <ConsultaInsumos grupo={grupo} />
+        <Escolha opcoes={[{ valor: 'cadastro', rotulo: 'Dados do cadastro' }, { valor: 'fornecedores', rotulo: 'Fornecedores × insumos' }]} valor={verConsulta} aoMudar={setVerConsulta} />
+        {verConsulta[0] === 'fornecedores' ? <FornecedoresInsumos inicio="insumo" categorias={grupo === 'veterinario' ? CATEGORIAS_VETERINARIAS : undefined} /> : <ConsultaInsumos grupo={grupo} />}
       </Tela>
     );
   }

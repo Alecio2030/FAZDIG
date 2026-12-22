@@ -464,6 +464,22 @@ export default function TituloForm() {
     } else if (!id) {
       p.parcelas = juntarParcelas(parcelas, interm);
     }
+    // V293: mostra o que vai ser gravado e pergunta se está certo
+    const { data: quem } = pessoaId ? await supabase.from('pessoas').select('nome').eq('id', pessoaId).single() : { data: null };
+    const nParcelas = !id && !continua ? parcelas.length + interm.length : 1;
+    const certo = await perguntar(
+      'O lançamento está certo?',
+      [
+        quem?.nome ?? (tx.receber ? 'Sem cliente informado' : 'Sem fornecedor informado'),
+        `${descricao.trim()}${documento.trim() ? ` · doc. ${documento.trim()}` : ''}`,
+        `Valor: ${formatarMoeda(total)}${nParcelas > 1 ? ` em ${nParcelas} parcelas` : continua && !id ? ' por mês' : ''}`,
+        `${nParcelas > 1 || (continua && !id) ? '1º vencimento' : 'Vencimento'}: ${primeiro}`,
+        nomeUnidade(travado ? tit.fazenda_id ?? null : idUnidade(unidade), fazendas),
+      ].filter(Boolean).join('\n'),
+      'Está certo',
+      'Corrigir',
+    );
+    if (!certo) return;
     setSalvando(true);
     const { data: r, error } = await supabase.rpc('salvar_titulo', { p });
     setSalvando(false);

@@ -6,7 +6,7 @@ import Botao from '../../componentes/Botao';
 import Linha from '../../componentes/Linha';
 import Lista from '../../componentes/Lista';
 import Aviso from '../../componentes/Aviso';
-import Secao from '../../componentes/Secao';
+import TotaisTitulos from '../../componentes/TotaisTitulos';
 import TitulosAgrupados, { ResultadoBusca } from '../../componentes/TitulosAgrupados';
 import { useSessao } from '../../contexto/SessaoContext';
 import Escolha from '../../componentes/Escolha';
@@ -22,7 +22,7 @@ import { CAMPOS_TITULO, cabecalhoTitulo, saldoTitulo, textosTitulo, um, type Tip
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
-/** Aba Pagar: o que vence (vencidos e próximos 30 dias), a busca e, para o Master, os pagamentos a confirmar. Tocando, abre a baixa. */
+/** Aba Pagar: o que vence hoje e nos próximos 7 dias (V293; o resto por vencimento ou credor), a busca e, para o Master, os pagamentos a confirmar. Tocando, abre a baixa. */
 export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) {
   const tx = textosTitulo(tipo);
   const navegacao = useNavigation<NavPilha>();
@@ -36,11 +36,10 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   const [achados, setAchados] = useState<Titulo[] | null>(null);
   const [abertos, setAbertos] = useState<Titulo[] | null>(null);
   const [pendentes, setPendentes] = useState<any[]>([]);
-  const [todos, setTodos] = useState(false);
+  const [ver, setVer] = useState<string[]>(['semana']);
   const [erro, setErro] = useState<string | null>(null);
   const termo = limparBusca(busca);
   const hoje = hojeBanco();
-  const limite = somarDias(hoje, 30);
 
   useFocusEffect(
     useCallback(() => {
@@ -96,8 +95,6 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   const vencidos = (abertos ?? []).filter((t) => t.data_vencimento < hoje);
   const deHoje = (abertos ?? []).filter((t) => t.data_vencimento === hoje);
   const semana = (abertos ?? []).filter((t) => t.data_vencimento > hoje && t.data_vencimento <= somarDias(hoje, 7));
-  const mes = (abertos ?? []).filter((t) => t.data_vencimento > somarDias(hoje, 7) && t.data_vencimento <= limite);
-  const depois = (abertos ?? []).filter((t) => t.data_vencimento > limite);
 
   return (
     <>
@@ -135,32 +132,44 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
               </Lista>
             </View>
           )}
-          <View style={estilos.resumo}>
-            <View style={{ flex: 1 }}>
-              <Text style={estilos.resumoRotulo}>Vencido</Text>
-              <Text style={[estilos.resumoValor, vencidos.length > 0 && { color: cores.erro }]}>{formatarMoeda(soma(vencidos))}</Text>
-            </View>
-            <View style={{ flex: 1, alignItems: 'center' }}>
-              <Text style={estilos.resumoRotulo}>A vencer</Text>
-              <Text style={estilos.resumoValor}>{formatarMoeda(soma([...deHoje, ...semana, ...mes, ...depois]))}</Text>
-              <Text style={estilos.resumoRotulo}>{formatarMoeda(soma([...deHoje, ...semana, ...mes]))} em 30 dias</Text>
-            </View>
-            <View style={{ flex: 1, alignItems: 'flex-end' }}>
-              <Text style={estilos.resumoRotulo}>Total em aberto</Text>
-              <Text style={[estilos.resumoValor, { color: cores.primariaEscura }]}>{formatarMoeda(soma(abertos))}</Text>
-            </View>
-          </View>
-          {abertos.length === 0 && <Text style={estilos.dica}>Nenhuma conta em aberto.</Text>}
-          {abertos.length > 0 && <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linha} />}
-          {abertos.length > 0 && <Secao titulo="Todas as contas em aberto" />}
-          {abertos.length > 0 && <Botao titulo={`Imprimir todas as contas em aberto (${abertos.length})`} tipo="secundario" onPress={() => imprimirTitulos('Todas as contas em aberto', abertos, tipo)} />}
-          {grupo('Vencidos', vencidos, cores.erro)}
-          {grupo('Vencem hoje', deHoje, cores.cafe)}
-          {grupo('Próximos 7 dias', semana)}
-          {grupo('De 8 a 30 dias', mes)}
-          {todos
-            ? grupo('Depois de 30 dias', depois)
-            : depois.length > 0 && <Botao titulo={`Ver também depois de 30 dias (${depois.length} · ${formatarMoeda(soma(depois))})`} tipo="secundario" onPress={() => setTodos(true)} />}
+          <TotaisTitulos
+            linhas={[
+              { rotulo: 'Vencido', valor: soma(vencidos), detalhe: vencidos.length ? `${vencidos.length} ${vencidos.length === 1 ? 'título' : 'títulos'}` : undefined, alerta: true },
+              { rotulo: 'Hoje e mais 7 dias', valor: soma([...deHoje, ...semana]), detalhe: `${deHoje.length + semana.length} ${deHoje.length + semana.length === 1 ? 'título' : 'títulos'}` },
+              { rotulo: 'Total em aberto', valor: soma(abertos), forte: true },
+            ]}
+          />
+          {abertos.length === 0 ? (
+            <Text style={estilos.dica}>Nenhuma conta em aberto.</Text>
+          ) : (
+            <>
+              {/* V293: abre só com o que vence hoje e nos próximos 7 dias; o resto, só pedindo */}
+              <Escolha
+                rotulo="Mostrar"
+                opcoes={[
+                  { valor: 'semana', rotulo: 'Hoje e mais 7 dias' },
+                  ...(vencidos.length ? [{ valor: 'vencidos', rotulo: `Vencidas (${vencidos.length})` }] : []),
+                  { valor: 'mais', rotulo: tipo === 'receber' ? 'Por vencimento ou cliente' : 'Por vencimento ou credor' },
+                ]}
+                valor={ver}
+                aoMudar={(v) => v[0] && setVer(v)}
+              />
+              {ver[0] === 'semana' && (
+                <>
+                  {grupo('Vencem hoje', deHoje, cores.cafe)}
+                  {grupo('Próximos 7 dias', semana)}
+                  {!deHoje.length && !semana.length && <Text style={estilos.dica}>Nada vence hoje nem nos próximos 7 dias.</Text>}
+                </>
+              )}
+              {ver[0] === 'vencidos' && (vencidos.length ? grupo('Vencidas', vencidos, cores.erro) : <Text style={estilos.dica}>Nenhuma conta vencida.</Text>)}
+              {ver[0] === 'mais' && (
+                <>
+                  <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linha} dias={30} />
+                  <Botao titulo={`Imprimir tudo em aberto (${abertos.length})`} tipo="secundario" onPress={() => imprimirTitulos('Todas as contas em aberto', abertos, tipo)} />
+                </>
+              )}
+            </>
+          )}
           <Text style={estilos.nota}>
             {tipo === 'pagar'
               ? 'Toque no título para pagar: Pix, boleto, débito em conta ou cartão de crédito. No Pix e no boleto o sistema copia o código e abre o app do banco; no cartão, o título vai para a fatura. Depois, a baixa com o comprovante.'
@@ -179,12 +188,6 @@ const estilos = StyleSheet.create({
   grupoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   grupoTitulo: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
   grupoTotal: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
-  resumo: { flexDirection: 'row', backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 12, gap: 12 },
-  resumoRotulo: { fontSize: tam.pequeno, color: cores.textoSuave, fontWeight: '600' },
-  resumoValor: { fontSize: tam.texto + 1, fontWeight: '800', color: cores.texto },
   pendentes: { backgroundColor: '#FFF6E0', borderRadius: tam.raio, borderWidth: 1, borderColor: '#E0A800', padding: 12, gap: 8 },
-  periodoResumo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 12 },
-  periodoTexto: { flex: 1, fontSize: tam.pequeno + 1, color: cores.textoSuave, fontWeight: '600' },
-  periodoValor: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.primariaEscura },
   pendTitulo: { fontSize: tam.texto, fontWeight: '800', color: cores.cafe },
 });

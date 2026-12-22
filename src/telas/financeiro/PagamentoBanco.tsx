@@ -10,6 +10,7 @@ import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
 import { useSessao } from '../../contexto/SessaoContext';
+import { perguntar } from '../../lib/perguntar';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBanco, hojeBR, paraBanco } from '../../lib/datas';
 import { BANDEIRAS, nomeCartao, vencimentoFatura, type Cartao } from '../../lib/cartoes';
@@ -252,6 +253,7 @@ export default function PagamentoBanco() {
     setAviso(null);
     if (!cartaoSel[0]) return setErro('Escolha o cartão.');
     if (!dataValida(dataCartao)) return setErro('Informe a data em que passou no cartão.');
+    if (!(await perguntar('Passar no cartão: está certo?', `${t.descricao ?? 'Título'} · nº ${t.numero}\nValor: ${formatarMoeda(aPagar)}\nData: ${dataCartao}`, 'Está certo', 'Corrigir'))) return;
     setTrabalhando(true);
     const { data, error } = await supabase.rpc('titulo_no_cartao', { p: { lancamento_id: t.id, cartao_id: cartaoSel[0], data: paraBanco(dataCartao) } });
     setTrabalhando(false);
@@ -276,6 +278,7 @@ export default function PagamentoBanco() {
     setAviso(null);
     if (!contaFatura) return setErro('Escolha a conta de onde saiu o dinheiro da fatura.');
     if (!dataValida(dataFatura) || paraBanco(dataFatura)! > hojeBanco()) return setErro('Informe a data do pagamento da fatura (não pode ser futura).');
+    if (!(await perguntar('O pagamento da fatura está certo?', `Fatura que vence em ${doBanco(t.data_vencimento)}\nTotal: ${formatarMoeda(totalFatura)}\nPago em ${dataFatura}`, 'Está certo', 'Corrigir'))) return;
     setTrabalhando(true);
     const { data, error } = await supabase.rpc('pagar_fatura_cartao', { p: { cartao_id: t.cartao_id, vencimento: t.data_vencimento, conta_bancaria_id: contaFatura, data: paraBanco(dataFatura) } });
     setTrabalhando(false);

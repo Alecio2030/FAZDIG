@@ -7,8 +7,10 @@ import CampoData from './CampoData';
 import Escolha from './Escolha';
 import Lista from './Lista';
 import Secao from './Secao';
-import { dataValida, hojeBR, hojeBanco, paraBanco } from '../lib/datas';
+import TotaisTitulos from './TotaisTitulos';
+import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../lib/datas';
 import { formatarMoeda } from '../lib/formatos';
+import { somarDias } from '../lib/reproducao';
 import { limparBusca } from '../lib/useBusca';
 import { origemTitulo, saldoTitulo, um, type TipoTitulo, type Titulo } from '../lib/titulos';
 import { imprimirTitulos } from '../lib/imprimir';
@@ -23,11 +25,12 @@ type Grupo = { chave: string; nome: string; detalhe: string; titulos: Titulo[]; 
  *  - por fornecedor (ou cliente): todos com o total em aberto, o maior primeiro; tocando, abre os títulos dele,
  *  - por tipo: pela natureza da despesa (ou receita), com a origem (compra, financiamento...) em cada título.
  */
-export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Titulo[] | null; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode }) {
+export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0 }: { abertos: Titulo[] | null; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode; /** V293: o período abre de hoje até tantos dias */ dias?: number }) {
+  const ateInicial = doBanco(somarDias(hojeBanco(), dias));
   const receber = tipo === 'receber';
   const [modo, setModo] = useState<string[]>(['periodo']);
   const [de, setDe] = useState(hojeBR());
-  const [ate, setAte] = useState(hojeBR());
+  const [ate, setAte] = useState(ateInicial);
   const [filtro, setFiltro] = useState('');
   // V234: período (vencimento) também na visão por fornecedor/cliente e por tipo; em branco = todos
   const [gDe, setGDe] = useState('');
@@ -84,13 +87,13 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
             <CampoData rotulo="Até" valor={ate} aoMudar={setAte} />
           </View>
         </View>
-        {(de !== hojeBR() || ate !== hojeBR()) && (
+        {(de !== hojeBR() || ate !== ateInicial) && (
           <Botao
-            titulo="Voltar para hoje"
+            titulo={dias ? `Voltar para os próximos ${dias} dias` : 'Voltar para hoje'}
             tipo="secundario"
             onPress={() => {
               setDe(hojeBR());
-              setAte(hojeBR());
+              setAte(ateInicial);
             }}
           />
         )}
@@ -174,20 +177,14 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
               {ab && (
                 <>
                   {/* V233: no início da relação, o total dos títulos dele: vencidos, a vencer e total */}
-                  <View style={estilos.totais}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={estilos.totRotulo}>Vencidos</Text>
-                      <Text style={[estilos.totValor, g.vencido > 0 && { color: cores.erro }]}>{formatarMoeda(g.vencido)}</Text>
-                    </View>
-                    <View style={{ flex: 1, alignItems: 'center' }}>
-                      <Text style={estilos.totRotulo}>A vencer</Text>
-                      <Text style={estilos.totValor}>{formatarMoeda(g.total - g.vencido)}</Text>
-                    </View>
-                    <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                      <Text style={estilos.totRotulo}>Total ({g.titulos.length})</Text>
-                      <Text style={[estilos.totValor, { color: cores.primariaEscura }]}>{formatarMoeda(g.total)}</Text>
-                    </View>
-                  </View>
+                  <TotaisTitulos
+                    destaque
+                    linhas={[
+                      { rotulo: 'Vencidos', valor: g.vencido, alerta: true },
+                      { rotulo: 'A vencer', valor: g.total - g.vencido },
+                      { rotulo: `Total (${g.titulos.length})`, valor: g.total, forte: true },
+                    ]}
+                  />
                   <Lista>{g.titulos.map(linha)}</Lista>
                   <Botao titulo={`Imprimir: ${g.nome}`} tipo="secundario" onPress={() => imprimirTitulos(g.nome, g.titulos, tipo, textoPeriodo())} />
                 </>
@@ -223,7 +220,7 @@ export default function TitulosAgrupados({ abertos, tipo, linha }: { abertos: Ti
       <Escolha
         rotulo="Ver"
         opcoes={[
-          { valor: 'periodo', rotulo: 'Por período' },
+          { valor: 'periodo', rotulo: 'Por vencimento' },
           { valor: 'pessoa', rotulo: receber ? 'Por cliente' : 'Por fornecedor' },
           { valor: 'tipo', rotulo: 'Por tipo' },
         ]}
@@ -251,9 +248,6 @@ const estilos = StyleSheet.create({
   grupoTopo: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 10 },
   grupoNome: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
   grupoDetalhe: { fontSize: tam.pequeno, color: cores.textoSuave },
-  totais: { flexDirection: 'row', gap: 8, backgroundColor: '#F4F8F1', borderRadius: tam.raio, borderWidth: 1, borderColor: cores.primaria, padding: 10 },
-  totRotulo: { fontSize: tam.pequeno, color: cores.textoSuave, fontWeight: '600' },
-  totValor: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
   grupoTotal: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
 });
 
@@ -297,20 +291,14 @@ export function ResultadoBusca({ achados, tipo, linha, rotulo }: { achados: Titu
       ) : (
         <Text style={estilos.nota}>Sem datas: todos os vencimentos.</Text>
       )}
-      <View style={estilos.totais}>
-        <View style={{ flex: 1 }}>
-          <Text style={estilos.totRotulo}>Vencidos</Text>
-          <Text style={[estilos.totValor, vencido > 0 && { color: cores.erro }]}>{formatarMoeda(vencido)}</Text>
-        </View>
-        <View style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={estilos.totRotulo}>A vencer</Text>
-          <Text style={estilos.totValor}>{formatarMoeda(total - vencido)}</Text>
-        </View>
-        <View style={{ flex: 1, alignItems: 'flex-end' }}>
-          <Text style={estilos.totRotulo}>Total em aberto ({abertos.length})</Text>
-          <Text style={[estilos.totValor, { color: cores.primariaEscura }]}>{formatarMoeda(total)}</Text>
-        </View>
-      </View>
+      <TotaisTitulos
+        destaque
+        linhas={[
+          { rotulo: 'Vencidos', valor: vencido, alerta: true },
+          { rotulo: 'A vencer', valor: total - vencido },
+          { rotulo: `Total em aberto (${abertos.length})`, valor: total, forte: true },
+        ]}
+      />
       {pago > 0 && (
         <Text style={estilos.nota}>
           Já {tipo === 'receber' ? 'recebido' : 'pago'} nestes títulos: {formatarMoeda(pago)}

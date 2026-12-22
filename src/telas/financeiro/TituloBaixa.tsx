@@ -15,6 +15,7 @@ import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { eDono } from '../../lib/acessos';
 import { dataValida, doBanco, hojeBanco, hojeBR, paraBanco } from '../../lib/datas';
 import { formatarMoeda, lerNumero, moedaParaCampo } from '../../lib/formatos';
+import { perguntar } from '../../lib/perguntar';
 import { codigoBarras } from '../../lib/notaFiscal';
 import { abrirFotoDocumento } from '../../lib/documentos';
 import { ROTULO_BAIXA, encargosAtraso, r2, saldoTitulo, textoParcela, textoPrazo, textosTitulo, um } from '../../lib/titulos';
@@ -175,6 +176,21 @@ export default function TituloBaixa() {
     setErros(e);
     const lista = Object.values(e);
     if (lista.length) return setErro(lista.length === 1 ? lista[0] : `Falta corrigir:\n• ${lista.join('\n• ')}`);
+    // V293: mostra o que vai ser gravado e pergunta se está certo
+    const { data: conta } = await supabase.from('contas_bancarias').select('nome').eq('id', bancoId).single();
+    const certo = await perguntar(
+      tx.receber ? 'O recebimento está certo?' : 'O pagamento está certo?',
+      [
+        `${um(t.pessoa)?.nome ?? t.descricao ?? 'Título'} · título nº ${t.numero}`,
+        `${tx.Pago} em ${data}: ${formatarMoeda(totalPago)}`,
+        n(juros) || n(multa) || n(desconto) ? `Do título ${formatarMoeda(princ)}${n(juros) ? `, juros ${formatarMoeda(n(juros))}` : ''}${n(multa) ? `, multa ${formatarMoeda(n(multa))}` : ''}${n(desconto) ? `, desconto ${formatarMoeda(n(desconto))}` : ''}` : null,
+        `${tx.receber ? 'Entrou em' : 'Saiu de'}: ${conta?.nome ?? 'conta escolhida'}`,
+        parcial ? `Fica saldo de ${formatarMoeda(r2(saldo - princ))}` : null,
+      ].filter(Boolean).join('\n'),
+      'Está certo',
+      'Corrigir',
+    );
+    if (!certo) return;
     setSalvando(true);
     const { data: r, error } = await supabase.rpc('baixar_titulo', {
       p: {
@@ -203,6 +219,7 @@ export default function TituloBaixa() {
   async function confirmar(b: any, aceitar: boolean) {
     setErro(null);
     setAviso(null);
+    if (aceitar && !(await perguntar(`O ${tx.pagamento} está certo?`, `${um(t.pessoa)?.nome ?? t.descricao ?? 'Título'} · título nº ${t.numero}\n${tx.Pago} em ${doBanco(b.data)}: ${formatarMoeda(Number(b.valor_pago))}${um(b.banco)?.nome ? `\n${tx.receber ? 'Entrou em' : 'Saiu de'}: ${um(b.banco).nome}` : ''}`, 'Está certo', 'Voltar'))) return;
     const { error } = await supabase.rpc('confirmar_baixa', { p_id: b.id, p_aceitar: aceitar, p_motivo: aceitar ? null : motivo });
     if (error) return setErro(traduzirErro(error));
     setAcao(null);
@@ -297,14 +314,14 @@ export default function TituloBaixa() {
           )}
           <CampoData rotulo={`Data do ${tx.pagamento} *`} valor={data} aoMudar={setData} erro={erros.data} />
           <CampoMoeda rotulo={`Valor ${tx.pago} do título (saldo ${formatarMoeda(saldo)}) *`} valor={principal} aoMudar={setPrincipal} erro={erros.principal} />
-          <View style={estilos.linha}>
-            <View style={{ flex: 1 }}>
+          <View style={[estilos.linha, { flexWrap: 'wrap' }]}>
+            <View style={estilos.encargo}>
               <CampoMoeda rotulo="Juros" valor={juros} aoMudar={setJuros} />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={estilos.encargo}>
               <CampoMoeda rotulo="Multa" valor={multa} aoMudar={setMulta} />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={estilos.encargo}>
               <CampoMoeda rotulo="Desconto" valor={desconto} aoMudar={setDesconto} erro={erros.desconto} />
             </View>
           </View>
@@ -404,7 +421,9 @@ export default function TituloBaixa() {
 const estilos = StyleSheet.create({
   cartao: { backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: tam.espaco, gap: 6 },
   descricao: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.texto },
-  entre: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
+  entre: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
+  // cabe 1.000.000,00 no celular
+  encargo: { flexGrow: 1, flexBasis: 140 },
   linha: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   rotulo: { fontSize: tam.pequeno, color: cores.textoSuave, fontWeight: '600' },
   valor: { fontSize: tam.subtitulo, fontWeight: '700', color: cores.texto },

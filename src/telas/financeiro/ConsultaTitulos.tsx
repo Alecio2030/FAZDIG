@@ -8,6 +8,7 @@ import Linha from '../../componentes/Linha';
 import Lista from '../../componentes/Lista';
 import Aviso from '../../componentes/Aviso';
 import Secao from '../../componentes/Secao';
+import TotaisTitulos from '../../componentes/TotaisTitulos';
 import TitulosAgrupados, { ResultadoBusca } from '../../componentes/TitulosAgrupados';
 import { useSessao } from '../../contexto/SessaoContext';
 import Escolha from '../../componentes/Escolha';
@@ -164,20 +165,13 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
     const vencido = abertos.filter((t) => t.data_vencimento < hoje).reduce((s, t) => s + saldoTitulo(t), 0);
     const aVencer = abertos.filter((t) => t.data_vencimento >= hoje).reduce((s, t) => s + saldoTitulo(t), 0);
     return (
-      <View style={estilos.totais}>
-        <View style={{ flex: 1 }}>
-          <Text style={estilos.totRotulo}>Vencido</Text>
-          <Text style={[estilos.totValor, vencido > 0 && { color: cores.erro }]}>{formatarMoeda(vencido)}</Text>
-        </View>
-        <View style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={estilos.totRotulo}>A vencer</Text>
-          <Text style={estilos.totValor}>{formatarMoeda(aVencer)}</Text>
-        </View>
-        <View style={{ flex: 1, alignItems: 'flex-end' }}>
-          <Text style={estilos.totRotulo}>Total em aberto</Text>
-          <Text style={[estilos.totValor, { color: cores.primariaEscura }]}>{formatarMoeda(vencido + aVencer)}</Text>
-        </View>
-      </View>
+      <TotaisTitulos
+        linhas={[
+          { rotulo: 'Vencido', valor: vencido, alerta: true },
+          { rotulo: 'A vencer', valor: aVencer },
+          { rotulo: 'Total em aberto', valor: vencido + aVencer, forte: true },
+        ]}
+      />
     );
   }
 
@@ -342,9 +336,6 @@ const estilos = StyleSheet.create({
   resumo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 12 },
   resumoTexto: { flex: 1, fontSize: tam.pequeno + 1, color: cores.textoSuave, fontWeight: '600' },
   resumoValor: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.primariaEscura },
-  totais: { flexDirection: 'row', backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 12, gap: 8 },
-  totRotulo: { fontSize: tam.pequeno, color: cores.textoSuave, fontWeight: '600' },
-  totValor: { fontSize: tam.texto + 1, fontWeight: '800', color: cores.texto },
   mes: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   mesTexto: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.texto, textTransform: 'capitalize' },
 });

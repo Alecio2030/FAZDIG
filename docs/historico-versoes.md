@@ -4253,3 +4253,8 @@ Banco: nada a rodar nesta versão.
 - Contagem de insumos e de gado, com o estoque do sistema à mostra ou às cegas; digitar na tela ou imprimir.
 - Insumos: acerta o estoque pela contagem, com a diferença no consumo; dá para desfazer.
 - Banco: supabase/historico-sql/V292-banco.sql (rodar ANTES de publicar o app).
+
+## V293 · Contas a pagar e a receber
+- Pagar/Receber lista só hoje e mais 7 dias; vencidas, por vencimento ou por credor quando pedir.
+- Pergunta se está certo antes de gravar o lançamento, o pagamento ou a confirmação.
+- Corrigidos os valores sobrepostos no celular. Não tem mudança no banco.

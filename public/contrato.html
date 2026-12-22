@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- V288: página do parceiro para ler e confirmar o contrato (sem login; o código do contrato vem depois do # no endereço).
+<!-- V288: página do parceiro para ler e confirmar o contrato (sem login: o código vem depois do # no endereço e o parceiro digita o telefone do cadastro).
      A chave abaixo é a pública do app (src/config.ts); o banco só entrega o contrato daquele código. -->
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
 <title>Contrato de parceria</title><link rel="icon" href="/icone-192.png">
@@ -28,22 +28,29 @@ function folha(t){var f=el('div','folha'),tit=false,tab=null;t.replace(/\r/g,'')
 function confirmado(c){return el('div','quadro ok','Contrato confirmado por '+c.confirmado_nome+' em '+quando(c.confirmado_em)+'.')}
 function imprimir(){var b=el('button','s nao','Imprimir ou salvar em PDF');b.onclick=function(){print()};return b}
 if(!/^[0-9a-f]{64}$/.test(T))return aviso('Link incompleto. Abra o link inteiro que a fazenda mandou.');
-rpc('contrato_publico',{p_token:T}).then(function(c){
+var TEL='';
+function entrada(){m.textContent='';var q=el('div','quadro');q.appendChild(el('h1','','Contrato de parceria'));q.appendChild(el('p','','Para abrir, digite o seu telefone com DDD, o mesmo que está no cadastro da fazenda.'));
+ var l=el('label','','Telefone com DDD');l.htmlFor='t';var i=el('input');i.type='text';i.id='t';i.inputMode='tel';i.autocomplete='tel';var b=el('button','','Abrir o contrato'),e=el('div','erro');e.setAttribute('role','alert');
+ [l,i,b,e].forEach(function(x){q.appendChild(x)});m.appendChild(q);
+ b.onclick=function(){e.textContent='';b.disabled=true;rpc('contrato_publico',{p_token:T,p_telefone:i.value}).then(function(c){if(c&&c.erro){e.textContent=c.erro;b.disabled=false;return}TEL=i.value;mostrar(c)}).catch(function(){e.textContent='Não foi possível abrir agora. Confira a internet e tente de novo.';b.disabled=false})};
+ i.onkeydown=function(ev){if(ev.key==='Enter'&&!b.disabled)b.onclick()}}
+entrada();
+function mostrar(c){
  if(!c)return aviso('Contrato não encontrado. Confira o link com a fazenda.');
- if(c.situacao==='substituido')return aviso('O contrato nº '+c.numero+' foi substituído por uma versão nova. Peça o link novo à fazenda.');
+ if(c.situacao==='substituido')return aviso('Este contrato foi substituído por uma versão nova. Peça o link novo à fazenda.');
  document.title='Contrato '+c.numero;m.textContent='';
  if(c.situacao==='confirmado')m.appendChild(confirmado(c));
  m.appendChild(folha(c.texto));
  if(c.situacao==='confirmado'){m.appendChild(imprimir());return}
  var q=el('div','quadro nao');q.appendChild(el('h2','','Confirmar o contrato nº '+c.numero));
- q.appendChild(el('p','','Leia o contrato inteiro. Ficam registrados o seu nome, o CPF/CNPJ, a data, a hora e o endereço de internet (IP).'));
+ q.appendChild(el('p','','Leia o contrato inteiro. Ficam registrados o seu nome, o CPF/CNPJ, o telefone, a data, a hora e o endereço de internet (IP).'));
  function campo(r,id,ac){var l=el('label','',r);l.htmlFor=id;var i=el('input');i.type='text';i.id=id;i.autocomplete=ac;q.appendChild(l);q.appendChild(i);return i}
  var n=campo('Nome completo','n','name'),d=campo('CPF ou CNPJ','d','off');d.inputMode='numeric';
  var l=el('label','ck'),k=el('input');k.type='checkbox';l.appendChild(k);l.appendChild(el('span','','Li e estou de acordo com o contrato.'));q.appendChild(l);
  var b=el('button','','Confirmar'),e=el('div','erro');e.setAttribute('role','alert');q.appendChild(b);q.appendChild(e);q.appendChild(imprimir());
  b.onclick=function(){e.textContent='';if(!k.checked){e.textContent='Marque que leu e está de acordo.';return}b.disabled=true;
-  rpc('contrato_confirmar',{p_token:T,p_nome:n.value,p_documento:d.value}).then(function(r){q.replaceWith(imprimir());m.insertBefore(confirmado(r),m.firstChild);scrollTo(0,0)}).catch(function(x){e.textContent=x.message;b.disabled=false})};
- m.appendChild(q);
-}).catch(function(){aviso('Não foi possível abrir agora. Confira a internet e tente de novo.')});
+  rpc('contrato_confirmar',{p_token:T,p_telefone:TEL,p_nome:n.value,p_documento:d.value}).then(function(r){if(r.erro)throw new Error(r.erro);q.replaceWith(imprimir());m.insertBefore(confirmado(r),m.firstChild);scrollTo(0,0)}).catch(function(x){e.textContent=x.message;b.disabled=false})};
+ m.appendChild(q);scrollTo(0,0);
+}
 })();
 </script></body></html>

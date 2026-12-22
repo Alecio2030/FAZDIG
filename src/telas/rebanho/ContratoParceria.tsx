@@ -64,6 +64,8 @@ export default function ContratoParceria() {
 
   const atual = contratos.find((c) => c.situacao !== 'substituido') ?? null;
   const antigos = contratos.filter((c) => c.situacao === 'substituido');
+  const telefoneOk = (d.celular ?? '').replace(/\D/g, '').length >= 8;
+  const semTelefone = 'O parceiro está sem telefone no cadastro. Informe o celular dele primeiro: é o número que ele digita para abrir o contrato.';
   const abrirMontagem = montando || !atual;
 
   async function preencher() {
@@ -118,6 +120,7 @@ export default function ContratoParceria() {
   function porEmail() {
     setErro(null);
     if (!atual || !d) return;
+    if (!telefoneOk) return setErro(semTelefone);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setErro('Informe o e-mail do parceiro.');
     abrirEnvio(`mailto:${encodeURIComponent(email.trim()).replace('%40', '@')}?subject=${encodeURIComponent(`Contrato de parceria nº ${atual.numero} - ${d.fazenda}`)}&body=${encodeURIComponent(mensagemContrato(d, atual).replace(/\n/g, '\r\n'))}`);
     setAviso('A mensagem foi aberta no seu programa de e-mail: confira e toque em Enviar lá. Se nada abriu, use "Copiar a mensagem".');
@@ -126,6 +129,7 @@ export default function ContratoParceria() {
   function porWhatsApp() {
     setErro(null);
     if (!atual || !d) return;
+    if (!telefoneOk) return setErro(semTelefone);
     const n = (d.celular ?? '').replace(/\D/g, '');
     abrirEnvio(`https://wa.me/${n.length >= 10 && n.length <= 11 ? `55${n}` : n}?text=${encodeURIComponent(mensagemContrato(d, atual))}`);
     return marcarEnvio(atual, `WhatsApp${d.celular ? ` ${d.celular}` : ''}`);
@@ -133,6 +137,7 @@ export default function ContratoParceria() {
   async function copiar() {
     setErro(null);
     if (!atual || !d) return;
+    if (!telefoneOk) return setErro(semTelefone);
     await Clipboard.setStringAsync(mensagemContrato(d, atual));
     setAviso('Mensagem copiada: cole no e-mail ou na conversa com o parceiro.');
     await marcarEnvio(atual, 'mensagem copiada');
@@ -204,7 +209,14 @@ export default function ContratoParceria() {
                   <Botao titulo="Copiar a mensagem" tipo="secundario" onPress={copiar} />
                 </View>
               </View>
-              <Text style={estilos.nota}>O parceiro abre o link, lê o contrato e confirma com o nome e o CPF/CNPJ, sem precisar de senha. A confirmação aparece aqui.</Text>
+              {telefoneOk ? (
+                <Text style={estilos.nota}>Para abrir, o parceiro digita o telefone do cadastro ({d.celular}). Depois lê o contrato e confirma com o nome e o CPF/CNPJ. A confirmação aparece aqui.</Text>
+              ) : (
+                <>
+                  <Aviso tipo="erro" texto={semTelefone} />
+                  <Botao titulo="Abrir o cadastro do parceiro" tipo="secundario" onPress={() => navegacao.navigate('PessoaForm', { id: d.pessoaId })} />
+                </>
+              )}
             </>
           )}
           <Secao titulo="Contrato" />

@@ -30,7 +30,10 @@ create table if not exists public.parceria_contratos (
   confirmado_em timestamptz,
   confirmado_nome text,
   confirmado_documento text,
+  confirmado_telefone text,
   confirmado_ip text,
+  tentativas int not null default 0,
+  bloqueado_ate timestamptz,
   created_by uuid default auth.uid(),
   created_at timestamptz not null default now()
 );
@@ -111,6 +114,10 @@ begin
   select * into c from parceria_contratos where id = p_id for update;
   if not found or not public.acesso_fazenda(c.fazenda_id) then raise exception 'Contrato não encontrado.'; end if;
   if c.situacao = 'substituido' then raise exception 'Este contrato foi substituído por outra versão.'; end if;
+  if not exists (select 1 from parcerias pa join pessoas pe on pe.id = pa.pessoa_id where pa.id = c.parceria_id
+                   and greatest(length(regexp_replace(coalesce(pe.celular, ''), '\D', '', 'g')), length(regexp_replace(coalesce(pe.telefone, ''), '\D', '', 'g'))) >= 8) then
+    raise exception 'O parceiro está sem telefone no cadastro: ele precisa digitar o número para abrir o contrato.';
+  end if;
   update parceria_contratos set situacao = case when situacao = 'emitido' then 'enviado' else situacao end, enviado_em = now(), enviado_para = nullif(btrim(p_para), '') where id = c.id;
   -- completa o e-mail do parceiro, se o cadastro estiver sem
   if p_para ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
@@ -118,45 +125,69 @@ begin
   end if;
 end $$;
 
--- ---------- Página do parceiro (sem login, só com o link dele) ----------
-create or replace function public.contrato_publico(p_token text) returns json
+-- ---------- Página do parceiro (sem login: o link dele + o telefone do cadastro) ----------
+-- Confere o telefone (celular ou telefone do cadastro). 5 erros travam por 15 minutos. Devolve o erro, ou nulo se confere.
+create or replace function public.contrato_confere_telefone(p_contrato uuid, p_telefone text) returns text
 language plpgsql security definer set search_path to 'public' as $$
-declare c parceria_contratos%rowtype;
+declare c parceria_contratos%rowtype; v_dig text := regexp_replace(regexp_replace(coalesce(p_telefone, ''), '\D', '', 'g'), '^(0+|55(?=\d{10,11}$))', ''); v_ok boolean;
+begin
+  select * into c from parceria_contratos where id = p_contrato for update;
+  if c.bloqueado_ate > now() then return 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.'; end if;
+  if length(v_dig) not in (10, 11) then return 'Digite o telefone com o DDD.'; end if;
+  -- DDD e os 8 últimos números (com ou sem o 9 na frente); cadastro sem DDD: só os 8 últimos
+  select coalesce(bool_or(right(t.d, 8) = right(v_dig, 8) and (length(t.d) < 10 or left(t.d, 2) = left(v_dig, 2))), false) into v_ok
+    from parcerias pa join pessoas pe on pe.id = pa.pessoa_id
+    cross join lateral (select regexp_replace(regexp_replace(coalesce(x, ''), '\D', '', 'g'), '^(0+|55(?=\d{10,11}$))', '') as d from unnest(array[pe.celular, pe.telefone]) x) t
+   where pa.id = c.parceria_id and length(t.d) >= 8;
+  if v_ok then
+    update parceria_contratos set tentativas = 0, bloqueado_ate = null where id = c.id and (tentativas > 0 or bloqueado_ate is not null);
+    return null;
+  end if;
+  update parceria_contratos set tentativas = case when c.tentativas >= 4 then 0 else c.tentativas + 1 end, bloqueado_ate = case when c.tentativas >= 4 then now() + interval '15 minutes' end where id = c.id;
+  return case when c.tentativas >= 4 then 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.' else 'Este telefone não é o do cadastro do parceiro. Confira ou fale com a fazenda.' end;
+end $$;
+
+create or replace function public.contrato_publico(p_token text, p_telefone text) returns json
+language plpgsql security definer set search_path to 'public' as $$
+declare c parceria_contratos%rowtype; v_erro text;
 begin
   if length(coalesce(p_token, '')) <> 64 then return null; end if;
   select * into c from parceria_contratos where token = p_token;
   if not found then return null; end if;
-  if c.situacao = 'substituido' then return json_build_object('situacao', 'substituido', 'numero', c.numero); end if;
+  if c.situacao = 'substituido' then return json_build_object('situacao', 'substituido'); end if;
+  v_erro := contrato_confere_telefone(c.id, p_telefone);
+  if v_erro is not null then return json_build_object('erro', v_erro); end if;
   if c.aberto_em is null then update parceria_contratos set aberto_em = now() where id = c.id; end if;
-  return json_build_object('situacao', c.situacao, 'numero', c.numero, 'texto', c.texto, 'fazenda', (select coalesce(nullif(btrim(razao_social), ''), nome) from fazendas where id = c.fazenda_id),
-    'parceiro', (select pe.nome from parcerias pa join pessoas pe on pe.id = pa.pessoa_id where pa.id = c.parceria_id),
-    'confirmado_em', c.confirmado_em, 'confirmado_nome', c.confirmado_nome);
+  return json_build_object('situacao', c.situacao, 'numero', c.numero, 'texto', c.texto, 'confirmado_em', c.confirmado_em, 'confirmado_nome', c.confirmado_nome);
 end $$;
 
-create or replace function public.contrato_confirmar(p_token text, p_nome text, p_documento text) returns json
+create or replace function public.contrato_confirmar(p_token text, p_telefone text, p_nome text, p_documento text) returns json
 language plpgsql security definer set search_path to 'public' as $$
-declare c parceria_contratos%rowtype; v_doc text := regexp_replace(coalesce(p_documento, ''), '\D', '', 'g'); v_reg text; v_ip text;
+declare c parceria_contratos%rowtype; v_doc text := regexp_replace(coalesce(p_documento, ''), '\D', '', 'g'); v_reg text; v_ip text; v_erro text;
 begin
-  if length(coalesce(p_token, '')) <> 64 then raise exception 'Contrato não encontrado.'; end if;
+  if length(coalesce(p_token, '')) <> 64 then return json_build_object('erro', 'Contrato não encontrado.'); end if;
   select * into c from parceria_contratos where token = p_token for update;
-  if not found then raise exception 'Contrato não encontrado.'; end if;
-  if c.situacao = 'substituido' then raise exception 'Este contrato foi substituído. Peça o link novo à fazenda.'; end if;
+  if not found then return json_build_object('erro', 'Contrato não encontrado.'); end if;
+  if c.situacao = 'substituido' then return json_build_object('erro', 'Este contrato foi substituído. Peça o link novo à fazenda.'); end if;
+  v_erro := contrato_confere_telefone(c.id, p_telefone);
+  if v_erro is not null then return json_build_object('erro', v_erro); end if;
   if c.situacao = 'confirmado' then return json_build_object('confirmado_em', c.confirmado_em, 'confirmado_nome', c.confirmado_nome); end if;
-  if length(btrim(coalesce(p_nome, ''))) < 5 or length(p_nome) > 150 then raise exception 'Escreva o seu nome completo.'; end if;
-  if length(v_doc) not in (11, 14) then raise exception 'Informe o CPF ou CNPJ completo.'; end if;
+  if length(btrim(coalesce(p_nome, ''))) < 5 or length(p_nome) > 150 then return json_build_object('erro', 'Escreva o seu nome completo.'); end if;
+  if length(v_doc) not in (11, 14) then return json_build_object('erro', 'Informe o CPF ou CNPJ completo.'); end if;
   select regexp_replace(coalesce(pe.cpf_cnpj, ''), '\D', '', 'g') into v_reg from parcerias pa join pessoas pe on pe.id = pa.pessoa_id where pa.id = c.parceria_id;
-  if coalesce(v_reg, '') <> '' and v_reg <> v_doc then raise exception 'O CPF/CNPJ não confere com o do parceiro neste contrato.'; end if;
+  if coalesce(v_reg, '') <> '' and v_reg <> v_doc then return json_build_object('erro', 'O CPF/CNPJ não confere com o do parceiro neste contrato.'); end if;
   begin
     v_ip := btrim(split_part(current_setting('request.headers', true)::json->>'x-forwarded-for', ',', 1));
   exception when others then v_ip := null;
   end;
-  update parceria_contratos set situacao = 'confirmado', confirmado_em = now(), confirmado_nome = btrim(p_nome), confirmado_documento = v_doc, confirmado_ip = left(v_ip, 60) where id = c.id returning * into c;
+  update parceria_contratos set situacao = 'confirmado', confirmado_em = now(), confirmado_nome = btrim(p_nome), confirmado_documento = v_doc,
+    confirmado_telefone = regexp_replace(p_telefone, '\D', '', 'g'), confirmado_ip = left(v_ip, 60) where id = c.id returning * into c;
   return json_build_object('confirmado_em', c.confirmado_em, 'confirmado_nome', c.confirmado_nome);
 end $$;
 
-revoke all on function public.contrato_modelo_salvar(json), public.contrato_proximo_numero(uuid), public.contrato_salvar(json), public.contrato_enviar(uuid, text), public.contrato_publico(text), public.contrato_confirmar(text, text, text) from public, anon;
+revoke all on function public.contrato_modelo_salvar(json), public.contrato_proximo_numero(uuid), public.contrato_salvar(json), public.contrato_enviar(uuid, text), public.contrato_confere_telefone(uuid, text), public.contrato_publico(text, text), public.contrato_confirmar(text, text, text, text) from public, anon, authenticated;
 grant execute on function public.contrato_modelo_salvar(json), public.contrato_proximo_numero(uuid), public.contrato_salvar(json), public.contrato_enviar(uuid, text) to authenticated;
-grant execute on function public.contrato_publico(text), public.contrato_confirmar(text, text, text) to anon, authenticated;
+grant execute on function public.contrato_publico(text, text), public.contrato_confirmar(text, text, text, text) to anon, authenticated;
 
 -- ---------- Peso de cada animal na entrada da parceria ----------
 do $m$

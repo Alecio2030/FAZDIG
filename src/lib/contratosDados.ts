@@ -13,7 +13,7 @@ import { enderecoDoSite } from './web';
 export type ModeloContrato = { id: string; nome: string; modalidade: 'rendimento' | 'apascentamento'; texto: string; condicoes: Partial<CondParceria> };
 export type Contrato = {
   id: string; numero: string; texto: string; situacao: 'emitido' | 'enviado' | 'confirmado' | 'substituido'; token: string; modelo_id: string | null; created_at: string;
-  enviado_em: string | null; enviado_para: string | null; aberto_em: string | null; confirmado_em: string | null; confirmado_nome: string | null; confirmado_documento: string | null; confirmado_ip: string | null;
+  enviado_em: string | null; enviado_para: string | null; aberto_em: string | null; confirmado_em: string | null; confirmado_nome: string | null; confirmado_documento: string | null; confirmado_telefone: string | null; confirmado_ip: string | null;
 };
 export const SITUACAO_CONTRATO: Record<Contrato['situacao'], string> = { emitido: 'guardado, ainda não enviado', enviado: 'enviado, esperando a confirmação', confirmado: 'confirmado pelo parceiro', substituido: 'substituído' };
 
@@ -34,7 +34,7 @@ const mais = (dias: number) => {
   return m >= 1 && Math.abs(dias - m * 30.4375) <= 1.6 ? ` (${m} ${m === 1 ? 'mês' : 'meses'})` : '';
 };
 
-export type DadosParceria = { id: string; numero: number; contratoNumero: string | null; modalidade: 'rendimento' | 'apascentamento'; situacao: string; parceiro: string; email: string | null; celular: string | null; fazenda: string; campos: Partial<Record<CampoContrato, string | null>> };
+export type DadosParceria = { id: string; pessoaId: string; numero: number; contratoNumero: string | null; modalidade: 'rendimento' | 'apascentamento'; situacao: string; parceiro: string; email: string | null; celular: string | null; fazenda: string; campos: Partial<Record<CampoContrato, string | null>> };
 
 /** Tudo da parceria que entra no contrato. */
 export async function lerDadosContrato(parceriaId: string): Promise<DadosParceria> {
@@ -84,6 +84,7 @@ export async function lerDadosContrato(parceriaId: string): Promise<DadosParceri
   const pesoTotal = p.peso_entrada_kg != null ? Number(p.peso_entrada_kg) : null;
   return {
     id: p.id,
+    pessoaId: p.pessoa_id,
     numero: p.numero,
     contratoNumero: p.contrato_numero,
     modalidade: p.modalidade,
@@ -138,7 +139,7 @@ export function linkContrato(token: string) {
   return `${o && o.startsWith('https://') ? o : SITE}/contrato.html#${token}`;
 }
 export const mensagemContrato = (d: { parceiro: string; fazenda: string }, c: Contrato) =>
-  `Olá, ${d.parceiro}.\n\nSegue o contrato de parceria nº ${c.numero} com ${d.fazenda}.\n\nAbra o link abaixo para ler e, estando de acordo, confirme no fim da página:\n${linkContrato(c.token)}\n\nSe houver algo a corrigir, responda esta mensagem.`;
+  `Olá, ${d.parceiro}.\n\nSegue o contrato de parceria nº ${c.numero} com ${d.fazenda}.\n\nAbra o link abaixo, digite o seu telefone com DDD (o do nosso cadastro), leia e, estando de acordo, confirme no fim da página:\n${linkContrato(c.token)}\n\nSe houver algo a corrigir, responda esta mensagem.`;
 
 /** Abre o programa de e-mail (ou o WhatsApp) da pessoa já com a mensagem. Tem de ser chamado direto no toque. */
 export function abrirEnvio(url: string) {
@@ -149,7 +150,7 @@ export function abrirEnvio(url: string) {
 }
 
 const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
-export const textoConfirmacao = (c: Contrato) => (c.confirmado_em ? `Confirmado pela internet por ${c.confirmado_nome}, CPF/CNPJ ${documento(c.confirmado_documento)}, em ${dataHora(c.confirmado_em)}${c.confirmado_ip ? ` (IP ${c.confirmado_ip})` : ''}.` : null);
+export const textoConfirmacao = (c: Contrato) => (c.confirmado_em ? `Confirmado pela internet por ${c.confirmado_nome}, CPF/CNPJ ${documento(c.confirmado_documento)}${c.confirmado_telefone ? `, telefone ${c.confirmado_telefone}` : ''}, em ${dataHora(c.confirmado_em)}${c.confirmado_ip ? ` (IP ${c.confirmado_ip})` : ''}.` : null);
 export const quando = dataHora;
 
 export function imprimirContrato(c: Contrato) {

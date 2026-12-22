@@ -4228,3 +4228,8 @@ Banco: nada a rodar nesta versão.
 - Sexo e idade: considerar ou não; diferença de peso; escores e raças para marcar; adaptado, em adaptação ou ambos; separar por proprietário.
 - Curral obrigatório; ao confirmar, guardar Em formação (animais separados) ou efetivar.
 - Banco: supabase/historico-sql/V287-banco.sql (rodar ANTES de publicar o app).
+
+## V288 · Contrato da parceria
+- Nº do contrato, modelos de contrato (com as condições de costume), prazo, brincos em sequência e peso de cada animal.
+- Contrato preenchido pelo sistema e guardado; imprimir para assinar, ou mandar por e-mail/WhatsApp para o parceiro confirmar.
+- Banco: supabase/historico-sql/V288-banco.sql (rodar ANTES de publicar o app).

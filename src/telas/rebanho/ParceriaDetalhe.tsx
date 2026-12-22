@@ -14,6 +14,7 @@ import { codigoLote } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import { lerParcerias, type ResumoParceria } from '../../lib/parcerias';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
+import { SITUACAO_CONTRATO } from '../../lib/contratosDados';
 import FolhaAcerto from '../../componentes/FolhaAcerto';
 import { calcularAcerto, type EntradaAcerto } from '../../lib/acertoEngorda';
 import { cores, tam } from '../../tema';
@@ -85,6 +86,8 @@ export default function ParceriaDetalhe() {
       <View style={estilos.cartao}>
         <Text style={estilos.rotulo}>Parceria nº {p.numero} · {p.situacao === 'aberta' ? 'aberta' : 'encerrada'}</Text>
         <Text style={estilos.titulo}>{p.parceiro}</Text>
+        <Dado rotulo="Contrato" valor={`${p.contratoNumero ? `nº ${p.contratoNumero}: ` : ''}${p.contratoSituacao ? SITUACAO_CONTRATO[p.contratoSituacao] : 'ainda não feito'}`} />
+        <Botao titulo={p.contratoSituacao ? 'Abrir o contrato' : 'Fazer o contrato'} tipo="secundario" onPress={() => navegacao.navigate('ContratoParceria', { id: p.id })} />
         <Dado rotulo="Data da entrada" valor={doBanco(p.dataEntrada)} />
         <Dado rotulo="Quantidade" valor={`${formatarNumero(p.cabecas)} cab.${abertas != null && p.situacao === 'aberta' ? ` · ${formatarNumero(abertas)} em aberto` : ''}`} />
         <Dado rotulo="Sexo" valor={p.sexos} />

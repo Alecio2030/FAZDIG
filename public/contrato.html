@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- V288: página do parceiro para ler e confirmar o contrato (sem login; o código do contrato vem depois do # no endereço).
+     A chave abaixo é a pública do app (src/config.ts); o banco só entrega o contrato daquele código. -->
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>Contrato de parceria</title><link rel="icon" href="/icone-192.png">
+<style>
+body{font-family:Arial,Helvetica,sans-serif;background:#EEF1EC;color:#1d1d1d;margin:0;font-size:16px;line-height:1.5}
+main{max-width:760px;margin:0 auto;padding:16px}
+.folha,.quadro{background:#fff;border:1px solid #d5dbd1;border-radius:12px;padding:20px;margin-bottom:16px}
+h1{font-size:19px;text-align:center;margin:0 0 8px}h2{font-size:16px;margin:10px 0 2px}p{margin:0;overflow-wrap:anywhere}.v{height:10px}
+.rola{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid #bbb;padding:4px 7px;text-align:left}
+label{display:block;font-weight:600;margin:12px 0 4px}input[type=text]{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border:1.5px solid #b9c2b4;border-radius:10px}
+.ck{display:flex;gap:10px;align-items:flex-start;font-weight:400}.ck input{width:22px;height:22px;flex:none}
+button{width:100%;margin-top:14px;padding:15px;font-size:17px;font-weight:700;border-radius:10px;border:2px solid #2F5D3A;background:#2F5D3A;color:#fff;cursor:pointer}button.s{background:#fff;color:#2F5D3A}button:disabled{opacity:.5}
+.erro{color:#a32020;font-weight:600;margin-top:10px}.ok{border:2px solid #2F5D3A;color:#23472c;font-weight:600}
+@media print{body{background:#fff;font-size:11pt}.nao{display:none}.folha{border:0;padding:0}main{max-width:none;padding:0}@page{size:A4;margin:20mm 18mm}}
+</style></head><body><main id="m"><p>Abrindo o contrato…</p></main>
+<script>
+(function(){
+var U='https://ultkkwvojisfgpebnhhl.supabase.co',K='sb_publishable_sP9TZ53HT5rbGa4ah2gjtQ_FbECDhug',T=location.hash.slice(1),m=document.getElementById('m');
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function rpc(f,b){return fetch(U+'/rest/v1/rpc/'+f,{method:'POST',headers:{apikey:K,'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j&&j.message||'Não foi possível agora.');return j})})}
+function aviso(t){m.textContent='';m.appendChild(el('div','quadro',t))}
+function quando(d){return new Date(d).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}
+function folha(t){var f=el('div','folha'),tit=false,tab=null;t.replace(/\r/g,'').split('\n').forEach(function(l){var x=l.trim(),c=x.split(' | ');
+ if(c.length>2){if(!tab){var d=el('div','rola');tab=el('table');d.appendChild(tab);f.appendChild(d)}var tr=el('tr');c.forEach(function(v){tr.appendChild(el(tab.rows.length?'td':'th','',v.trim()))});tab.appendChild(tr);return}
+ tab=null;if(!x)f.appendChild(el('div','v'));else if(!tit){tit=true;f.appendChild(el('h1','',x))}else f.appendChild(el(/^cl[aá]usula\b/i.test(x)||x==='RELAÇÃO DOS ANIMAIS'?'h2':'p','',x))});return f}
+function confirmado(c){return el('div','quadro ok','Contrato confirmado por '+c.confirmado_nome+' em '+quando(c.confirmado_em)+'.')}
+function imprimir(){var b=el('button','s nao','Imprimir ou salvar em PDF');b.onclick=function(){print()};return b}
+if(!/^[0-9a-f]{64}$/.test(T))return aviso('Link incompleto. Abra o link inteiro que a fazenda mandou.');
+rpc('contrato_publico',{p_token:T}).then(function(c){
+ if(!c)return aviso('Contrato não encontrado. Confira o link com a fazenda.');
+ if(c.situacao==='substituido')return aviso('O contrato nº '+c.numero+' foi substituído por uma versão nova. Peça o link novo à fazenda.');
+ document.title='Contrato '+c.numero;m.textContent='';
+ if(c.situacao==='confirmado')m.appendChild(confirmado(c));
+ m.appendChild(folha(c.texto));
+ if(c.situacao==='confirmado'){m.appendChild(imprimir());return}
+ var q=el('div','quadro nao');q.appendChild(el('h2','','Confirmar o contrato nº '+c.numero));
+ q.appendChild(el('p','','Leia o contrato inteiro. Ficam registrados o seu nome, o CPF/CNPJ, a data, a hora e o endereço de internet (IP).'));
+ function campo(r,id,ac){var l=el('label','',r);l.htmlFor=id;var i=el('input');i.type='text';i.id=id;i.autocomplete=ac;q.appendChild(l);q.appendChild(i);return i}
+ var n=campo('Nome completo','n','name'),d=campo('CPF ou CNPJ','d','off');d.inputMode='numeric';
+ var l=el('label','ck'),k=el('input');k.type='checkbox';l.appendChild(k);l.appendChild(el('span','','Li e estou de acordo com o contrato.'));q.appendChild(l);
+ var b=el('button','','Confirmar'),e=el('div','erro');e.setAttribute('role','alert');q.appendChild(b);q.appendChild(e);q.appendChild(imprimir());
+ b.onclick=function(){e.textContent='';if(!k.checked){e.textContent='Marque que leu e está de acordo.';return}b.disabled=true;
+  rpc('contrato_confirmar',{p_token:T,p_nome:n.value,p_documento:d.value}).then(function(r){q.replaceWith(imprimir());m.insertBefore(confirmado(r),m.firstChild);scrollTo(0,0)}).catch(function(x){e.textContent=x.message;b.disabled=false})};
+ m.appendChild(q);
+}).catch(function(){aviso('Não foi possível abrir agora. Confira a internet e tente de novo.')});
+})();
+</script></body></html>

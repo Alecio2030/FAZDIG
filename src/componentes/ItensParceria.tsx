@@ -10,6 +10,7 @@ import { doBanco } from '../lib/datas';
 import { formatarNumero, lerNumero, numeroParaCampo } from '../lib/formatos';
 import { FAIXAS_IDADE, chaveFaixa, faixaDaIdade, faixaPorChave, type Sexo } from '../lib/faixas';
 import { mesesEntre } from '../lib/rebanho';
+import { lerFaixaBrincos } from '../lib/contratoParceria';
 import { cores, tam } from '../tema';
 
 /**
@@ -33,6 +34,8 @@ export type ItemParceria = {
   existentes?: boolean;
   /** V217: brinco de cada animal (opcional; em branco, o animal fica com o nº criado pelo sistema) */
   brincos: string[];
+  /** V288: peso de cada animal, na mesma ordem dos brincos (opcional) */
+  pesos: string[];
 };
 
 let cont = 0;
@@ -40,10 +43,17 @@ const chave = () => `p${Date.now()}_${cont++}`;
 const n = (t: string) => lerNumero(t) ?? 0;
 
 export const itemParceriaVazio = (): ItemParceria => ({
-  chave: chave(), numPesagem: '', pesagemTexto: '', quantidade: '', sexo: '', faixa: '', racaId: null, lote: '', ferroId: null, peso: '', brincos: [],
+  chave: chave(), numPesagem: '', pesagemTexto: '', quantidade: '', sexo: '', faixa: '', racaId: null, lote: '', ferroId: null, peso: '', brincos: [], pesos: [],
 });
 /** "Igual ao anterior": copia tudo, menos a pesagem, a quantidade e o peso. */
-export const copiarItemParceria = (it: ItemParceria): ItemParceria => ({ ...it, chave: chave(), numPesagem: '', pesagemTexto: '', quantidade: '', peso: '', existentes: false, brincos: [] });
+export const copiarItemParceria = (it: ItemParceria): ItemParceria => ({ ...it, chave: chave(), numPesagem: '', pesagemTexto: '', quantidade: '', peso: '', existentes: false, brincos: [], pesos: [] });
+
+/** V288: soma dos pesos individuais, quando todos os animais do item têm peso. */
+export function somaPesos(it: Pick<ItemParceria, 'quantidade' | 'pesos'>): number | null {
+  const q = Number(it.quantidade || 0);
+  const l = it.pesos.slice(0, q);
+  return q > 0 && l.length === q && l.every((p) => n(p) > 0) ? Math.round(l.reduce((s, p) => s + n(p), 0) * 100) / 100 : null;
+}
 
 export const cabecasParceria = (itens: ItemParceria[]) => itens.reduce((t, it) => t + Math.max(0, Math.floor(n(it.quantidade))), 0);
 export const pesoParceria = (itens: ItemParceria[]) => itens.reduce((t, it) => t + n(it.peso), 0);
@@ -58,6 +68,7 @@ export function validarItensParceria(itens: ItemParceria[], exigePeso: boolean):
     else if (!it.sexo) msg = 'escolha o sexo.';
     else if (!it.faixa) msg = 'escolha a idade (animal não entra sem idade).';
     else if (it.peso.trim() && n(it.peso) <= 0) msg = 'peso inválido. Ex.: 1.250,5';
+    else if (!it.existentes && it.pesos.slice(0, q).some((p) => p.trim() && !(n(p) > 0 && n(p) <= 2000))) msg = 'há peso de animal inválido (até 2.000 kg).';
     else if (exigePeso && n(it.peso) <= 0) msg = 'na parceria por rendimento, informe o peso (kg).';
     if (msg) e[`i${i + 1}`] = `Item ${i + 1}: ${msg}`;
   });
@@ -91,7 +102,9 @@ export function itensParceriaParaBanco(itens: ItemParceria[], baseIso: string) {
       peso_total: n(it.peso) > 0 ? n(it.peso) : '',
       existentes: !!it.existentes && Number(it.lote) > 0,
       // V217: brinco de cada animal, na ordem (em branco = fica com o nº do sistema)
-      brincos: it.existentes ? [] : (it.brincos ?? []).slice(0, Number(it.quantidade || 0)).map((b) => b.trim()),
+      brincos: it.existentes ? [] : Array.from({ length: it.brincos.length || it.pesos.length ? Number(it.quantidade || 0) : 0 }, (_, i) => (it.brincos[i] ?? '').trim()),
+      // V288: peso de cada animal: só quando todos têm (senão vale a média do peso total)
+      pesos: !it.existentes && somaPesos(it) != null ? it.pesos.slice(0, Number(it.quantidade || 0)).map((p) => n(p)) : [],
     };
   });
 }
@@ -106,12 +119,34 @@ type Props = {
   aoPuxarPesagem?: (x: { data: string; pessoaId: string | null }) => void;
   /** V217: Identificação individual = Sim: mostra o brinco de cada animal */
   comBrincos?: boolean;
+  /** V288: brincos informados em sequência: liga a identificação individual */
+  aoUsarBrincos?: () => void;
 };
 
-export default function ItensParceria({ itens, setItens, fid, dataIso, erros, aoPuxarPesagem, comBrincos }: Props) {
+export default function ItensParceria({ itens, setItens, fid, dataIso, erros, aoPuxarPesagem, comBrincos, aoUsarBrincos }: Props) {
+  const [faixaBr, setFaixaBr] = useState<Record<string, string>>({});
+  const [erroBr, setErroBr] = useState<Record<string, string>>({});
   const [puxando, setPuxando] = useState<string | null>(null);
   const [erroPes, setErroPes] = useState<Record<string, string>>({});
   const mudar = (k: string, m: Partial<ItemParceria>) => setItens((l) => l.map((x) => (x.chave === k ? { ...x, ...m } : x)));
+
+  /** V288: "001 a 020, 035": vai para os animais ainda sem brinco; a quantidade cresce se precisar. */
+  function porFaixa(it: ItemParceria) {
+    const r = lerFaixaBrincos(faixaBr[it.chave] ?? '');
+    if ('erro' in r) return setErroBr((e) => ({ ...e, [it.chave]: r.erro }));
+    const usados = new Set(itens.flatMap((x) => (x.existentes ? [] : x.brincos.slice(0, Number(x.quantidade || 0)))).map((b) => b.trim().toUpperCase()));
+    const rep = r.brincos.find((b) => usados.has(b));
+    if (rep) return setErroBr((e) => ({ ...e, [it.chave]: `O brinco ${rep} já está na lista.` }));
+    const q = Number(it.quantidade || 0);
+    const lista = Array.from({ length: q }, (_, i) => it.brincos[i] ?? '');
+    let k = 0;
+    for (let i = 0; i < lista.length && k < r.brincos.length; i++) if (!lista[i].trim()) lista[i] = r.brincos[k++];
+    while (k < r.brincos.length) lista.push(r.brincos[k++]);
+    mudar(it.chave, { brincos: lista, quantidade: String(lista.length) });
+    setFaixaBr((f) => ({ ...f, [it.chave]: '' }));
+    setErroBr((e) => ({ ...e, [it.chave]: '' }));
+    aoUsarBrincos?.();
+  }
 
   async function puxar(it: ItemParceria) {
     setErroPes((e) => ({ ...e, [it.chave]: '' }));
@@ -147,7 +182,7 @@ export default function ItensParceria({ itens, setItens, fid, dataIso, erros, ao
         peso: numeroParaCampo(kg),
         // V217: pesadas individuais com brinco trazem o brinco de cada animal
         ...(its.some((i) => i.quantidade === 1 && (i.brinco ?? '').trim())
-          ? { brincos: its.flatMap((i) => (i.quantidade === 1 ? [(i.brinco ?? '').trim()] : (Array(i.quantidade).fill('') as string[]))) }
+          ? { brincos: its.flatMap((i) => (i.quantidade === 1 ? [(i.brinco ?? '').trim()] : (Array(i.quantidade).fill('') as string[]))), pesos: its.every((i) => i.quantidade === 1) ? its.map((i) => numeroParaCampo(Number(i.peso_bruto_kg))) : [] }
           : {}),
         ...(sx ? { sexo: sx } : {}),
         ...(x.raca_id ? { racaId: x.raca_id } : {}),
@@ -229,19 +264,43 @@ export default function ItensParceria({ itens, setItens, fid, dataIso, erros, ao
                 <Campo rotulo="Peso kg" value={it.peso} onChangeText={(t) => mudar(it.chave, { peso: t.replace(/[^\d.,]/g, '') })} keyboardType="decimal-pad" />
               </View>
             </View>
+            {!it.existentes && (
+              <>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Campo
+                      rotulo="Brincos dos animais"
+                      value={faixaBr[it.chave] ?? ''}
+                      onChangeText={(t) => {
+                        setFaixaBr((f) => ({ ...f, [it.chave]: t }));
+                        setErroBr((e) => ({ ...e, [it.chave]: '' }));
+                      }}
+                      onSubmitEditing={() => porFaixa(it)}
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      placeholder="001 a 020, 035, 040 a 045"
+                    />
+                  </View>
+                  <Pressable onPress={() => porFaixa(it)} style={estilos.botaoPuxar} accessibilityRole="button">
+                    <Text style={estilos.botaoTexto}>Pôr</Text>
+                  </Pressable>
+                </View>
+                {erroBr[it.chave] ? <Text style={estilos.erro}>{erroBr[it.chave]}</Text> : null}
+              </>
+            )}
             {comBrincos && !it.existentes && q > 0 && q <= 500 ? (
               <View style={{ gap: 6 }}>
                 <Text style={estilos.subtitulo}>
-                  Brinco de cada animal ({formatarNumero((it.brincos ?? []).slice(0, q).filter((b) => b.trim()).length)} de {formatarNumero(q)} informados)
+                  Brinco e peso de cada animal ({formatarNumero(it.brincos.slice(0, q).filter((b) => b.trim()).length)} de {formatarNumero(q)} informados)
                 </Text>
                 <View style={estilos.grade}>
                   {Array.from({ length: q }, (_, k) => (
                     <View key={k} style={{ width: 104 }}>
                       <Campo
                         rotulo={`${k + 1}º`}
-                        value={(it.brincos ?? [])[k] ?? ''}
+                        value={it.brincos[k] ?? ''}
                         onChangeText={(t) => {
-                          const b = [...(it.brincos ?? [])];
+                          const b = [...it.brincos];
                           while (b.length < q) b.push('');
                           b[k] = t.slice(0, 20);
                           mudar(it.chave, { brincos: b });
@@ -250,10 +309,25 @@ export default function ItensParceria({ itens, setItens, fid, dataIso, erros, ao
                         autoCorrect={false}
                         placeholder="Sistema"
                       />
+                      <Campo
+                        rotulo=""
+                        value={it.pesos[k] ?? ''}
+                        onChangeText={(t) => {
+                          const p = Array.from({ length: q }, (_, i) => it.pesos[i] ?? '');
+                          p[k] = t.replace(/[^\d.,]/g, '');
+                          const soma = somaPesos({ quantidade: it.quantidade, pesos: p });
+                          mudar(it.chave, { pesos: p, ...(soma != null ? { peso: numeroParaCampo(soma) } : {}) });
+                        }}
+                        keyboardType="decimal-pad"
+                        placeholder="kg"
+                        accessibilityLabel={`Peso do ${k + 1}º animal`}
+                      />
                     </View>
                   ))}
                 </View>
-                <Text style={estilos.nota}>Em branco, o animal fica identificado pelo nº criado pelo sistema (o brinco pode ser informado depois).</Text>
+                <Text style={estilos.nota}>Em branco, o animal fica identificado pelo nº criado pelo sistema (o brinco pode ser informado depois). Peso é opcional: com o de todos, o total do item é somado sozinho; sem ele, vale a média do peso total.</Text>
+                {it.pesos.slice(0, q).some((p) => p.trim()) && somaPesos(it) == null ? <Text style={estilos.erro}>Falta o peso de alguns animais: enquanto faltar, vale a média do peso total do item.</Text> : null}
+                {somaPesos(it) != null && Math.abs(somaPesos(it)! - n(it.peso)) > 0.01 ? <Text style={estilos.erro}>O peso do item é diferente da soma dos animais ({formatarNumero(somaPesos(it)!, 2)} kg).</Text> : null}
               </View>
             ) : null}
             {comBrincos && !it.existentes && q > 500 ? <Text style={estilos.nota}>Mais de 500 cabeças no item: os brincos são informados depois, no lote.</Text> : null}

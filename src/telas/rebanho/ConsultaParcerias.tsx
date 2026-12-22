@@ -14,6 +14,7 @@ import { formatarNumero } from '../../lib/formatos';
 import { codigoLote } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import { lerParcerias, type ResumoParceria } from '../../lib/parcerias';
+import { SITUACAO_CONTRATO } from '../../lib/contratosDados';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -44,7 +45,7 @@ export default function ConsultaParcerias() {
   );
 
   const t = busca.trim().toLowerCase();
-  const vistas = (lista ?? []).filter((p) => !t || p.parceiro.toLowerCase().includes(t) || String(p.numero) === t.replace(/\D/g, ''));
+  const vistas = (lista ?? []).filter((p) => !t || p.parceiro.toLowerCase().includes(t) || String(p.numero) === t || (p.contratoNumero ?? '').toLowerCase().includes(t));
   const cab = vistas.reduce((s, p) => s + p.cabecas, 0);
   const lotesDe = (p: ResumoParceria) => [...new Set(p.itens.filter((i) => i.lote).map((i) => codigoLote(i.lote, i.lotePrefixo || sigla)))].join(', ');
 
@@ -59,7 +60,10 @@ export default function ConsultaParcerias() {
         valor={situacao}
         aoMudar={(v) => v[0] && setSituacao(v)}
       />
-      <Busca valor={busca} aoMudar={setBusca} dica="Parceiro ou nº da parceria" />
+      <Text style={estilos.link} accessibilityRole="button" onPress={() => navegacao.navigate('ModelosContrato')}>
+        Modelos de contrato
+      </Text>
+      <Busca valor={busca} aoMudar={setBusca} dica="Parceiro, nº da parceria ou do contrato" />
       {erro && <Aviso tipo="erro" texto={erro} />}
       {lista === null && !erro ? (
         <ActivityIndicator color={cores.primaria} />
@@ -75,6 +79,7 @@ export default function ConsultaParcerias() {
                 titulo={`Nº ${p.numero} · ${p.parceiro}`}
                 direita={`${formatarNumero(p.cabecas)} cab.`}
                 linhas={[
+                  `Contrato ${p.contratoNumero ? `nº ${p.contratoNumero}: ` : ''}${p.contratoSituacao ? SITUACAO_CONTRATO[p.contratoSituacao] : 'ainda não feito'}`,
                   `Entrada em ${doBanco(p.dataEntrada)}${p.sexos ? ` · ${p.sexos}` : ''}${p.situacao === 'encerrada' && p.dataSaida ? ` · encerrada em ${doBanco(p.dataSaida)}` : ''}`,
                   lotesDe(p) ? `Lote: ${lotesDe(p)}` : null,
                   ...(p.pesoSexo.length ? p.pesoSexo.map((l) => `Entrada · ${l}`) : ['Peso de entrada não informado']),
@@ -95,5 +100,6 @@ export default function ConsultaParcerias() {
 }
 
 const estilos = StyleSheet.create({
+  link: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '700', paddingVertical: 6 },
   dica: { fontSize: tam.texto, color: cores.textoSuave, textAlign: 'center', lineHeight: 24, marginTop: 8 },
 });

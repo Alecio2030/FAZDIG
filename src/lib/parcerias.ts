@@ -34,6 +34,9 @@ export type ResumoParceria = {
   pesoKg: number | null;
   condicoes: string;
   vendaNumero: number | null;
+  /** V288 */
+  contratoNumero: string | null;
+  contratoSituacao: 'emitido' | 'enviado' | 'confirmado' | null;
   itens: ItemEntradaParceria[];
   sexos: string;
   idades: string;
@@ -99,7 +102,7 @@ export function textoCondicoes(p: any): string {
 export async function lerParcerias(fid: string, filtro: { id?: string; situacao?: 'aberta' | 'encerrada' } = {}): Promise<ResumoParceria[]> {
   let q = supabase
     .from('parcerias')
-    .select('*, pessoa:pessoas ( nome ), venda:vendas ( numero )') // V213: com os % da dieta e a identificação individual
+    .select('*, pessoa:pessoas ( nome ), venda:vendas ( numero ), contratos:parceria_contratos ( situacao )') // V213: com os % da dieta e a identificação individual
     .eq('fazenda_id', fid)
     .order('numero', { ascending: false })
     .limit(200);
@@ -165,6 +168,8 @@ export async function lerParcerias(fid: string, filtro: { id?: string; situacao?
       pesoKg: p.peso_entrada_kg != null ? Number(p.peso_entrada_kg) : null,
       condicoes: textoCondicoes(p),
       vendaNumero: um<any>(p.venda)?.numero ?? null,
+      contratoNumero: p.contrato_numero ?? null,
+      contratoSituacao: ((p.contratos ?? []) as any[]).find((c) => c.situacao !== 'substituido')?.situacao ?? null,
       itens,
       sexos: contarSexo(todos),
       idades: faixasNaEntrada(todos, p.data_entrada),

@@ -101,6 +101,8 @@ import ConsultaAnimal from '../telas/rebanho/ConsultaAnimal';
 import LoteForm from '../telas/rebanho/LoteForm';
 import Parcerias from '../telas/rebanho/Parcerias';
 import ParceriaDetalhe from '../telas/rebanho/ParceriaDetalhe';
+import ContratoParceria from '../telas/rebanho/ContratoParceria';
+import ModelosContrato from '../telas/rebanho/ModelosContrato';
 import MovimentacaoForm from '../telas/rebanho/MovimentacaoForm';
 import MovimentacaoDetalhe from '../telas/rebanho/MovimentacaoDetalhe';
 import GtaForm from '../telas/rebanho/GtaForm';
@@ -371,6 +373,8 @@ export default function Navegacao() {
             <Pilha.Screen name="LoteDetalhe" component={P(LoteDetalhe)} options={{ title: 'Lote' }} />
             <Pilha.Screen name="Parcerias" component={P(Parcerias)} options={{ title: 'Parcerias' }} />
             <Pilha.Screen name="ParceriaDetalhe" component={P(ParceriaDetalhe)} options={{ title: 'Parceria' }} />
+            <Pilha.Screen name="ContratoParceria" component={P(ContratoParceria)} options={{ title: 'Contrato da parceria' }} />
+            <Pilha.Screen name="ModelosContrato" component={P(ModelosContrato)} options={{ title: 'Modelos de contrato' }} />
             <Pilha.Screen name="MovimentacaoForm" component={P(MovimentacaoForm)} options={{ title: 'Movimentações' }} />
             <Pilha.Screen name="MovimentacaoDetalhe" component={P(MovimentacaoDetalhe)} options={{ title: 'Movimentação' }} />
             <Pilha.Screen name="GtaForm" component={P(GtaForm)} options={{ title: 'GTA' }} />

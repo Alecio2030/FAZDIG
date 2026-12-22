@@ -18,7 +18,9 @@ import SeletorAnimais from '../../componentes/SeletorAnimais';
 import ValorCompraAnimais, { type ValorCompraRef } from '../../componentes/ValorCompraAnimais';
 import { AcertoParceria, type AcertoParceriaRef, type Parceria } from '../../componentes/ParceriaMov';
 import { AcertoEngorda } from '../../componentes/AcertoEngorda';
-import { COND_VAZIA, CondicoesParceria, TopoParceria, obterCondicoes, type CondParceria } from '../../componentes/ParceriaCondicoes';
+import { COND_VAZIA, CondicoesParceria, TopoParceria, dataDoPrazo, obterCondicoes, type CondParceria } from '../../componentes/ParceriaCondicoes';
+import { preencherModelo } from '../../lib/contratoParceria';
+import { lerDadosContrato, lerModelos, proximoNumero, salvarContrato, type ModeloContrato } from '../../lib/contratosDados';
 import Interruptor from '../../componentes/Interruptor';
 import ItensParceria, { cabecasParceria, itemParceriaVazio, itensParceriaParaBanco, pesoParceria, validarItensParceria, type ItemParceria } from '../../componentes/ItensParceria';
 import { brincoRegistro, lerCriador, type Criador } from '../../lib/criadores';
@@ -65,6 +67,26 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
   /** V182: parceria – condições na entrada e acerto na saída */
   // V213: condições da parceria (Tipo e Data do acerto final ficam no alto; o resto no fim)
   const [condPar, setCondPar] = useState<CondParceria>(COND_VAZIA);
+  // V288: nº do contrato e modelo (o modelo já traz as condições)
+  const [numContrato, setNumContrato] = useState('');
+  const [modelos, setModelos] = useState<ModeloContrato[]>([]);
+  const [modeloId, setModeloId] = useState<string>('');
+  useEffect(() => {
+    if (!ehPar || !fid) return;
+    proximoNumero(fid).then((n) => setNumContrato((x) => x || n)).catch(() => undefined);
+    lerModelos().then(setModelos).catch(() => undefined);
+  }, [ehPar, fid]);
+  function escolherModelo(id: string) {
+    setModeloId(id);
+    const m = modelos.find((x) => x.id === id);
+    if (!m) return;
+    // só o que o modelo tem preenchido entra por cima do que já foi digitado
+    const cheias = Object.fromEntries(Object.entries(m.condicoes ?? {}).filter(([, v]) => v !== '' && v != null)) as Partial<CondParceria>;
+    setCondPar((c) => {
+      const novo = { ...c, ...cheias, tipo: m.modalidade };
+      return { ...novo, dataFinal: (cheias.prazo && dataDoPrazo(data, novo.prazo, novo.prazoUn)) || c.dataFinal };
+    });
+  }
   const [identInd, setIdentInd] = useState<string[]>(['nao']);
   const acertoParceria = useRef<AcertoParceriaRef>(null);
   const [parceria, setParceria] = useState<Parceria | null>(null);
@@ -172,6 +194,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     setParceria(null);
     setItensPar([itemParceriaVazio()]);
     setCondPar(COND_VAZIA);
+    setModeloId('');
     setIdentInd(['nao']);
     // V182: nascimento e morte não têm NF nem GTA
     if (t === 'nascimento' || t === 'morte') {
@@ -718,8 +741,18 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     if (lista.length) return setErro(lista.length === 1 ? lista[0] : `Falta corrigir:\n• ${lista.join('\n• ')}`);
     if (!cond || cond.erro || !cond.dados) return setErro(cond?.erro ?? 'Preencha as condições da parceria.');
 
-    const docTexto = [nf.trim() && `NF ${nf.trim()}`, gta.trim() && `GTA ${gta.trim()}`, outro.trim()].filter(Boolean).join(' · ');
+    const modeloC = modelos.find((m) => m.id === modeloId);
+    if (modeloC && modeloC.modalidade !== condPar.tipo) return setErro('O modelo do contrato é de outro tipo de parceria. Escolha outro modelo ou mude o tipo.');
+    if (modeloC && !numContrato.trim()) return setErro('Informe o nº do contrato.');
     setSalvando(true);
+    if (numContrato.trim()) {
+      const { data: rep } = await supabase.from('parcerias').select('numero').eq('fazenda_id', fid!).ilike('contrato_numero', numContrato.trim().replace(/[\\%_]/g, '\\$&')).limit(1);
+      if (rep?.length) {
+        setSalvando(false);
+        return setErro(`O contrato nº ${numContrato.trim()} já é da parceria nº ${rep[0].numero}.`);
+      }
+    }
+    const docTexto = [nf.trim() && `NF ${nf.trim()}`, gta.trim() && `GTA ${gta.trim()}`, outro.trim()].filter(Boolean).join(' · ');
     const { data: r, error } = await supabase.rpc('lancar_entrada_parceria_itens', {
       p: {
         mov: { fazenda: fid, data: baseIso, pessoa: pessoaId, documento: docTexto || null, obs: obs.trim() || null },
@@ -752,9 +785,10 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     if (res.titulos) aviso += ` ${res.titulos} ${res.titulos === 1 ? 'título lançado' : 'títulos mensais lançados'} no contas a receber (${formatarMoeda(Number(res.total))}).`;
     if (novos.length) aviso += ` ${novos.length === 1 ? `Lote nº ${novos[0]} cadastrado` : `Lotes nº ${novos.join(', ')} cadastrados`} (manga e outros dados completam-se em Pecuário › Lotes).`;
     // V213: % da dieta e medicamentos e identificação individual (gravados na parceria)
-    const { error: eD } = await supabase
+    const { data: gravada, error: eD } = await supabase
       .from('parcerias')
       .update({
+        contrato_numero: numContrato.trim() || null,
         perc_dieta_fazenda: cond.dieta?.faz ?? null,
         perc_dieta_parceiro: cond.dieta?.par ?? null,
         identificacao_individual: identInd[0] === 'sim',
@@ -764,7 +798,9 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
         imposto_perc: cond.extras?.imposto_perc ?? null,
       })
       .eq('fazenda_id', fid!)
-      .eq('numero', res.parceria);
+      .eq('numero', res.parceria)
+      .select('id')
+      .maybeSingle();
     if (eD) avisoDoc += ` ATENÇÃO: as condições de custos e imposto não foram gravadas (${traduzirErro(eD)}).`;
     // V217: brincos informados nos itens: a identificação já está feita (não precisa abrir o lote)
     const comBrinco = itensPar.some((x) => !x.existentes && (x.brincos ?? []).some((b) => b.trim()));
@@ -774,12 +810,25 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
       const lt = (await supabase.from('lotes').select('id').eq('fazenda_id', fid!).eq('numero', numLoteInd).maybeSingle()).data;
       if (lt) {
         await supabase.from('lotes').update({ controle_individual: true }).eq('id', lt.id);
-        navegacao.replace('LoteForm', { id: lt.id, identificar: true, aviso: aviso + avisoDoc + ' Informe agora o brinco de cada animal.' });
+        navegacao.replace('LoteForm', { id: lt.id, identificar: true, aviso: aviso + avisoDoc + ' Informe agora o brinco de cada animal.' + (modeloC ? ' O contrato é feito depois, em Parcerias › Consultar, já com os brincos.' : '') });
         return;
       }
     }
     if (identInd[0] === 'sim' && comBrinco) aviso += ' Brincos gravados (os que ficaram em branco usam o nº do sistema).';
     else if (identInd[0] === 'sim') aviso += ' Identificação individual: informe o lote da parceria e faça a identificação em Pecuário › Lotes.';
+    // V288: com o modelo escolhido, o contrato já sai preenchido e guardado
+    if (modeloC && gravada?.id) {
+      try {
+        const d = await lerDadosContrato(gravada.id);
+        const c = preencherModelo(modeloC.texto, { ...d.campos, 'Nº DO CONTRATO': numContrato.trim() });
+        await salvarContrato({ parceria: gravada.id, numero: numContrato.trim(), modelo: modeloC.id, texto: c.texto });
+        const falta = c.faltam.length ? ` Faltam no contrato: ${c.faltam.join(', ')}. Toque em "Alterar o contrato" para completar.` : '';
+        navegacao.replace('ContratoParceria', { id: gravada.id, aviso: `${aviso}${avisoDoc} Contrato nº ${numContrato.trim()} preenchido e guardado: confira abaixo.${falta}` });
+        return;
+      } catch (e2) {
+        avisoDoc += ` ATENÇÃO: a parceria foi lançada, mas o contrato não foi feito (${traduzirErro(e2)}). Faça em Parcerias › Consultar.`;
+      }
+    }
     recomecar({ aviso: aviso + avisoDoc });
   }
 
@@ -905,6 +954,18 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
             </>
           )}
           <CampoData rotulo={tipo === 'nascimento' ? 'Data do nascimento *' : tipo === 'entrada_parceria' ? 'Data Entrada *' : tipo === 'saida_parceria' ? 'Data do Acerto *' : 'Data *'} valor={data} aoMudar={setData} erro={erros.data} />
+          {tipo === 'entrada_parceria' && ehPar && (
+            <>
+              <Campo rotulo="Nº do contrato" value={numContrato} onChangeText={(t) => setNumContrato(t.slice(0, 30))} autoCapitalize="characters" placeholder="Automático" />
+              <Escolha rotulo="Modelo do contrato" opcoes={[{ valor: '', rotulo: 'Fazer depois' }, ...modelos.map((m) => ({ valor: m.id, rotulo: m.nome }))]} valor={[modeloId]} aoMudar={(v) => escolherModelo(v[0] ?? '')} />
+              <Text style={estilos.nota}>
+                O modelo traz as condições de costume e preenche o contrato ao registrar.{' '}
+                <Text style={{ color: cores.primaria, fontWeight: '700' }} onPress={() => navegacao.navigate('ModelosContrato')}>
+                  Modelos de contrato
+                </Text>
+              </Text>
+            </>
+          )}
           {tipo === 'entrada_parceria' && <TopoParceria cond={condPar} aoMudar={setCondPar} data={data} />}
           {/* V207: Entrada por parceria em itens (como a venda, sem preço) */}
           {comItens && (
@@ -934,6 +995,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
                 dataIso={baseIso}
                 erros={erros}
                 comBrincos={identInd[0] === 'sim'}
+                aoUsarBrincos={() => setIdentInd(['sim'])}
                 aoPuxarPesagem={(x) => {
                   if (x.data) setData(x.data);
                   if (x.pessoaId && !pessoaId) setPessoaId(x.pessoaId);

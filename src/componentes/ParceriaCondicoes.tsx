@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Campo from './Campo';
 import CampoMoeda from './CampoMoeda';
 import CampoData from './CampoData';
 import Escolha from './Escolha';
 import Secao from './Secao';
-import { mesesApascentamento } from './ParceriaMov';
+import { mesesApascentamento, somarMesesIso } from './ParceriaMov';
 import { dataValida, doBanco, paraBanco } from '../lib/datas';
 import { formatarMoeda, formatarNumero, lerNumero, numeroParaCampo } from '../lib/formatos';
 import { cores, tam } from '../tema';
@@ -21,6 +21,9 @@ import { cores, tam } from '../tema';
 export type CondParceria = {
   tipo: '' | 'rendimento' | 'apascentamento';
   dataFinal: string;
+  /** V288: prazo, que calcula a data do acerto final (e a data calcula o prazo) */
+  prazo: string;
+  prazoUn: 'dias' | 'meses';
   preco: string;
   percFaz: string;
   percPar: string;
@@ -33,7 +36,7 @@ export type CondParceria = {
   impostoPerc: string;
 };
 export const COND_VAZIA: CondParceria = {
-  tipo: '', dataFinal: '', preco: '', percFaz: '', percPar: '', dietaFaz: '', dietaPar: '', custosPor: '', temImposto: '', impostoPerc: '',
+  tipo: '', dataFinal: '', prazo: '', prazoUn: 'dias', preco: '', percFaz: '', percPar: '', dietaFaz: '', dietaPar: '', custosPor: '', temImposto: '', impostoPerc: '',
 };
 
 export const TIPOS_PARCERIA = [
@@ -51,10 +54,53 @@ function par(t: string): [string, string] {
 
 type Props = { cond: CondParceria; aoMudar: (c: CondParceria) => void; data: string; erro?: string | null };
 
-export function TopoParceria({ cond, aoMudar }: Props) {
+/** Entrada + prazo = data do acerto final ('' se faltar um dos dois). */
+export function dataDoPrazo(data: string, prazo: string, un: CondParceria['prazoUn']): string {
+  const iso = paraBanco(data);
+  const p = Number(prazo);
+  if (!iso || !p) return '';
+  if (un === 'meses') return doBanco(somarMesesIso(iso, p));
+  return doBanco(new Date(Date.parse(`${iso}T00:00:00Z`) + p * 86400000).toISOString().slice(0, 10));
+}
+
+export function CampoPrazo({ cond, aoMudar, data }: Props) {
+  const mudar = (prazo: string, prazoUn: CondParceria['prazoUn']) => aoMudar({ ...cond, prazo, prazoUn, dataFinal: prazo ? dataDoPrazo(data, prazo, prazoUn) : cond.dataFinal });
+  return (
+    <View style={estilos.linha}>
+      <View style={{ width: 110 }}>
+        <Campo rotulo="Prazo" value={cond.prazo} onChangeText={(t) => mudar(t.replace(/\D/g, '').slice(0, 4), cond.prazoUn)} keyboardType="number-pad" placeholder="Ex.: 90" />
+      </View>
+      <View style={{ paddingTop: 30, flex: 1 }}>
+        <Escolha
+          opcoes={[
+            { valor: 'dias', rotulo: 'dias' },
+            { valor: 'meses', rotulo: 'meses' },
+          ]}
+          valor={[cond.prazoUn]}
+          aoMudar={(v) => mudar(cond.prazo, v[0] as CondParceria['prazoUn'])}
+        />
+      </View>
+    </View>
+  );
+}
+
+export function TopoParceria({ cond, aoMudar, data }: Props) {
+  // mudou a data de entrada: a do acerto acompanha o prazo
+  useEffect(() => {
+    if (!cond.prazo) return;
+    const d = dataDoPrazo(data, cond.prazo, cond.prazoUn);
+    if (d && d !== cond.dataFinal) aoMudar({ ...cond, dataFinal: d });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+  function mudarData(v: string) {
+    const [a, b] = [paraBanco(data), dataValida(v) ? paraBanco(v) : null];
+    const dias = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 86400000) : 0;
+    aoMudar({ ...cond, dataFinal: v, ...(dias > 0 ? { prazo: String(dias), prazoUn: 'dias' } : { prazo: '' }) });
+  }
   return (
     <>
-      <CampoData rotulo={cond.tipo === 'apascentamento' ? 'Data do acerto final *' : 'Data do acerto final'} valor={cond.dataFinal} aoMudar={(v) => aoMudar({ ...cond, dataFinal: v })} />
+      <CampoPrazo cond={cond} aoMudar={aoMudar} data={data} />
+      <CampoData rotulo={cond.tipo === 'apascentamento' ? 'Data do acerto final *' : 'Data do acerto final'} valor={cond.dataFinal} aoMudar={mudarData} />
       <Escolha rotulo="Tipo da parceria *" opcoes={TIPOS_PARCERIA} valor={cond.tipo ? [cond.tipo] : []} aoMudar={(v) => v[0] && aoMudar({ ...cond, tipo: v[0] as CondParceria['tipo'] })} />
     </>
   );

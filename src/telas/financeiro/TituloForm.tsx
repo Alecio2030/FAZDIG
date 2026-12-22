@@ -4,7 +4,7 @@ import { voltarDaConsulta } from '../../lib/voltarConsulta';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Alert } from '../../lib/alerta';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import AbasTela from '../../componentes/AbasTela';
 import Tela from '../../componentes/Tela';
 import Campo from '../../componentes/Campo';
@@ -18,6 +18,10 @@ import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
 import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import EntradaDocumento from '../../componentes/EntradaDocumento';
 import ParcelasIntermediarias, { CampoQtdeIntermediarias, ajustarIntermediarias, erroIntermediarias, gerarSerie, juntarParcelas, somaLinhas, type LinhaParcela } from '../../componentes/ParcelasIntermediarias';
+import AutorizarTitulos from './AutorizarTitulos';
+import AprovarBaixas from './AprovarBaixas';
+import { buscarAutorizacao } from '../../lib/autorizacao';
+import { eDono } from '../../lib/acessos';
 import PagarTitulos from './PagarTitulos';
 import ConsultaTitulos from './ConsultaTitulos';
 import { useSessao } from '../../contexto/SessaoContext';
@@ -34,7 +38,7 @@ import { r2, textoCompetencia, textosTitulo, type TipoTitulo } from '../../lib/t
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
-export type AbaTitulo = 'lancar' | 'pagar' | 'consultar';
+export type AbaTitulo = 'lancar' | 'autorizar' | 'pagar' | 'aprovar' | 'consultar';
 type Rateio = { chave: string; centroId: string | null; perc: string };
 type Parcela = { chave: string; venc: string; valor: string };
 
@@ -56,6 +60,19 @@ export default function TituloForm() {
   const tx = textosTitulo(tipo);
 
   const [aba, setAba] = useState<AbaTitulo>(params?.aba ?? 'lancar');
+  // V294: quantos esperam a aprovação e se o pagamento precisa de autorização
+  const [esperam, setEsperam] = useState(0);
+  const [exige, setExige] = useState(false);
+  const contarAprovar = useCallback(async () => {
+    const { count } = await supabase.from('baixas').select('id, lancamento:lancamentos!inner ( tipo )', { count: 'exact', head: true }).eq('situacao', 'pendente').eq('lancamento.tipo', tipo);
+    setEsperam(count ?? 0);
+    if (tipo === 'pagar') setExige((await buscarAutorizacao().catch(() => null))?.exige ?? false);
+  }, [tipo]);
+  useFocusEffect(
+    useCallback(() => {
+      contarAprovar();
+    }, [contarAprovar, aba]),
+  );
   const [tit, setTit] = useState<any>(null); // título aberto para alterar
   const [proximo, setProximo] = useState<number | null>(null);
   const [emissao, setEmissao] = useState(hojeBR());
@@ -533,7 +550,9 @@ export default function TituloForm() {
     <AbasTela
       opcoes={[
         { valor: 'lancar', rotulo: 'Lançar' },
+        ...(tipo === 'pagar' && (exige || eDono(fazendaAtiva?.perfil)) ? [{ valor: 'autorizar', rotulo: 'Autorizar' }] : []),
         { valor: 'pagar', rotulo: tx.abaBaixa },
+        { valor: 'aprovar', rotulo: 'Aprovar', aviso: esperam },
         { valor: 'consultar', rotulo: 'Consultar' },
       ]}
       valor={[aba]}
@@ -545,6 +564,22 @@ export default function TituloForm() {
       <Tela>
         {abas}
         <PagarTitulos tipo={tipo} />
+      </Tela>
+    );
+  }
+  if (aba === 'autorizar') {
+    return (
+      <Tela>
+        {abas}
+        <AutorizarTitulos aoMudar={contarAprovar} />
+      </Tela>
+    );
+  }
+  if (aba === 'aprovar') {
+    return (
+      <Tela>
+        {abas}
+        <AprovarBaixas tipo={tipo} aoMudar={contarAprovar} />
       </Tela>
     );
   }

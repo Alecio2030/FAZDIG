@@ -290,7 +290,7 @@ export default function AbastecimentoForm() {
     const destino = posto
       ? res.pago
         ? res.baixa === 'pendente'
-          ? ' O pagamento ficou aguardando a confirmação do dono.'
+          ? ' O pagamento ficou aguardando a aprovação do Produtor.'
           : ' Já saiu do caixa/banco.'
         : pagto[0] === 'cartao'
           ? ` Lançado no contas a pagar do cartão, vencimento ${vencimento} (compra nº ${res.compra_numero}).${avisoCartao}`

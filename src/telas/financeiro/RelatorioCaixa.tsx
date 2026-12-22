@@ -153,7 +153,7 @@ function Extrato() {
             <LinhaTotal rotulo="Saldo final" valor={final} forte />
           </View>
           {comecoDepois && <Text style={estilos.nota}>Esta conta começou no sistema em {doBanco(comecoDepois.data_saldo_inicial)}: o que é de antes dessa data não entra.</Text>}
-          {Number(dados.pendentes) > 0 && <Aviso tipo="info" texto={`${dados.pendentes} ${Number(dados.pendentes) === 1 ? 'pagamento aguarda' : 'pagamentos aguardam'} a confirmação do dono e ainda não ${Number(dados.pendentes) === 1 ? 'entrou' : 'entraram'} no extrato.`} />}
+          {Number(dados.pendentes) > 0 && <Aviso tipo="info" texto={`${dados.pendentes} ${Number(dados.pendentes) === 1 ? 'pagamento aguarda' : 'pagamentos aguardam'} a aprovação do Produtor e ainda não ${Number(dados.pendentes) === 1 ? 'entrou' : 'entraram'} no extrato.`} />}
           {movs.length === 0 ? (
             <Text style={estilos.vazio}>Nenhum movimento no período.</Text>
           ) : (

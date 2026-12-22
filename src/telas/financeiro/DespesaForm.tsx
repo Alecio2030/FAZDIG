@@ -484,7 +484,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     const eCartao = noCartao || id ? await aplicarCartaoCompra(res.id, noCartao ? cartaoId : null) : null;
     const destino = res.pago
       ? res.baixa === 'pendente'
-        ? 'O pagamento ficou aguardando a confirmação do dono, em Contas a pagar.'
+        ? 'O pagamento ficou aguardando a aprovação do Produtor, em Contas a pagar.'
         : 'Já saiu do caixa/banco escolhido.'
       : noCartao
         ? `${res.parcelas > 1 ? `${res.parcelas} parcelas lançadas` : 'Lançada'} no contas a pagar do cartão, 1ª fatura ${primeiro}.${eCartao ? ` Atenção: o cartão não foi aplicado (${eCartao}).` : ''}`

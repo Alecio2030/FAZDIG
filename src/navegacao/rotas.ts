@@ -57,7 +57,7 @@ export type PilhaParams = {
   CompraForm: (Abertura & { dfeId?: string }) | undefined;
   CompraDetalhe: { id: string };
   /** Contas a pagar: abas Lançar | Pagar | Consultar; "numero" abre o título para alterar */
-  TituloForm: { tipo?: 'pagar' | 'receber'; aba?: 'lancar' | 'pagar' | 'consultar'; aviso?: string; numero?: number } | undefined;
+  TituloForm: { tipo?: 'pagar' | 'receber'; aba?: 'lancar' | 'autorizar' | 'pagar' | 'aprovar' | 'consultar'; aviso?: string; numero?: number } | undefined;
   /** Vendas: animais (baixa o rebanho) e outros produtos e serviços; gera o contas a receber */
   /** contratoId: entrega de um contrato de café (venda futura ou troca) */
   VendaForm: { aba?: 'cadastrar' | 'consultar'; aviso?: string; contratoId?: string; excluirNumero?: number } | undefined;

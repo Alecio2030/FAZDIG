@@ -388,7 +388,7 @@ export default function FreteForm() {
     if (error) return setErro(traduzirErro(error));
     const res = r as { numero: number; valor: number; liquido: number; despesas: number; combustivel_viagem: number; manutencao_viagem: number; km: number | null; recebido: string | null; despesa_compra: number | null; despesa_baixa: string | null };
     const partes = [`Frete nº ${res.numero} ${id ? 'alterado' : 'lançado'}${res.km ? ` (${formatarQtd(res.km, 1)} km)` : ''}.`];
-    if (terceiro) partes.push(res.recebido ? `Recebido ${formatarMoeda(res.liquido)}${res.recebido === 'pendente' ? ' (aguardando a confirmação do dono)' : ''}.` : `${formatarMoeda(res.liquido)} no Contas a receber.`);
+    if (terceiro) partes.push(res.recebido ? `Recebido ${formatarMoeda(res.liquido)}${res.recebido === 'pendente' ? ' (aguardando a aprovação do Produtor)' : ''}.` : `${formatarMoeda(res.liquido)} no Contas a receber.`);
     if (res.despesas > 0)
       partes.push(
         `Despesas da viagem: ${formatarMoeda(res.despesas)}${res.combustivel_viagem > 0 ? ` (combustível e Arla na estrada ${formatarMoeda(res.combustivel_viagem)})` : ''}${res.manutencao_viagem > 0 ? ` (manutenção na estrada ${formatarMoeda(res.manutencao_viagem)})` : ''}${despPago[0] === 'pago' ? ', pagas' : ', no Contas a pagar'} (compra nº ${res.despesa_compra}).`,

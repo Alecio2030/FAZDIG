@@ -15,6 +15,7 @@ import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { eDono } from '../../lib/acessos';
 import { dataValida, doBanco, hojeBanco, hojeBR, paraBanco } from '../../lib/datas';
 import { formatarMoeda, lerNumero, moedaParaCampo } from '../../lib/formatos';
+import { AVISO_SEM_AUTORIZACAO, buscarAutorizacao, faltaAutorizar, type Autorizacao } from '../../lib/autorizacao';
 import { perguntar } from '../../lib/perguntar';
 import { codigoBarras } from '../../lib/notaFiscal';
 import { abrirFotoDocumento } from '../../lib/documentos';
@@ -31,6 +32,7 @@ export default function TituloBaixa() {
   const { fazendaAtiva, sessao } = useSessao();
   const fid = fazendaAtiva?.id;
   const dono = eDono(fazendaAtiva?.perfil);
+  const [aut, setAut] = useState<Autorizacao | null>(null);
   const eu = sessao?.user?.id ?? null;
 
   const [t, setT] = useState<any>(null);
@@ -65,6 +67,7 @@ export default function TituloBaixa() {
           consulta<any[]>(supabase.from('baixas').select('*, banco:contas_bancarias ( nome )').eq('lancamento_id', params.id).order('created_at')),
         ]);
         setT(tit);
+        if (tit.tipo === 'pagar') setAut(await buscarAutorizacao());
         setBaixas(bs);
         if (preencher) {
           const saldo = saldoTitulo(tit);
@@ -115,6 +118,8 @@ export default function TituloBaixa() {
   const ROTULO_SITUACAO = tx.situacao;
   const saldo = saldoTitulo(t);
   const aberto = t.situacao === 'aberto' || t.situacao === 'parcial';
+  // V294: sem a autorização do Produtor (quando ele exige), não paga
+  const travado = t.tipo === 'pagar' && aberto && faltaAutorizar(aut, t.id, dono);
   const princ = n(principal);
   const totalPago = r2(princ + n(juros) + n(multa) - n(desconto));
   const parcial = princ > 0 && princ < saldo - 0.005;
@@ -211,7 +216,7 @@ export default function TituloBaixa() {
     if (error) return setErro(traduzirErro(error));
     const pendente = (r as any)?.situacao === 'pendente';
     setAviso(
-      `${tx.Pagamento} de ${formatarMoeda(totalPago)} lançado${parcial ? ` (parcial: ficou saldo de ${formatarMoeda(r2(saldo - princ))})` : ''}. ${pendente ? 'Fica aguardando a confirmação do Master; o saldo do banco só muda depois dela.' : 'Saldo da conta atualizado.'}`,
+      `${tx.Pagamento} de ${formatarMoeda(totalPago)} lançado${parcial ? ` (parcial: ficou saldo de ${formatarMoeda(r2(saldo - princ))})` : ''}. ${pendente ? 'Foi para a aba Aprovar; o saldo do banco só muda depois da aprovação.' : 'Saldo da conta atualizado.'}`,
     );
     await carregar(true);
   }
@@ -219,12 +224,12 @@ export default function TituloBaixa() {
   async function confirmar(b: any, aceitar: boolean) {
     setErro(null);
     setAviso(null);
-    if (aceitar && !(await perguntar(`O ${tx.pagamento} está certo?`, `${um(t.pessoa)?.nome ?? t.descricao ?? 'Título'} · título nº ${t.numero}\n${tx.Pago} em ${doBanco(b.data)}: ${formatarMoeda(Number(b.valor_pago))}${um(b.banco)?.nome ? `\n${tx.receber ? 'Entrou em' : 'Saiu de'}: ${um(b.banco).nome}` : ''}`, 'Está certo', 'Voltar'))) return;
+    if (aceitar && !(await perguntar(`O ${tx.pagamento} está certo?`, `${um(t.pessoa)?.nome ?? t.descricao ?? 'Título'} · título nº ${t.numero}\n${tx.Pago} em ${doBanco(b.data)}: ${formatarMoeda(Number(b.valor_pago))}${um(b.banco)?.nome ? `\n${tx.receber ? 'Entrou em' : 'Saiu de'}: ${um(b.banco).nome}` : ''}`, 'Aprovar', 'Voltar'))) return;
     const { error } = await supabase.rpc('confirmar_baixa', { p_id: b.id, p_aceitar: aceitar, p_motivo: aceitar ? null : motivo });
     if (error) return setErro(traduzirErro(error));
     setAcao(null);
     setMotivo('');
-    setAviso(aceitar ? `${tx.Pagamento} confirmado: saldo da conta atualizado.` : `${tx.Pagamento} rejeitado: o título voltou a ficar em aberto.`);
+    setAviso(aceitar ? `${tx.Pagamento} aprovado: saldo da conta atualizado.` : `${tx.Pagamento} rejeitado: o título voltou a ficar em aberto.`);
     await carregar(true);
   }
   async function estornar(b: any) {
@@ -293,7 +298,8 @@ export default function TituloBaixa() {
       </View>
 
       {/* ---------- pagar ---------- */}
-      {aberto && (
+      {travado && <Aviso tipo="info" texto={AVISO_SEM_AUTORIZACAO} />}
+      {aberto && !travado && (
         <>
           <Secao titulo={tx.Pagamento} />
           <EntradaDocumento
@@ -349,7 +355,7 @@ export default function TituloBaixa() {
           )}
           <Campo rotulo="Autenticação / nº do comprovante" value={autent} onChangeText={setAutent} autoCapitalize="characters" />
           <Campo rotulo="Observações" value={obs} onChangeText={setObs} multiline style={{ minHeight: 60, paddingTop: 12, textAlignVertical: 'top' }} />
-          {!dono && <Text style={estilos.nota}>O {tx.pagamento} fica aguardando a confirmação do Master. O saldo do banco só muda depois dela.</Text>}
+          {!dono && <Text style={estilos.nota}>O {tx.pagamento} vai para a aba Aprovar. O saldo do banco só muda depois da aprovação.</Text>}
           <Botao titulo={tx.Pago} onPress={pagar} carregando={salvando} />
         </>
       )}
@@ -396,7 +402,7 @@ export default function TituloBaixa() {
                 {b.situacao === 'pendente' && dono && (
                   <View style={estilos.linha}>
                     <View style={{ flex: 1 }}>
-                      <Botao titulo="Confirmar" onPress={() => confirmar(b, true)} />
+                      <Botao titulo="Aprovar" onPress={() => confirmar(b, true)} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Botao titulo="Rejeitar" tipo="secundario" onPress={() => { setAcao({ id: b.id, tipo: 'rejeitar' }); setMotivo(''); }} />

@@ -202,7 +202,7 @@ export default function RelatorioResultado() {
             <Text style={[estilos.totalCartao, resultado < 0 && { color: cores.erro }]}>{formatarMoeda(resultado)}</Text>
             <Text style={estilos.nota}>Receitas recebidas, menos custos e despesas pagos, menos compras para estoque.</Text>
           </View>
-          {Number(dados.pendentes) > 0 && <Aviso tipo="info" texto={`${dados.pendentes} ${Number(dados.pendentes) === 1 ? 'pagamento aguarda' : 'pagamentos aguardam'} a confirmação do dono e ainda não ${Number(dados.pendentes) === 1 ? 'entrou' : 'entraram'} aqui.`} />}
+          {Number(dados.pendentes) > 0 && <Aviso tipo="info" texto={`${dados.pendentes} ${Number(dados.pendentes) === 1 ? 'pagamento aguarda' : 'pagamentos aguardam'} a aprovação do Produtor e ainda não ${Number(dados.pendentes) === 1 ? 'entrou' : 'entraram'} aqui.`} />}
 
           {bloco('receitas', true)}
           {bloco('despesas', true)}

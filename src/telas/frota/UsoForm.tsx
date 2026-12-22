@@ -702,7 +702,7 @@ export default function UsoForm() {
     const contas = [res.combustivel ? `combustível ${formatarMoeda(res.combustivel)}` : null, res.manutencao ? `manutenção ${formatarMoeda(res.manutencao)}` : null].filter(Boolean).join(' e ');
     if (res.lancado === 'receber')
       partes.push(
-        `${res.recebido ? `Recebido ${formatarMoeda(res.valor)}${res.recebido === 'pendente' ? ' (aguardando a confirmação do dono)' : ''}` : `${formatarMoeda(res.valor)} no Contas a receber`}, como ressarcimento (crédito em ${contas}).`,
+        `${res.recebido ? `Recebido ${formatarMoeda(res.valor)}${res.recebido === 'pendente' ? ' (aguardando a aprovação do Produtor)' : ''}` : `${formatarMoeda(res.valor)} no Contas a receber`}, como ressarcimento (crédito em ${contas}).`,
       );
     if (res.lancado === 'pagar')
       partes.push(

@@ -78,9 +78,9 @@ export function textosTitulo(tipo: TipoTitulo) {
   };
 }
 export const ROTULO_BAIXA: Record<string, string> = {
-  pendente: 'Aguardando confirmação do Master',
-  confirmada: 'Confirmado',
-  rejeitada: 'Rejeitado pelo Master',
+  pendente: 'Aguardando aprovação',
+  confirmada: 'Aprovado',
+  rejeitada: 'Rejeitado',
   estornada: 'Estornado',
 };
 

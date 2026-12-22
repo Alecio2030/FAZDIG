@@ -4258,3 +4258,8 @@ Banco: nada a rodar nesta versão.
 - Pagar/Receber lista só hoje e mais 7 dias; vencidas, por vencimento ou por credor quando pedir.
 - Pergunta se está certo antes de gravar o lançamento, o pagamento ou a confirmação.
 - Corrigidos os valores sobrepostos no celular. Não tem mudança no banco.
+
+## V294 · Contas a pagar: Autorizar e Aprovar
+- Aba Autorizar: o Produtor escolhe se exige autorização antes de pagar e autoriza vários títulos de uma vez.
+- Aba Aprovar (também no Contas a receber): marca nos quadrinhos e aprova de uma vez o que já foi pago. A relação saiu do início da aba Pagar.
+- Banco: `V294-banco.sql`.

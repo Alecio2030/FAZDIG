@@ -10,6 +10,8 @@ import Escolha from '../../componentes/Escolha';
 import Secao from '../../componentes/Secao';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
 import { useSessao } from '../../contexto/SessaoContext';
+import { AVISO_SEM_AUTORIZACAO, buscarAutorizacao, faltaAutorizar, type Autorizacao } from '../../lib/autorizacao';
+import { eDono } from '../../lib/acessos';
 import { perguntar } from '../../lib/perguntar';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, hojeBanco, hojeBR, paraBanco } from '../../lib/datas';
@@ -55,6 +57,7 @@ export default function PagamentoBanco() {
   const { fazendaAtiva } = useSessao();
   const fid = fazendaAtiva?.id;
 
+  const [aut, setAut] = useState<Autorizacao | null>(null);
   const [t, setT] = useState<any>(null);
   const [forma, setForma] = useState<string[]>([]);
   const [codigo, setCodigo] = useState('');
@@ -86,6 +89,7 @@ export default function PagamentoBanco() {
         consulta<any[]>(supabase.from('contas_bancarias').select('id, nome, banco, agencia, conta, tipo').eq('ativa', true).order('nome')),
       ]);
       setT(tit);
+      setAut(await buscarAutorizacao());
       setContas(cs);
       // cartões (tabela da V210: se o banco ainda não foi atualizado, só fica sem cartões)
       const { data: crt } = await supabase.from('cartoes_credito').select('*').eq('ativo', true).order('nome');
@@ -154,6 +158,10 @@ export default function PagamentoBanco() {
   const totalFatura = r2(fatura.reduce((s, x) => s + Number(x.valor) - Number(x.valor_pago ?? 0), 0));
   const cartaoEscolhido = cartoes.find((c) => c.id === cartaoSel[0]) ?? null;
   const vencPrevisto = cartaoEscolhido && dataValida(dataCartao) ? vencimentoFatura(cartaoEscolhido, paraBanco(dataCartao)!) : null;
+
+  // V294: na fatura, todos os títulos dela precisam estar autorizados
+  const dono = eDono(fazendaAtiva?.perfil);
+  const travado = !pago && (noCartao ? fatura.some((x) => faltaAutorizar(aut, x.id, dono)) : faltaAutorizar(aut, t.id, dono));
 
   const cod = codigo.trim();
   const copiaCola = forma[0] === 'pix' && ePixCopiaCola(cod);
@@ -319,6 +327,8 @@ export default function PagamentoBanco() {
 
       {pago ? (
         <Aviso tipo="sucesso" texto="Este título já está quitado." />
+      ) : travado ? (
+        <Aviso tipo="info" texto={noCartao ? `Há títulos desta fatura sem autorização: nº ${fatura.filter((x) => faltaAutorizar(aut, x.id, dono)).map((x) => x.numero).join(', ')}. O Produtor autoriza em Contas a pagar › Autorizar.` : AVISO_SEM_AUTORIZACAO} />
       ) : noCartao ? (
         <>
           <Secao titulo="Fatura do cartão" />

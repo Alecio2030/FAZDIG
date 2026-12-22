@@ -213,7 +213,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
           </View>
           <View style={estilos.resumo}>
             <Text style={estilos.resumoTexto}>
-              {tx.Pago} no mês{pendente > 0 ? ` · mais ${formatarMoeda(pendente)} aguardando confirmação` : ''}
+              {tx.Pago} no mês{pendente > 0 ? ` · mais ${formatarMoeda(pendente)} aguardando aprovação` : ''}
             </Text>
             <Text style={estilos.resumoValor}>{formatarMoeda(confirmado)}</Text>
           </View>

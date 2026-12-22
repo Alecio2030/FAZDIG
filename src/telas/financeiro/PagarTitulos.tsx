@@ -12,30 +12,29 @@ import { useSessao } from '../../contexto/SessaoContext';
 import Escolha from '../../componentes/Escolha';
 import { TODAS, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade } from '../../lib/unidades';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
-import { eDono } from '../../lib/acessos';
-import { doBanco, hojeBanco } from '../../lib/datas';
+import { buscarAutorizacao, type Autorizacao } from '../../lib/autorizacao';
+import { hojeBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { somarDias } from '../../lib/reproducao';
 import { limparBusca } from '../../lib/useBusca';
 import { imprimirTitulos } from '../../lib/imprimir';
-import { CAMPOS_TITULO, cabecalhoTitulo, saldoTitulo, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
+import { CAMPOS_TITULO, cabecalhoTitulo, saldoTitulo, textosTitulo, type TipoTitulo, type Titulo } from '../../lib/titulos';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
-/** Aba Pagar: o que vence hoje e nos próximos 7 dias (V293; o resto por vencimento ou credor), a busca e, para o Master, os pagamentos a confirmar. Tocando, abre a baixa. */
+/** Aba Pagar: o que vence hoje e nos próximos 7 dias (V293; o resto por vencimento ou credor), e a busca. O que espera aprovação fica na aba Aprovar (V294). Tocando, abre a baixa. */
 export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) {
   const tx = textosTitulo(tipo);
   const navegacao = useNavigation<NavPilha>();
   const { fazendaAtiva, fazendas } = useSessao();
   const fid = fazendaAtiva?.id;
-  const dono = eDono(fazendaAtiva?.perfil);
   // As contas são do Grupo: todas aparecem; o filtro por unidade é opcional.
   const [unidade, setUnidade] = useState<string[]>([TODAS]);
   const und = unidade[0];
   const [busca, setBusca] = useState('');
   const [achados, setAchados] = useState<Titulo[] | null>(null);
   const [abertos, setAbertos] = useState<Titulo[] | null>(null);
-  const [pendentes, setPendentes] = useState<any[]>([]);
+  const [aut, setAut] = useState<Autorizacao | null>(null);
   const [ver, setVer] = useState<string[]>(['semana']);
   const [erro, setErro] = useState<string | null>(null);
   const termo = limparBusca(busca);
@@ -46,12 +45,12 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
       if (!fid) return;
       (async () => {
         try {
-          const [ts, ps] = await Promise.all([
+          const [ts, a] = await Promise.all([
             consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).in('situacao', ['aberto', 'parcial']), und).order('data_vencimento').order('numero').limit(3000)),
-            consulta<any[]>(filtrarUnidade(supabase.from('baixas').select('id, data, valor_pago, fazenda_id, lancamento:lancamentos ( id, numero, tipo, descricao, pessoa:pessoas ( nome ) )'), und).eq('situacao', 'pendente').order('data')),
+            tipo === 'pagar' ? buscarAutorizacao() : null,
           ]);
           setAbertos(ts);
-          setPendentes(ps.filter((b) => um(b.lancamento)?.tipo === tipo));
+          setAut(a);
         } catch (e) {
           setErro(traduzirErro(e));
         }
@@ -76,7 +75,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   }, [fid, termo, tipo, und]);
 
   const linha = (t: Titulo) => (
-    <Linha key={t.id} titulo={cabecalhoTitulo(t).titulo} linhas={[...cabecalhoTitulo(t).linhas, nomeUnidade(t.fazenda_id, fazendas)]} direita={formatarMoeda(t.situacao === 'pago' ? Number(t.valor) : saldoTitulo(t))} onPress={() => (tipo === 'pagar' && t.situacao !== 'pago' ? navegacao.navigate('PagamentoBanco', { id: t.id }) : navegacao.navigate('TituloBaixa', { id: t.id }))} />
+    <Linha key={t.id} titulo={cabecalhoTitulo(t).titulo} linhas={[...cabecalhoTitulo(t).linhas, nomeUnidade(t.fazenda_id, fazendas), aut?.exige && t.situacao !== 'pago' ? (aut.autorizados.has(t.id) ? '✓ Autorizado' : 'Falta autorizar') : null]} direita={formatarMoeda(t.situacao === 'pago' ? Number(t.valor) : saldoTitulo(t))} onPress={() => (tipo === 'pagar' && t.situacao !== 'pago' ? navegacao.navigate('PagamentoBanco', { id: t.id }) : navegacao.navigate('TituloBaixa', { id: t.id }))} />
   );
   const soma = (l: Titulo[]) => l.reduce((s, t) => s + saldoTitulo(t), 0);
   const grupo = (titulo: string, l: Titulo[], cor?: string) =>
@@ -113,25 +112,6 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
         <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />
       ) : (
         <>
-          {pendentes.length > 0 && (
-            <View style={estilos.pendentes}>
-              <Text style={estilos.pendTitulo}>
-                {dono
-                  ? pendentes.length === 1
-                    ? `1 ${tx.pagamento} aguardando a sua confirmação`
-                    : `${pendentes.length} ${tx.pagamentos} aguardando a sua confirmação`
-                  : pendentes.length === 1
-                    ? `1 ${tx.pagamento} aguardando a confirmação do Master`
-                    : `${pendentes.length} ${tx.pagamentos} aguardando a confirmação do Master`}
-              </Text>
-              <Lista>
-                {pendentes.map((b) => {
-                  const l = um(b.lancamento);
-                  return <Linha key={b.id} titulo={um(l.pessoa)?.nome ?? l.descricao ?? 'Título'} linhas={[`Nº ${l.numero}${um(l.pessoa)?.nome && l.descricao ? ` · ${l.descricao}` : ''}`, `${tx.Pago} em ${doBanco(b.data)}`, nomeUnidade(b.fazenda_id, fazendas)]} direita={formatarMoeda(Number(b.valor_pago))} onPress={() => navegacao.navigate('TituloBaixa', { id: l.id })} />;
-                })}
-              </Lista>
-            </View>
-          )}
           <TotaisTitulos
             linhas={[
               { rotulo: 'Vencido', valor: soma(vencidos), detalhe: vencidos.length ? `${vencidos.length} ${vencidos.length === 1 ? 'título' : 'títulos'}` : undefined, alerta: true },
@@ -188,6 +168,4 @@ const estilos = StyleSheet.create({
   grupoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   grupoTitulo: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
   grupoTotal: { fontSize: tam.texto, fontWeight: '800', color: cores.primariaEscura },
-  pendentes: { backgroundColor: '#FFF6E0', borderRadius: tam.raio, borderWidth: 1, borderColor: '#E0A800', padding: 12, gap: 8 },
-  pendTitulo: { fontSize: tam.texto, fontWeight: '800', color: cores.cafe },
 });

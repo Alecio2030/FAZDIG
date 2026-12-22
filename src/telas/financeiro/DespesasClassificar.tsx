@@ -279,7 +279,7 @@ export default function DespesasClassificar() {
     const res = r as { id: string; numero: number; conta: string; a_classificar: boolean; pago?: boolean; baixa?: string | null };
     const obs = res.pago
       ? res.baixa === 'pendente'
-        ? ` ${it.tipo === 'pagar' ? 'O pagamento' : 'O recebimento'} ficou aguardando a confirmação do dono.`
+        ? ` ${it.tipo === 'pagar' ? 'O pagamento' : 'O recebimento'} ficou aguardando a aprovação do Produtor.`
         : ` Já ${it.tipo === 'pagar' ? 'saiu do' : 'entrou no'} caixa/banco.`
       : ` Em aberto no Contas a ${it.tipo}.`;
     ultimoPag.current = { pago: it.pago, bancoId: it.bancoId };

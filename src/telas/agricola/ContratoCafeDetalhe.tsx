@@ -81,7 +81,7 @@ export default function ContratoCafeDetalhe() {
     setAdAberto(false);
     setAdValor('');
     setAdObs('');
-    setAviso(`Adiantamento de ${formatarMoeda(v)} recebido${(r as any)?.situacao === 'pendente' ? ' (aguardando a confirmação do Master)' : ''}. Não é receita: será abatido das entregas deste contrato.`);
+    setAviso(`Adiantamento de ${formatarMoeda(v)} recebido${(r as any)?.situacao === 'pendente' ? ' (aguardando a aprovação do Produtor)' : ''}. Não é receita: será abatido das entregas deste contrato.`);
     carregar();
   }
 

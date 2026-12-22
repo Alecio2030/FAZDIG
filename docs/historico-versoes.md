@@ -4233,3 +4233,7 @@ Banco: nada a rodar nesta versão.
 - Nº do contrato, modelos de contrato (com as condições de costume), prazo, brincos em sequência e peso de cada animal.
 - Contrato preenchido pelo sistema e guardado; imprimir para assinar, ou mandar por e-mail/WhatsApp para o parceiro confirmar.
 - Banco: supabase/historico-sql/V288-banco.sql (rodar ANTES de publicar o app).
+
+## V289 · Alterar as condições da parceria
+- Na ficha da parceria: completar ou alterar data do acerto, divisão do ganho e dos custos, quem paga, imposto e preço.
+- Banco: supabase/historico-sql/V289-banco.sql (rodar ANTES de publicar o app).

@@ -84,7 +84,7 @@ export function CampoPrazo({ cond, aoMudar, data }: Props) {
   );
 }
 
-export function TopoParceria({ cond, aoMudar, data }: Props) {
+export function TopoParceria({ cond, aoMudar, data, semTipo }: Props & { /** V289: parceria já lançada: o tipo não muda */ semTipo?: boolean }) {
   // mudou a data de entrada: a do acerto acompanha o prazo
   useEffect(() => {
     if (!cond.prazo) return;
@@ -101,7 +101,7 @@ export function TopoParceria({ cond, aoMudar, data }: Props) {
     <>
       <CampoPrazo cond={cond} aoMudar={aoMudar} data={data} />
       <CampoData rotulo={cond.tipo === 'apascentamento' ? 'Data do acerto final *' : 'Data do acerto final'} valor={cond.dataFinal} aoMudar={mudarData} />
-      <Escolha rotulo="Tipo da parceria *" opcoes={TIPOS_PARCERIA} valor={cond.tipo ? [cond.tipo] : []} aoMudar={(v) => v[0] && aoMudar({ ...cond, tipo: v[0] as CondParceria['tipo'] })} />
+      {!semTipo && <Escolha rotulo="Tipo da parceria *" opcoes={TIPOS_PARCERIA} valor={cond.tipo ? [cond.tipo] : []} aoMudar={(v) => v[0] && aoMudar({ ...cond, tipo: v[0] as CondParceria['tipo'] })} />}
     </>
   );
 }
@@ -251,6 +251,8 @@ export function obterCondicoes(
   cond: CondParceria,
   data: string,
   pesoBruto: number,
+  /** V289: completando depois: custos e imposto podem ficar em branco */
+  parcial = false,
 ): { erro?: string; dados?: Record<string, unknown>; dieta?: { faz: number | null; par: number | null }; extras?: ExtrasParceria } {
   const entradaIso = paraBanco(data);
   const finalIso = paraBanco(cond.dataFinal);
@@ -262,16 +264,16 @@ export function obterCondicoes(
   if ((df != null || dp != null) && (df == null || dp == null || df < 0 || dp < 0 || Math.abs(df + dp - 100) > 0.001)) return { erro: 'Dieta e medicamentos: os % da fazenda e do parceiro precisam somar 100%.' };
   const dieta = { faz: df, par: dp };
   // V217: quem paga os custos e imposto da liquidação
-  if (!cond.custosPor) return { erro: 'Informe quem vai pagando os custos (dieta e medicamentos): Fazenda ou Parceiro.' };
+  if (!cond.custosPor && !parcial) return { erro: 'Informe quem vai pagando os custos (dieta e medicamentos): Fazenda ou Parceiro.' };
   let impPerc: number | null = null;
   if (cond.tipo === 'rendimento') {
-    if (!cond.temImposto) return { erro: 'Informe se tem imposto na liquidação (Não tem ou Sim).' };
+    if (!cond.temImposto && !parcial) return { erro: 'Informe se tem imposto na liquidação (Não tem ou Sim).' };
     if (cond.temImposto === 'sim') {
       impPerc = n(cond.impostoPerc);
       if (impPerc == null || impPerc <= 0 || impPerc >= 100) return { erro: 'Informe o % do imposto sobre o valor total apurado (ex.: 1,5).' };
     }
   }
-  const extras = { custos_pagos_por: cond.custosPor, tem_imposto: cond.tipo === 'rendimento' ? cond.temImposto === 'sim' : null, imposto_perc: impPerc };
+  const extras = { custos_pagos_por: cond.custosPor, tem_imposto: cond.tipo === 'rendimento' && cond.temImposto ? cond.temImposto === 'sim' : null, imposto_perc: impPerc };
   if (cond.tipo === 'apascentamento') {
     if (!finalIso) return { erro: 'Informe a data do acerto final (o contas a receber vai até ela).' };
     const pr = n(cond.preco) ?? 0;
@@ -281,7 +283,7 @@ export function obterCondicoes(
   const pf = n(cond.percFaz);
   const pp = n(cond.percPar);
   if (pf == null || pp == null || pf < 0 || pp < 0 || Math.abs(pf + pp - 100) > 0.001) return { erro: 'Ganho de peso: os % da fazenda e do parceiro precisam somar 100%.' };
-  if (pesoBruto <= 0) return { erro: 'Na engorda, informe o peso de entrada (kg) nos itens: é a base do acerto final.' };
+  if (pesoBruto <= 0 && !parcial) return { erro: 'Na engorda, informe o peso de entrada (kg) nos itens: é a base do acerto final.' };
   return { dados: { modalidade: 'rendimento', data_prevista: finalIso ?? '', perc_fazenda: pf, perc_parceiro: pp, kg_arroba: 30 }, dieta, extras };
 }
 

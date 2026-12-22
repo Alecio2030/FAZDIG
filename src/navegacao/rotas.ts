@@ -176,7 +176,9 @@ export type PilhaParams = {
   /** V208: Pecuário › Parcerias */
   /** V212: o registro da parceria (entrada e saída) saiu de Movimentações e veio para cá */
   Parcerias: (Abertura & { parceriaVenda?: ParceriaDaVenda; saida?: boolean }) | undefined;
-  ParceriaDetalhe: { id: string };
+  ParceriaDetalhe: { id: string; aviso?: string };
+  /** V289 */
+  AlterarCondicoes: { id: string };
   /** V288: contrato da parceria e modelos de contrato */
   ContratoParceria: { id: string; aviso?: string };
   ModelosContrato: undefined;

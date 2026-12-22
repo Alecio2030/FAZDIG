@@ -92,10 +92,17 @@ export function textoCondicoes(p: any): string {
     p.perc_dieta_fazenda != null || p.perc_dieta_parceiro != null
       ? `; dieta e medicamentos: fazenda ${formatarNumero(Number(p.perc_dieta_fazenda ?? 0), 2)}% e parceiro ${formatarNumero(Number(p.perc_dieta_parceiro ?? 0), 2)}%`
       : '';
+  // V289: quem paga os custos e o imposto, ou o que falta completar
+  const custos = p.custos_pagos_por ? `; custos pagos ${p.custos_pagos_por === 'fazenda' ? 'pela fazenda' : 'pelo parceiro'}` : '';
+  const imposto = p.modalidade === 'apascentamento' || p.tem_imposto == null ? '' : p.tem_imposto ? `; imposto de ${formatarNumero(Number(p.imposto_perc ?? 0), 2)}%` : '; sem imposto';
+  const falta = [
+    !p.data_prevista && 'data do acerto', !dieta && 'divisão dos custos', !custos && 'quem paga os custos', p.modalidade !== 'apascentamento' && p.tem_imposto == null && 'imposto',
+  ].filter(Boolean);
+  const resto = `${dieta}${custos}${imposto}${p.situacao === 'aberta' && falta.length ? `. Falta informar: ${falta.join(', ')}` : ''}`;
   if (p.modalidade === 'apascentamento') {
-    return `Apascentamento: ${formatarMoeda(Number(p.preco_cab_mes ?? 0))} por cabeça por mês${fim}${dieta}`;
+    return `Apascentamento: ${formatarMoeda(Number(p.preco_cab_mes ?? 0))} por cabeça por mês${fim}${resto}`;
   }
-  return `Engorda: ganho de peso fazenda ${formatarNumero(Number(p.perc_fazenda ?? 0), 2)}% e parceiro ${formatarNumero(Number(p.perc_parceiro ?? 0), 2)}%${fim}${dieta}`;
+  return `Engorda: ganho de peso fazenda ${formatarNumero(Number(p.perc_fazenda ?? 0), 2)}% e parceiro ${formatarNumero(Number(p.perc_parceiro ?? 0), 2)}%${fim}${resto}`;
 }
 
 /** Lê as parcerias (de uma fazenda, ou só uma pelo id) com o que entrou em cada item. */

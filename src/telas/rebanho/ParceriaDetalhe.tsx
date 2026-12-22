@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import Tela from '../../componentes/Tela';
@@ -35,6 +35,9 @@ export default function ParceriaDetalhe() {
   const [gravando, setGravando] = useState<string | null>(null);
   const [acertos, setAcertos] = useState<any[]>([]);
 
+  useEffect(() => {
+    if (params.aviso) setAviso(params.aviso);
+  }, [params.aviso]);
   useLayoutEffect(() => {
     navegacao.setOptions({ title: p ? `Parceria nº ${p.numero}` : 'Parceria' });
   }, [navegacao, p]);
@@ -107,6 +110,7 @@ export default function ParceriaDetalhe() {
         <Dado rotulo="Raça" valor={p.racas} />
         <Dado rotulo="Ferro" valor={p.ferros} />
         <Dado rotulo="Condições" valor={p.condicoes} />
+        {p.situacao === 'aberta' && <Botao titulo="Alterar as condições" tipo="secundario" onPress={() => navegacao.navigate('AlterarCondicoes', { id: p.id })} />}
         {p.dataSaida ? <Dado rotulo="Encerrada em" valor={doBanco(p.dataSaida)} /> : null}
         {acertos.map((a) => {
           // V216: acerto gravado pela folha nova (com o resultado de cada um): mostra a mesma folha do lançamento

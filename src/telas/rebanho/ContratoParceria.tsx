@@ -161,6 +161,11 @@ export default function ContratoParceria() {
           ) : (
             <Text style={estilos.nota}>Ainda não há modelo para {d.modalidade === 'rendimento' ? 'Engorda' : 'Apascentamento'}.</Text>
           )}
+          {d.situacao === 'aberta' && (
+            <Text style={estilos.link} accessibilityRole="button" onPress={() => navegacao.navigate('AlterarCondicoes', { id: d.id })}>
+              Completar ou alterar as condições da parceria
+            </Text>
+          )}
           <Text style={estilos.link} accessibilityRole="button" onPress={() => navegacao.navigate('ModelosContrato')}>
             Ver e alterar os modelos de contrato
           </Text>

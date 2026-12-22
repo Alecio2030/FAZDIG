@@ -56,20 +56,20 @@ export async function gravarFazendasCliente(pessoaId: string, lista: FazendaClie
   }
 }
 
-/** V162: fazenda do cliente preenchida sem CEP, cidade ou UF. Devolve a mensagem (null = tudo certo). */
+/** V162: fazenda do cliente preenchida sem cidade ou UF (V295: o CEP não é obrigatório). Devolve a mensagem (null = tudo certo). */
 export function conferirFazendasCliente(lista: FazendaCliente[]): string | null {
   const falta = lista
     .map((f, i) => ({ f, i }))
-    .filter(({ f }) => (f.nome_fazenda.trim() || f.inscricao_estadual.trim() || f.municipio.trim() || f.cep.trim()) && Object.keys(conferirEndereco(f)).length)
+    .filter(({ f }) => (f.nome_fazenda.trim() || f.inscricao_estadual.trim() || f.municipio.trim() || f.cep.trim()) && Object.keys(conferirEndereco(f, false)).length)
     .map(({ i }) => i + 1);
-  return falta.length ? `Informe o CEP, a cidade e a UF da fazenda ${falta.join(', ')} do cliente.` : null;
+  return falta.length ? `Confira a cidade, a UF e o CEP (se informado, tem 8 números) da fazenda ${falta.join(', ')} do cliente.` : null;
 }
 
 type Props = { lista: FazendaCliente[]; aoMudar: (l: FazendaCliente[]) => void; aoApagar: (id: string) => void; conferir?: boolean };
 
 /** Fazendas do cliente produtor rural: nome, IE, inscrição no órgão de defesa sanitária (IDAF), localidade, distrito, município. */
 export default function FazendasCliente({ lista, aoMudar, aoApagar, conferir = false }: Props) {
-  const erroDe = (f: FazendaCliente) => conferirEndereco(f);
+  const erroDe = (f: FazendaCliente) => conferirEndereco(f, false);
   const muda = (chave: string, m: Partial<FazendaCliente>) => aoMudar(lista.map((f) => (f.chave === chave ? { ...f, ...m } : f)));
   return (
     <View style={{ gap: 10 }}>
@@ -98,6 +98,7 @@ export default function FazendasCliente({ lista, aoMudar, aoApagar, conferir = f
             </View>
           </View>
           <CampoCep
+            rotulo="CEP"
             valor={f.cep}
             aoMudar={(t) => muda(f.chave, { cep: t })}
             aoAchar={(e) => muda(f.chave, { municipio: e.municipio, uf: e.uf, ...(e.logradouro && !f.localidade ? { localidade: e.logradouro } : {}), ...(e.bairro && !f.distrito ? { distrito: e.bairro } : {}) })}

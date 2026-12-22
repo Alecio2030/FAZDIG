@@ -139,8 +139,8 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
 
   // ---- listas ----
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
-    return d.filter((c) => centroDaUnidade(c, idUnidade(unidade), particular)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
+    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id, imobilizado_id').eq('ativo', true).order('codigo'));
+    return d.filter((c) => centroDaUnidade(c, idUnidade(unidade), particular)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim(), detalhe: c.imobilizado_id ? 'Ativo: bem em formação' : null }));
   }, [unidade, particular]);
   const carregarBancos = useCallback(async (): Promise<ItemLista[]> => {
     const d = await consulta<any[]>(supabase.from('contas_bancarias').select('id, nome, banco, fazenda_id').eq('ativa', true).order('nome'));
@@ -689,6 +689,9 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
 
       {!id && (
         <View style={estilos.dicas}>
+          <Text style={estilos.nota}>
+            Plantio de lavoura permanente (horas máquina, mudas, mão de obra) é Ativo: lance acima em Imobilizado (bem) › Lavouras Permanentes, ou escolha a lavoura no centro de custo.
+          </Text>
           <Text style={estilos.nota}>
             Trator, implemento ou benfeitoria não é despesa do mês: é um bem.{' '}
             <Text style={estilos.linkLinha} onPress={() => navegacao.navigate('ImobilizadoForm', {})}>

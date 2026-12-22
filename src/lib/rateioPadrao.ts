@@ -43,6 +43,9 @@ export async function guardarRateioPadrao(fazendaId: string | null, chave: strin
 export async function aprenderRateio(fazendaId: string | null, tipo: string | null, rateio: ItemRateio[], forcar = false): Promise<string | null> {
   if (!rateio.length) return null;
   try {
+    // V295: gasto de bem em formação (Ativo) é daquele bem: não vira padrão das despesas
+    const { data: form } = await supabase.from('centros_custo').select('id').in('id', rateio.map((x) => x.centro_custo_id)).not('imobilizado_id', 'is', null).limit(1);
+    if (form?.length) return null;
     const m = await padroesDaUnidade(fazendaId);
     const feitos: string[] = [];
     if (tipo && (forcar || !m[tipo]?.length)) {

@@ -130,10 +130,10 @@ export default function PessoaForm() {
     if (f.cpf_cnpj && !cpfCnpjValido(f.cpf_cnpj)) e.cpf_cnpj = 'CPF ou CNPJ inválido. Confira os números.';
     if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = 'E-mail inválido.';
     if (f.uf && f.uf.length !== 2) e.uf = '2 letras';
-    // V162: cliente e fornecedor precisam de CEP, cidade e UF (a NF-e e a GTA exigem)
+    // V162: cliente e fornecedor precisam de cidade e UF. V295: o CEP não é obrigatório
     // V273: cartão de crédito não precisa de endereço (não sai NF-e nem GTA para ele)
     const eCartao = !eBanco && f.tipos.includes('fornecedor') && f.cartao_credito;
-    if (!eBanco && !eCartao && (f.tipos.includes('cliente') || f.tipos.includes('fornecedor'))) Object.assign(e, conferirEndereco(f));
+    if (!eBanco && !eCartao && (f.tipos.includes('cliente') || f.tipos.includes('fornecedor'))) Object.assign(e, conferirEndereco(f, false));
     const diaOk = (v: string) => !v || (/^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= 31);
     if (eCartao && !diaOk(f.cartao_dia_fechamento)) e.cartao_dia_fechamento = 'Dia de 1 a 31.';
     if (eCartao && !diaOk(f.cartao_dia_vencimento)) e.cartao_dia_vencimento = 'Dia de 1 a 31.';
@@ -410,7 +410,7 @@ export default function PessoaForm() {
 
       <Secao titulo="Endereço" />
       <CampoCep
-        rotulo={exigeEndereco ? 'CEP *' : 'CEP'}
+        rotulo="CEP"
         valor={f.cep}
         aoMudar={(t) => muda('cep', t)}
         aoAchar={(e) =>

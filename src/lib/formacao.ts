@@ -1,6 +1,6 @@
 // V152: Imobilizado EM FORMAÇÃO (lavoura, curral, barragem, estrada, casa, galpão...).
-// O bem nasce com o código patrimonial e um centro de custo próprio (ex.: 4.1.08-001), dentro do grupo
-// "IMOBILIZADO EM FORMAÇÃO" da fazenda. Tudo o que se lança nesse centro é o custo de formação:
+// O bem nasce com o código patrimonial e um centro de custo próprio (ex.: 1.06.01.011-001, V295: na conta do Ativo
+// "Imobilizado em Formação"). Tudo o que se lança nesse centro é o custo de formação:
 // insumos, mão de obra e máquinas das Atividades, serviços e despesas das Compras e Contas a pagar,
 // combustível dos Abastecimentos (tanque), produtos transferidos de outra fazenda e a depreciação
 // de outros bens rateada para ele. Na data de início da operação o bem é ativado com esse total.
@@ -69,7 +69,8 @@ export async function custoFormacao(b: BemFormacao, ateData?: string): Promise<C
     consulta<any[]>(supabase.from('transferencias').select('data, valor').eq('centro_custo_id', c).eq('tipo', 'estoque')),
     consulta<any[]>(supabase.from('imobilizado_rateios').select('percentual, bem:imobilizados ( * )').eq('centro_custo_id', c)),
   ]);
-  const dentro = (d: string | null | undefined) => !!d && d >= inicio && d <= ate;
+  // V295: o centro é só deste bem: gasto anterior à data de início também é custo dele
+  const dentro = (d: string | null | undefined) => !!d && d <= ate;
 
   // insumos, mão de obra e máquinas das atividades
   const lista = ats.filter((x) => dentro(um(x.atividade)?.data));

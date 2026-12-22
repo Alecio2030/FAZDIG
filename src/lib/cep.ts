@@ -62,10 +62,11 @@ export async function procurarCep(uf: string, cidade: string, rua: string): Prom
   }));
 }
 
-/** Confere os três campos obrigatórios do endereço. Devolve as mensagens de erro (vazio = tudo certo). */
-export function conferirEndereco(e: { cep: string; municipio: string; uf: string }): { cep?: string; municipio?: string; uf?: string } {
+/** Confere o endereço: cidade e UF são obrigatórias; o CEP, só com "cepObrigatorio" (V295: em Empresas e Pessoas não é). CEP pela metade nunca passa. Devolve as mensagens de erro (vazio = tudo certo). */
+export function conferirEndereco(e: { cep: string; municipio: string; uf: string }, cepObrigatorio = true): { cep?: string; municipio?: string; uf?: string } {
   const r: { cep?: string; municipio?: string; uf?: string } = {};
-  if (somenteDigitos(e.cep).length !== 8) r.cep = 'Informe o CEP (8 números).';
+  const cep = somenteDigitos(e.cep);
+  if (cep.length !== 8 && (cepObrigatorio || cep)) r.cep = cep ? 'O CEP tem 8 números.' : 'Informe o CEP (8 números).';
   if (!e.municipio.trim()) r.municipio = 'Informe a cidade.';
   if (!/^[A-Za-z]{2}$/.test(e.uf.trim())) r.uf = 'Informe a UF.';
   return r;

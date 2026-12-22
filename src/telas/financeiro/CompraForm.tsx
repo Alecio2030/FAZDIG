@@ -23,6 +23,7 @@ import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
 import ConsultaCompras from './ConsultaCompras';
 import DespesaForm from './DespesaForm';
+import LavouraFormacao from '../../componentes/LavouraFormacao';
 import ContaImobilizado, { contasImobilizado } from '../../componentes/ContaImobilizado';
 import { useSessao } from '../../contexto/SessaoContext';
 import { voltarDaConsulta } from '../../lib/voltarConsulta';
@@ -276,6 +277,10 @@ export default function CompraForm() {
   const itemImob = itens.find((i) => i.tipo === 'imobilizado' && i.contaId);
   const contaImob = itemImob?.contaId ?? null;
   const nomeContaImob = itemImob?.contaNome;
+  // V295: lavoura permanente: o gasto do plantio entra numa lavoura em formação (Ativo), não num centro do resultado
+  const ehLavoura = !!contaImob && /lavoura|cultura|pomar/i.test(nomeContaImob ?? '');
+  const [lavouraPronta, setLavouraPronta] = useState<string[]>(['plantio']);
+  const emFormacao = ehLavoura && lavouraPronta[0] === 'plantio';
   // V170: intermediárias só no a prazo
   const somaInterm = forma[0] === 'prazo' ? somaLinhas(interm) : 0;
   const valorFixo = forma[0] === 'prazo' && interm.length ? n(fixo) ?? 0 : 0;
@@ -331,8 +336,8 @@ export default function CompraForm() {
   );
   const lerProduto = useCallback(async (iid: string) => (await supabase.from('insumos').select('nome').eq('id', iid).maybeSingle()).data?.nome ?? null, []);
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
-    return d.filter((c) => centroDaUnidade(c, fid)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
+    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id, imobilizado_id').eq('ativo', true).order('codigo'));
+    return d.filter((c) => centroDaUnidade(c, fid)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim(), detalhe: c.imobilizado_id ? 'Ativo: bem em formação' : null }));
   }, [fid]);
   const carregarBancos = useCallback(async (): Promise<ItemLista[]> => {
     const d = await consulta<any[]>(supabase.from('contas_bancarias').select('id, nome, banco, fazenda_id').eq('ativa', true).order('nome'));
@@ -768,6 +773,9 @@ export default function CompraForm() {
       setPorFora(!!compradores.find((x) => x.id === c.comprador_doc_id && !x.lanca));
       setOutras(Number(c.outras_despesas) ? moedaParaCampo(c.outras_despesas) : '');
       setDesconto(Number(c.desconto) ? moedaParaCampo(c.desconto) : '');
+      const cs = (c.rateio as any[]).map((x) => x.centro_custo_id);
+      const { data: form } = cs.length ? await supabase.from('centros_custo').select('id').in('id', cs).not('imobilizado_id', 'is', null).limit(1) : { data: [] as any[] };
+      setLavouraPronta([form?.length ? 'plantio' : 'pronta']);
       setRateio((c.rateio as any[]).map((x) => ({ chave: chave(), centroId: x.centro_custo_id, perc: numeroParaCampo(x.percentual) })));
       setBancoId(c.conta_bancaria_id);
       const todas = ((c.parcelas as any[]) ?? []).sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)) || a.parcela - b.parcela);
@@ -861,6 +869,7 @@ export default function CompraForm() {
     setOutras('');
     setDesconto('');
     setRateio([]);
+    setLavouraPronta(['plantio']);
     setBancoId(null);
     setForma(['avista']);
     setCartaoId(null);
@@ -887,7 +896,7 @@ export default function CompraForm() {
       const q = n(i.qtd);
       const t = n(i.total);
       if (i.tipo === 'insumo' && !i.insumoId) e[`p${k}`] = `Item ${k + 1}: escolha o produto.`;
-      if (i.tipo !== 'insumo' && !i.descricao.trim()) e[`p${k}`] = i.tipo === 'imobilizado' ? `Item ${k + 1}: descreva o bem.` : `Item ${k + 1}: descreva o serviço ou item.`;
+      if (i.tipo !== 'insumo' && !i.descricao.trim()) e[`p${k}`] = i.tipo === 'imobilizado' ? `Item ${k + 1}: descreva o bem (ou o serviço, no plantio).` : `Item ${k + 1}: descreva o serviço ou item.`;
       if (i.tipo === 'imobilizado' && !i.contaId) e[`c${k}`] = `Item ${k + 1}: escolha a conta do imobilizado (ou cadastre).`;
       if (i.tipo === 'insumo' && (q == null || q <= 0)) e[`q${k}`] = `Item ${k + 1}: informe a quantidade.`;
       if (pedeConteudo(i)) {
@@ -908,7 +917,8 @@ export default function CompraForm() {
     }
     if (freteAberto && !transportadas.length) e.frete = 'Frete à parte: informe a compra transportada, ou toque em "Não é frete à parte".';
     else if (transportadas.length && itens.some((i) => i.tipo === 'insumo')) e.frete = 'Nota de frete à parte não tem produto de estoque: marque os itens como "Serviço / outro".';
-    if (rateio.length) {
+    if (emFormacao && !rateio[0]?.centroId) e.rateio = 'Escolha (ou cadastre) a lavoura em que entra este gasto.';
+    else if (rateio.length) {
       if (rateio.some((x) => !x.centroId)) e.rateio = 'Escolha o centro de custo de cada linha do rateio.';
       else if (new Set(rateio.map((x) => x.centroId)).size !== rateio.length) e.rateio = 'Há centro de custo repetido no rateio.';
       else if (Math.abs(somaRateio - 100) > 0.001) e.rateio = `O rateio soma ${formatarNumero(somaRateio, 2)}%: precisa fechar 100%.`;
@@ -1013,7 +1023,9 @@ export default function CompraForm() {
       const eImob = u1.error ?? u2.error;
       extra += eImob
         ? ` Atenção: a compra foi gravada, mas a conta do imobilizado não foi aplicada (${traduzirErro(eImob)}).`
-        : ` Bem no Ativo Imobilizado (${nomeContaImob ?? 'conta escolhida'}).${id ? ` Para a depreciação, o bem fica em Mais › Imobilizado › "Veio de uma compra?" nº ${res.numero}.` : ' O cadastro do bem (código, vida útil, depreciação) abriu já ligado a esta compra.'}`;
+        : emFormacao
+          ? ' O valor entrou no Ativo, em Imobilizado em Formação, no custo da lavoura escolhida.'
+          : ` Bem no Ativo Imobilizado (${nomeContaImob ?? 'conta escolhida'}).${id ? ` Para a depreciação, o bem fica em Mais › Imobilizado › "Veio de uma compra?" nº ${res.numero}.` : ' O cadastro do bem (código, vida útil, depreciação) abriu já ligado a esta compra.'}`;
     }
     if (origem) {
       const vinculos = origem.cnpj
@@ -1031,12 +1043,12 @@ export default function CompraForm() {
     setAviso(
       transportadas.length
         ? `Compra nº ${res.numero} gravada: ${formatarMoeda(res.total)}. Frete de ${formatarMoeda(Number(res.frete_aparte ?? custoFrete))} rateado no custo dos itens da${transportadas.length > 1 ? 's compras' : ' compra'} nº ${listaNumeros(transportadas.map((x) => x.numero))} (o estoque delas já está com o custo novo) e ${pagar}.${extra}`
-        : `Compra nº ${res.numero} gravada: ${formatarMoeda(res.total)}. Estoque atualizado e ${pagar}.${fretesRecebidos.length ? ' O frete à parte desta compra foi rateado de novo nos itens.' : ''}${extra}`,
+        : `Compra nº ${res.numero} gravada: ${formatarMoeda(res.total)}. ${contaImob ? '' : 'Estoque atualizado e '}${pagar}.${fretesRecebidos.length ? ' O frete à parte desta compra foi rateado de novo nos itens.' : ''}${extra}`,
     );
     limpar();
     recarregarTopo();
     // V276: compra de bem do Imobilizado: abre o cadastro do bem já ligado a esta compra; ao gravar, volta para cá
-    if (contaImob && !id) {
+    if (contaImob && !id && !emFormacao) {
       const bem = itens.find((i) => i.tipo === 'imobilizado');
       navegacao.push('ImobilizadoForm', { daCompra: res.numero, nomeBem: bem?.descricao.trim() || undefined, qtdBens: itens.filter((i) => i.tipo === 'imobilizado').length });
     }
@@ -1097,6 +1109,7 @@ export default function CompraForm() {
         const novo = v[0] as 'produtos' | 'despesa' | 'imobilizado';
         if (novo === 'imobilizado' && modo !== 'imobilizado') mudarCompraImob(['sim']);
         if (novo === 'produtos' && modo === 'imobilizado') mudarCompraImob(['nao']);
+        if (emFormacao) setRateio([]);
         setModo(novo);
         setDespesaId(null);
         setErro(null);
@@ -1137,10 +1150,13 @@ export default function CompraForm() {
       {ehImob && (
         <View style={estilos.caixaImob}>
           <Text style={estilos.tituloImob}>Compra de bem do Imobilizado</Text>
-          <Text style={estilos.nota2}>Trator, máquina, veículo, implemento, equipamento, benfeitoria... O bem não entra no estoque nem na despesa: vai para o Ativo Imobilizado. Ao gravar a compra, abre o cadastro do bem (código, vida útil, depreciação, Frota) já ligado a ela; ao terminar, volta para as Compras.</Text>
+          <Text style={estilos.nota2}>Trator, máquina, veículo, implemento, equipamento, benfeitoria, plantio de lavoura permanente... O bem não entra no estoque nem na despesa: vai para o Ativo Imobilizado. Ao gravar a compra, abre o cadastro do bem (código, vida útil, depreciação, Frota) já ligado a ela; ao terminar, volta para as Compras.</Text>
           <ContaImobilizado
             valor={contaTopo?.contaId ?? null}
-            aoMudar={(cid, nomeC) => setItens((l) => l.map((i) => (i.tipo === 'imobilizado' ? { ...i, contaId: cid, contaNome: nomeC } : i)))}
+            aoMudar={(cid, nomeC) => {
+              if (cid !== contaTopo?.contaId) setRateio([]); // V295: a lavoura escolhida não vale para outra conta
+              setItens((l) => l.map((i) => (i.tipo === 'imobilizado' ? { ...i, contaId: cid, contaNome: nomeC } : i)));
+            }}
             erro={Object.keys(erros).some((k) => /^c\d+$/.test(k)) ? 'Escolha o tipo (conta) do imobilizado.' : null}
           />
         </View>
@@ -1516,7 +1532,26 @@ export default function CompraForm() {
 
       {/* ---------- classificação ---------- */}
       <Secao titulo="Para onde vai o custo" />
-      <Text style={estilos.nota2}>A classificação é automática, pela categoria de cada produto. Aqui só se aponta o centro de custo, se quiser.</Text>
+      {ehLavoura && (
+        <Escolha
+          rotulo="Esta compra é"
+          opcoes={[
+            { valor: 'plantio', rotulo: 'Gasto do plantio (lavoura em formação)' },
+            { valor: 'pronta', rotulo: 'Lavoura já formada' },
+          ]}
+          valor={lavouraPronta}
+          aoMudar={(v) => {
+            if (!v[0] || v[0] === lavouraPronta[0]) return;
+            setLavouraPronta(v);
+            setRateio([]);
+          }}
+        />
+      )}
+      {emFormacao && fid ? (
+        <LavouraFormacao fazendaId={fid} valor={rateio[0]?.centroId ?? null} aoMudar={(c) => setRateio(c ? [{ chave: chave(), centroId: c, perc: '100' }] : [])} data={data} erro={erros.rateio} />
+      ) : (
+        <>
+      <Text style={estilos.nota2}>{ehImob ? 'O bem vai para o Ativo Imobilizado. O centro de custo, se quiser informar, é só o que vai receber a depreciação.' : 'A classificação é automática, pela categoria de cada produto. Aqui só se aponta o centro de custo, se quiser.'}</Text>
       <Text style={estilos.subtitulo}>Rateio por centro de custo</Text>
       {rateio.map((x) => (
         <View key={x.chave} style={estilos.linha}>
@@ -1538,6 +1573,8 @@ export default function CompraForm() {
         {rateio.length > 0 && <Text style={[estilos.soma, Math.abs(somaRateio - 100) > 0.001 && { color: cores.erro }]}>Soma {formatarNumero(somaRateio, 2)}%</Text>}
       </View>
       {erros.rateio && <Text style={estilos.erro}>{erros.rateio}</Text>}
+        </>
+      )}
 
       {/* ---------- pagamento ---------- */}
       <Secao titulo="Pagamento (contas a pagar)" />

@@ -453,7 +453,7 @@ export default function AbastecimentoForm() {
         erro={erros.rateio}
         vazio="Nenhum centro de custo nesta fazenda. Veja em Financeiro › Centros de custo."
       />
-      <Text style={estilos.nota}>Em branco, vale o centro do cadastro do veículo. Serve também para o bem em formação (ex.: 4.1.08-001).</Text>
+      <Text style={estilos.nota}>Em branco, vale o centro do cadastro do veículo. Serve também para o bem em formação (ex.: 1.06.01.011-001).</Text>
       <Secao titulo="Uso e motorista" />
       <Escolha rotulo="Uso deste abastecimento" opcoes={USOS.map((u) => ({ valor: u.valor, rotulo: u.rotulo }))} valor={uso} aoMudar={setUso} />
       {veiculo && uso[0] && uso[0] !== veiculo.uso && <Text style={estilos.nota}>Diferente do cadastro ({ROTULO_USO[veiculo.uso]}): vale só para este abastecimento.</Text>}

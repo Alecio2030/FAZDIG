@@ -4263,3 +4263,8 @@ Banco: nada a rodar nesta versão.
 - Aba Autorizar: o Produtor escolhe se exige autorização antes de pagar e autoriza vários títulos de uma vez.
 - Aba Aprovar (também no Contas a receber): marca nos quadrinhos e aprova de uma vez o que já foi pago. A relação saiu do início da aba Pagar.
 - Banco: `V294-banco.sql`.
+
+## V295 · Plantio de lavoura permanente no Ativo; CEP opcional
+- Compras › Imobilizado › Lavouras Permanentes: escolhe ou cadastra a lavoura em formação; o gasto acumula no Ativo (1.06.01.011) e não vai para o resultado.
+- Empresas e Pessoas: CEP não é mais obrigatório.
+- Banco: `V295-banco.sql`.

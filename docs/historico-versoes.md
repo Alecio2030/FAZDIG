@@ -4222,3 +4222,9 @@ Banco: nada a rodar nesta versão.
 ## V271 · Venda com NF emitida em outro sistema
 - Aceita registrar a NF com o número que seria o próximo do sistema: pergunta se já foi emitida e a numeração daqui pula para o seguinte.
 - Banco: supabase/historico-sql/V271-banco.sql.
+
+## V287 · Confinamento: formar lotes automaticamente
+- Um lote de cada vez (com o máximo de animais), todos de uma vez ou pelo nº de currais; os próximos com os que sobraram.
+- Sexo e idade: considerar ou não; diferença de peso; escores e raças para marcar; adaptado, em adaptação ou ambos; separar por proprietário.
+- Curral obrigatório; ao confirmar, guardar Em formação (animais separados) ou efetivar.
+- Banco: supabase/historico-sql/V287-banco.sql (rodar ANTES de publicar o app).

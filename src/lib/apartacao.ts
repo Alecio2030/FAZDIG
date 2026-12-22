@@ -4,6 +4,9 @@
 // idade e escore em que cabem mais animais, forma um lote com eles, tira da lista e repete até não sobrar grupo do
 // tamanho mínimo. Se a janela tem mais gente do que cabe no curral, divide em lotes do mesmo tamanho, do mais leve ao mais pesado.
 // Quem não combina com ninguém fica em "sem par", com o lote mais próximo como sugestão.
+// V287: antes disso, `filtrar` separa quem pode entrar (sexo, escores e raças marcados, adaptado ou em adaptação) e
+// `formarUmLote` monta um lote de cada vez; os que sobram ficam para o próximo.
+import { chaveRaca } from './racaChave';
 
 export type AnimalApartar = {
   id: string;
@@ -26,23 +29,26 @@ export type Regras = {
   raca: CriterioRaca;
   /** separar o gado próprio do de cada parceiro */
   separarDono: boolean;
+  /** V287: machos e fêmeas podem ir juntos */
+  misturarSexo?: boolean;
   maximo: number;
   minimo: number;
 };
-export const REGRAS_PADRAO: Regras = { peso: 40, meses: 8, escore: 1, raca: 'grupo', separarDono: false, maximo: 30, minimo: 3 };
+export const REGRAS_PADRAO: Regras = { peso: 40, meses: 8, escore: null, raca: 'tanto', separarDono: false, misturarSexo: false, maximo: 30, minimo: 3 };
 
-export type GrupoRaca = 'zebuino' | 'europeu' | 'leiteiro' | 'cruzado' | 'sem';
-export const ROTULO_GRUPO_RACA: Record<GrupoRaca, string> = { zebuino: 'Zebuínos', europeu: 'Europeus', leiteiro: 'Leiteiros', cruzado: 'Cruzados', sem: 'Raça não informada' };
+export type GrupoRaca = 'zebuino' | 'europeu' | 'leiteiro' | 'cruzado' | 'bufalo' | 'sem';
+export const ROTULO_GRUPO_RACA: Record<GrupoRaca, string> = { zebuino: 'Zebuínos', europeu: 'Europeus', leiteiro: 'Leiteiros', cruzado: 'Cruzados', bufalo: 'Búfalos', sem: 'Raça não informada' };
 
 const limpo = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /** Grupo pela raça escrita. Cruzamento (x, F1, 1/2, meio-sangue) é sempre Cruzado. */
 export function grupoRaca(raca: string | null | undefined): GrupoRaca {
   const r = limpo(raca ?? '').trim();
   if (!r) return 'sem';
+  if (/bufal|murrah|jafarabad|carabao/.test(r)) return 'bufalo';
   if (/girol|sindoland|holand|jersey|jersol|pardo|guzerando|gabiru|mestic.* leite/.test(r)) return 'leiteiro';
   if (/\bx\b|\+|\/|\bf1\b|meio|cruz|mestic|tricross|brangus|braford|bonsmara|santa gertrudis|canchim|montana|composto|simbrasil/.test(r)) return 'cruzado';
   if (/nelor|guzer|\bgir\b|tabapu|brahman|sindi|indubrasil|zebu|cangaian|bosmara/.test(r)) return 'zebuino';
-  if (/angus|hereford|senepol|caracu|simental|charol|limousin|devon|shorthorn|wagyu|blonde|marchigiana|europe|taurin/.test(r)) return 'europeu';
+  if (/angus|aberdin|aberden|hereford|senepol|caracu|simental|charol|limousin|devon|shorthorn|wagyu|blonde|marchigiana|europe|taurin/.test(r)) return 'europeu';
   return 'cruzado';
 }
 
@@ -50,7 +56,8 @@ export type Faixa = { min: number; max: number } | null;
 export type GrupoFormado = {
   chave: string;
   animais: AnimalApartar[];
-  sexo: 'M' | 'F';
+  /** X = machos e fêmeas */
+  sexo: 'M' | 'F' | 'X';
   peso: Faixa;
   pesoMedio: number | null;
   /** coeficiente de variação do peso, em % (até 10% é um lote bem parelho) */
@@ -76,7 +83,7 @@ export function resumirGrupo(chave: string, animais: AnimalApartar[]): GrupoForm
   return {
     chave,
     animais: [...animais].sort((a, b) => (a.peso ?? 0) - (b.peso ?? 0)),
-    sexo: animais[0]?.sexo ?? 'M',
+    sexo: new Set(animais.map((a) => a.sexo)).size > 1 ? 'X' : animais[0]?.sexo ?? 'M',
     peso: faixa(pesos),
     pesoMedio: medio,
     cv: medio && dp != null ? (dp / medio) * 100 : null,
@@ -138,8 +145,80 @@ function estoura(a: AnimalApartar, g: GrupoFormado, r: Regras): { motivo: string
   return { motivo: pt.join(', '), custo };
 }
 
+/** O que nunca se mistura: sexo (se pedido), raça (se pedido; búfalo com boi, nunca) e dono (se pedido). */
 export const chaveFixa = (a: AnimalApartar, r: Regras) =>
-  [a.sexo, r.raca === 'igual' ? limpo(a.raca ?? 'sem') : r.raca === 'grupo' ? grupoRaca(a.raca) : '', r.separarDono ? a.dono ?? 'proprio' : ''].join('|');
+  [r.misturarSexo ? '' : a.sexo, r.raca === 'igual' ? chaveDaRaca(a.raca) : r.raca === 'grupo' ? grupoRaca(a.raca) : especie(a), r.separarDono ? a.dono ?? 'proprio' : ''].join('|');
+const especie = (a: AnimalApartar) => (grupoRaca(a.raca) === 'bufalo' ? 'bufalo' : '');
+
+export type Adaptacao = 'adaptado' | 'adaptacao' | 'ambos';
+export type Filtro = {
+  /** null = os dois */
+  sexo: 'M' | 'F' | null;
+  /** escores que podem ir juntos (os cinco = não olha o escore) */
+  escores: number[];
+  /** raças (chave) desmarcadas */
+  racasFora: string[];
+  adaptacao: Adaptacao;
+};
+export const ESCORES = [1, 2, 3, 4, 5];
+/** Junta também a vogal dobrada ("cruzaada" = "Cruzado"). Vazio = sem raça. */
+export const chaveDaRaca = (raca: string | null) => (raca?.trim() ? chaveRaca(raca).replace(/([aeiou])\1+/g, '$1') : '');
+
+/** V287: quem pode entrar nos lotes desta vez, e por que os outros ficam para depois (motivo → cabeças). */
+export function filtrar(animais: AnimalApartar[], f: Filtro, faseDe: (a: AnimalApartar) => string | null | undefined): { usar: AnimalApartar[]; fora: Record<string, number> } {
+  const fora: Record<string, number> = {};
+  const usar = animais.filter((a) => {
+    const fase = faseDe(a);
+    const motivo =
+      f.sexo && a.sexo !== f.sexo
+        ? a.sexo === 'F' ? 'fêmeas' : a.sexo === 'M' ? 'machos' : 'sem sexo'
+        : f.adaptacao === 'adaptado' && fase !== 'fechado'
+          ? fase === 'adaptacao' ? 'em adaptação' : 'lote sem fase informada'
+          : f.adaptacao === 'adaptacao' && fase !== 'adaptacao'
+            ? fase === 'fechado' ? 'já adaptados' : 'lote sem fase informada'
+            : f.racasFora.includes(chaveDaRaca(a.raca))
+              ? 'raça não marcada'
+              : f.escores.length < 5 && (a.escore == null || !f.escores.includes(a.escore))
+                ? a.escore == null ? 'sem escore' : 'escore não marcado'
+                : null;
+    if (motivo) fora[motivo] = (fora[motivo] ?? 0) + 1;
+    return !motivo;
+  });
+  return { usar, fora };
+}
+
+/** V287: um lote só, o maior possível até o máximo; cabendo mais gente do que o máximo, fica com a turma mais parelha no peso. */
+export function formarUmLote(animais: AnimalApartar[], r: Regras): Resultado {
+  const semPar: SemPar[] = [];
+  const turmas = new Map<string, AnimalApartar[]>();
+  for (const a of animais) {
+    const falta = !a.sexo ? 'sem sexo' : r.peso != null && a.peso == null ? 'sem peso' : null;
+    if (falta) semPar.push({ animal: a, falta, perto: null });
+    else turmas.set(chaveFixa(a, r), [...(turmas.get(chaveFixa(a, r)) ?? []), a]);
+  }
+  const maximo = Math.max(1, r.maximo);
+  const largura = (l: AnimalApartar[]) => (l[l.length - 1].peso ?? 0) - (l[0].peso ?? 0);
+  let melhor: AnimalApartar[] = [];
+  let chave = '';
+  for (const [k, l0] of [...turmas].sort(([a], [b]) => a.localeCompare(b))) {
+    const l = [...l0].sort((a, b) => (a.peso ?? 0) - (b.peso ?? 0) || (a.meses ?? 0) - (b.meses ?? 0) || a.numero - b.numero);
+    let j = melhorJanela(l, r);
+    if (j.length > maximo) {
+      let ini = 0;
+      for (let i = 1; i + maximo <= j.length; i++) if (largura(j.slice(i, i + maximo)) < largura(j.slice(ini, ini + maximo))) ini = i;
+      j = j.slice(ini, ini + maximo);
+    }
+    if (j.length && (j.length > melhor.length || (j.length === melhor.length && largura(j) < largura(melhor)))) [melhor, chave] = [j, k];
+  }
+  if (!melhor.length) return { grupos: [], semPar };
+  const g = resumirGrupo('g1', melhor);
+  const dentro = new Set(melhor.map((a) => a.id));
+  const cheio = melhor.length >= maximo;
+  for (const [k, l] of turmas)
+    for (const a of l)
+      if (!dentro.has(a.id)) semPar.push({ animal: a, falta: null, perto: k === chave ? { chave: 'g1', motivo: [estoura(a, g, r)?.motivo, cheio ? 'lote já cheio' : null].filter(Boolean).join(', ') } : null });
+  return { grupos: [g], semPar };
+}
 
 export function formarLotes(animais: AnimalApartar[], r: Regras): Resultado {
   const semPar: SemPar[] = [];
@@ -228,14 +307,14 @@ export function formarPorCurrais(animais: AnimalApartar[], r: Regras, currais: n
     const falta = !a.sexo ? 'sem sexo' : r.peso != null && a.peso == null ? 'sem peso' : null;
     if (falta) semPar.push({ animal: a, falta, perto: null });
     else {
-      const k = [a.sexo, r.separarDono ? a.dono ?? 'proprio' : ''].join('|');
+      const k = [r.misturarSexo ? '' : a.sexo, r.separarDono ? a.dono ?? 'proprio' : '', especie(a)].join('|');
       turmas.set(k, [...(turmas.get(k) ?? []), a]);
     }
   }
   const chaves = [...turmas.keys()].sort();
   if (!chaves.length) return { grupos: [], semPar };
   const total = chaves.reduce((s, k) => s + turmas.get(k)!.length, 0);
-  if (currais < chaves.length) return { erro: `São precisos pelo menos ${chaves.length} currais para não misturar ${r.separarDono ? 'sexo nem dono' : 'machos com fêmeas'}.` };
+  if (currais < chaves.length) return { erro: `São precisos pelo menos ${chaves.length} currais para não misturar ${[r.misturarSexo ? null : 'machos com fêmeas', r.separarDono ? 'donos' : null, chaves.some((k) => k.endsWith('bufalo')) ? 'búfalos com bois' : null].filter(Boolean).join(', nem ')}.` };
   const minimoCurrais = chaves.reduce((s, k) => s + Math.ceil(turmas.get(k)!.length / Math.max(1, r.maximo)), 0);
   if (currais < minimoCurrais) return { erro: `${total} animais em ${currais} ${currais === 1 ? 'curral' : 'currais'} passam do máximo de ${r.maximo} por lote. São precisos ${minimoCurrais}, ou aumente o máximo.` };
 
@@ -243,7 +322,7 @@ export function formarPorCurrais(animais: AnimalApartar[], r: Regras, currais: n
     const n = v.filter((x): x is number => x != null);
     return n.length ? n.reduce((s, x) => s + x, 0) / n.length : null;
   };
-  const raca = (a: AnimalApartar) => (r.raca === 'igual' ? limpo(a.raca ?? '') : r.raca === 'grupo' ? grupoRaca(a.raca) : '');
+  const raca = (a: AnimalApartar) => (r.raca === 'igual' ? chaveDaRaca(a.raca) : r.raca === 'grupo' ? grupoRaca(a.raca) : '');
   type Centro = { peso: number | null; meses: number | null; escore: number | null; racas: Map<string, number>; n: number };
   const centro = (l: AnimalApartar[]): Centro => {
     const racas = new Map<string, number>();

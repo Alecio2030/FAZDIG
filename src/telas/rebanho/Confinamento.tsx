@@ -9,6 +9,7 @@ import Campo from '../../componentes/Campo';
 import CampoData from '../../componentes/CampoData';
 import CampoManga from '../../componentes/CampoManga';
 import Escolha from '../../componentes/Escolha';
+import FormacoesLote from '../../componentes/FormacoesLote';
 import Secao from '../../componentes/Secao';
 import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
@@ -17,6 +18,7 @@ import { formatarNumero } from '../../lib/formatos';
 import { codigoDoLote, diasEntre } from '../../lib/lotes';
 import { useSigla } from '../../lib/useSigla';
 import { DIAS_ADAPTACAO, lerAnimaisConf, nomeAnimal, textoFase, type AnimalConf, type FaseConf } from '../../lib/confinamento';
+import { lerFormacoes, type Formacao } from '../../lib/formacoes';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -38,6 +40,7 @@ export default function Confinamento() {
   const soVer = !!params?.soConsulta;
   const [lotes, setLotes] = useState<LoteConf[] | null>(null);
   const [animais, setAnimais] = useState<AnimalConf[]>([]);
+  const [formacoes, setFormacoes] = useState<Formacao[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(params?.aviso ?? null);
   useEffect(() => {
@@ -57,7 +60,7 @@ export default function Confinamento() {
   const carregar = useCallback(async () => {
     if (!fid) return;
     try {
-      const [ls, an] = await Promise.all([
+      const [ls, an, fs] = await Promise.all([
         consulta<any[]>(
           supabase
             .from('lotes')
@@ -68,9 +71,11 @@ export default function Confinamento() {
             .order('numero'),
         ),
         lerAnimaisConf(fid),
+        lerFormacoes(fid),
       ]);
       setLotes(ls.map((l) => ({ ...l, manga: (Array.isArray(l.manga) ? l.manga[0] : l.manga)?.nome ?? null })));
       setAnimais(an);
+      setFormacoes(fs);
       setMarcados((m) => m.filter((id) => an.some((a) => a.id === id)));
     } catch (e) {
       setErro(traduzirErro(e));
@@ -168,6 +173,7 @@ export default function Confinamento() {
   const noHospital = hospital ? doLote[hospital.id] ?? [] : [];
   const opcoesDestino = currais.filter((l) => l.conf_fase && (para[0] !== 'readaptar' || l.conf_fase === 'adaptacao'));
 
+  const separados = new Set(formacoes.flatMap((f) => f.animais));
   const cartao = (l: LoteConf) => {
     const as = doLote[l.id] ?? [];
     const pesos = as.map((a) => a.peso).filter((p): p is number => p != null);
@@ -188,6 +194,7 @@ export default function Confinamento() {
             Peso médio {formatarNumero(pesos.reduce((s, p) => s + p, 0) / pesos.length, 1)} kg ({formatarNumero(Math.min(...pesos))} a {formatarNumero(Math.max(...pesos))})
           </Text>
         )}
+        {as.some((a) => separados.has(a.id)) && <Text style={[estilos.nota, { color: cores.cafe, fontWeight: '700' }]}>{as.filter((a) => separados.has(a.id)).length} separados em lote em formação</Text>}
         {donos.size > 0 && <Text style={estilos.nota}>{[...donos].map(([n, q]) => `${n}: ${q}`).join(' · ')}</Text>}
       </Pressable>
     );
@@ -200,7 +207,7 @@ export default function Confinamento() {
 
       {!soVer && (
         <View style={{ gap: 10 }}>
-          <Botao titulo="Formar lotes parelhos" onPress={() => navegacao.navigate('Apartacao')} />
+          <Botao titulo="Formar lotes automaticamente" onPress={() => navegacao.navigate('Apartacao')} />
           <View style={estilos.linha}>
             <View style={{ flex: 1 }}>
               <Botao titulo={mover ? 'Fechar' : 'Mover animais'} tipo="secundario" onPress={() => setMover(!mover)} />
@@ -271,6 +278,20 @@ export default function Confinamento() {
           <Botao titulo={`Mover ${marcados.length ? formatarNumero(marcados.length) : ''} ${marcados.length === 1 ? 'animal' : 'animais'}`.replace('  ', ' ')} onPress={gravar} carregando={salvando} desabilitado={!marcados.length} />
         </View>
       )}
+
+      <FormacoesLote
+        fazendaId={fid}
+        formacoes={formacoes}
+        animais={animais}
+        codigo={(id) => codigo(id ? loteDe(id) : null)}
+        sigla={sigla}
+        soVer={soVer}
+        aoMudar={async (t) => {
+          setErro(null);
+          await carregar();
+          if (t) setAviso(t);
+        }}
+      />
 
       {currais.length === 0 ? (
         <Text style={estilos.nota}>Nenhum lote de confinamento aberto nesta fazenda.</Text>

@@ -367,7 +367,7 @@ export default function Navegacao() {
             <Pilha.Screen name="ConsultaAnimal" component={P(ConsultaAnimal)} options={{ title: 'Consultar animal' }} />
             <Pilha.Screen name="LoteForm" component={P(LoteForm)} options={{ title: 'Lote' }} />
             <Pilha.Screen name="Confinamento" component={P(Confinamento)} options={{ title: 'Confinamento' }} />
-            <Pilha.Screen name="Apartacao" component={P(Apartacao)} options={{ title: 'Formar lotes parelhos' }} />
+            <Pilha.Screen name="Apartacao" component={P(Apartacao)} options={{ title: 'Formar lotes automaticamente' }} />
             <Pilha.Screen name="LoteDetalhe" component={P(LoteDetalhe)} options={{ title: 'Lote' }} />
             <Pilha.Screen name="Parcerias" component={P(Parcerias)} options={{ title: 'Parcerias' }} />
             <Pilha.Screen name="ParceriaDetalhe" component={P(ParceriaDetalhe)} options={{ title: 'Parceria' }} />

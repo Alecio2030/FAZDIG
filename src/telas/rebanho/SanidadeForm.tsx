@@ -22,6 +22,8 @@ import { codigoLote, identAnimal, nomeLote } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import { doseRecomendada, saldoDe, textoDose, textoOutrosUso, textoRecomendacao, textoSaldo, unidadeDeDose } from '../../lib/insumos';
 import { CATEGORIAS_DO_TIPO, MAX_MEDICAMENTOS, MAX_REFORCOS, PRAZOS_SUGERIDOS, ROTULO_SANIDADE, TIPOS_SANIDADE, somarDias } from '../../lib/sanidade';
+import DonosSanidade from '../../componentes/DonosSanidade';
+import { conferirDonos, donoVazio, donosParaBanco, lerDonos, percCobrado, textoCobranca, type Cobranca, type DonoTratado } from '../../lib/sanidadeDonos';
 import ConsultaSanidade from './ConsultaSanidade';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -31,6 +33,8 @@ type Med = {
   insumoId: string | null;
   unidade: string;
   saldo: number;
+  /** V290: preço médio da unidade de estoque (nulo = sem compra com valor) */
+  custo: number | null;
   dose: string;
   baixar: boolean;
   comReforco: boolean;
@@ -47,7 +51,7 @@ type Med = {
   reforcosEditados: boolean;
 };
 
-const MED_VAZIO: Med = { insumoId: null, unidade: '', saldo: 0, dose: '', baixar: true, comReforco: false, qtdReforcos: '', reforcos: [], prazoEm: 'dias', recomendacao: null, indicacoes: null, incompleto: false, ins: null, unidadeEstoque: '', fator: 1, doseEditada: false, reforcosEditados: false };
+const MED_VAZIO: Med = { insumoId: null, unidade: '', saldo: 0, custo: null, dose: '', baixar: true, comReforco: false, qtdReforcos: '', reforcos: [], prazoEm: 'dias', recomendacao: null, indicacoes: null, incompleto: false, ins: null, unidadeEstoque: '', fator: 1, doseEditada: false, reforcosEditados: false };
 /** O produto tem dose recomendada completa? (por cabeça: a dose; por peso: a dose e o peso base) */
 const temRecomendacao = (ins: any) => !!ins?.dose_recomendada && (ins.dose_por !== 'kg' || !!ins.dose_cada_kg);
 const campoNum = (n: number | null | undefined) => numeroParaCampo(n);
@@ -100,6 +104,10 @@ export default function SanidadeForm() {
   const [meds, setMeds] = useState<Med[]>([{ ...MED_VAZIO }]);
   const [responsavel, setResponsavel] = useState('');
   const [obs, setObs] = useState('');
+  // V290: de quem são os animais tratados e o vencimento da cobrança do parceiro
+  const [donos, setDonos] = useState<DonoTratado[]>([]);
+  const [venc, setVenc] = useState('');
+  const [vencEditado, setVencEditado] = useState(false);
 
   const [catalogo, setCatalogo] = useState<any[]>([]); // produtos do tipo, com estoque (para os indicados)
   const [salvando, setSalvando] = useState(false);
@@ -138,6 +146,24 @@ export default function SanidadeForm() {
         setCabecas(String(count ?? 0));
       });
   }, [loteId]);
+
+  useEffect(() => {
+    setDonos([]);
+    const lote = alvo[0] === 'lote' ? loteId : null;
+    const animal = alvo[0] === 'animal' ? animalId : null;
+    if (!fid || (!lote && !animal)) return;
+    let vivo = true;
+    lerDonos(fid, lote, animal)
+      .then((d) => vivo && setDonos(d.length ? d : [donoVazio()]))
+      .catch((e) => vivo && setErro(traduzirErro(e)));
+    return () => {
+      vivo = false;
+    };
+  }, [fid, alvo, loteId, animalId]);
+  // Vencimento sugerido: 30 dias depois da aplicação
+  useEffect(() => {
+    if (!vencEditado) setVenc(doBanco(somarDias(baseIso, 30)));
+  }, [baseIso, vencEditado]);
 
   // Peso aproximado: sugere o da última pesagem do animal ou a média da última do lote.
   useEffect(() => {
@@ -232,9 +258,10 @@ export default function SanidadeForm() {
 
   async function escolherProduto(i: number, id: string | null) {
     if (!id) return mudaMed(i, { ...MED_VAZIO });
-    const [ins, movs] = await Promise.all([
+    const [ins, movs, custo] = await Promise.all([
       consulta<any>(supabase.from('insumos').select('*').eq('id', id).single()),
       consulta<any[]>(supabase.from('estoque_movimentos').select('tipo, quantidade').eq('fazenda_id', fid!).eq('insumo_id', id)),
+      supabase.rpc('custo_sanidade', { p_insumo: id, p_fazenda: fid, p_data: baseIso }).then((r: any) => (r.data == null ? null : Number(r.data))),
     ]);
     const saldo = saldoDe(movs);
     // A recomendação do cadastro já preenche a dose (se for por cabeça) e os reforços; dá para mudar.
@@ -248,6 +275,7 @@ export default function SanidadeForm() {
       doseEditada: false,
       reforcosEditados: false,
       saldo,
+      custo,
       baixar: true, // sempre ligado; só desliga se o operador quiser
       recomendacao: textoRecomendacao(ins, ins.unidade),
       indicacoes: ins.indicacoes ?? null,
@@ -289,6 +317,10 @@ export default function SanidadeForm() {
 
   const cabNum = alvo[0] === 'animal' ? 1 : Number(cabecas || 0);
 
+  // V290: custo previsto do que sai do estoque agora (nulo = algum sem preço)
+  const saem = meds.filter((m) => m.insumoId && m.baixar);
+  const custoPrevisto = saem.some((m) => m.custo == null) ? null : saem.reduce((s, m) => s + (((lerNumero(m.dose) ?? 0) * cabNum) / (m.fator || 1)) * m.custo!, 0);
+
   // ---- salvar ----
   async function salvar() {
     setErro(null);
@@ -318,6 +350,15 @@ export default function SanidadeForm() {
         });
       }
     });
+    if (alvo[0] === 'lote' ? loteId : animalId) {
+      const ed = conferirDonos(donos, cabNum);
+      if (ed) e.donos = ed;
+      else if (donos.some((d) => percCobrado(d) > 0)) {
+        const v = dataValida(venc) ? paraBanco(venc) : null;
+        if (!v) e.donos = 'Informe o vencimento da cobrança do parceiro.';
+        else if (iso && v < iso) e.donos = 'O vencimento da cobrança não pode ser antes da aplicação.';
+      }
+    }
     const ids = meds.map((m) => m.insumoId).filter(Boolean);
     if (new Set(ids).size !== ids.length) e.meds = 'O mesmo medicamento aparece duas vezes.';
     setErros(e);
@@ -337,6 +378,8 @@ export default function SanidadeForm() {
         peso_medio: pesoNum,
         responsavel,
         obs,
+        donos: donosParaBanco(donos, cabNum),
+        vencimento: donos.some((d) => percCobrado(d) > 0) ? paraBanco(venc) : null,
         medicamentos: meds.map((m) => ({
           insumo: m.insumoId,
           dose: lerNumero(m.dose),
@@ -347,11 +390,12 @@ export default function SanidadeForm() {
     });
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
-    const res = r as { cabecas: number; medicamentos: number; reforcos: number; baixas: number };
+    const res = r as { cabecas: number; medicamentos: number; reforcos: number; baixas: number; cobranca: Cobranca };
     navegacao.replace('SanidadeForm', {
       aviso:
         `${ROTULO_SANIDADE[tipo[0]]} lançada: ${formatarNumero(res.cabecas)} ${res.cabecas === 1 ? 'cabeça' : 'cabeças'}, ${res.medicamentos} ${res.medicamentos === 1 ? 'medicamento' : 'medicamentos'}.` +
-        (res.reforcos ? ` ${res.reforcos} ${res.reforcos === 1 ? 'reforço ficou' : 'reforços ficaram'} na agenda (aba Consultar).` : ''),
+        (res.reforcos ? ` ${res.reforcos} ${res.reforcos === 1 ? 'reforço ficou' : 'reforços ficaram'} na agenda (aba Consultar).` : '') +
+        textoCobranca(res.cobranca),
     });
   }
 
@@ -638,6 +682,22 @@ export default function SanidadeForm() {
       {erros.meds ? <Text style={estilos.erro}>{erros.meds}</Text> : null}
       {meds.length < MAX_MEDICAMENTOS && (
         <Botao titulo={`+ Adicionar medicamento (${meds.length} de ${MAX_MEDICAMENTOS})`} tipo="secundario" onPress={() => setMeds((ms) => [...ms, { ...MED_VAZIO }])} />
+      )}
+
+      {donos.length > 0 && cabNum > 0 && (
+        <DonosSanidade
+          donos={donos}
+          aoMudar={setDonos}
+          cabecas={cabNum}
+          umAnimal={alvo[0] === 'animal'}
+          custo={custoPrevisto}
+          vencimento={venc}
+          aoMudarVencimento={(v) => {
+            setVenc(v);
+            setVencEditado(true);
+          }}
+          erro={erros.donos}
+        />
       )}
 
       <Campo rotulo="Responsável" value={responsavel} onChangeText={setResponsavel} autoCapitalize="words" placeholder="Quem aplicou ou o veterinário" />

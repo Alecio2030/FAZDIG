@@ -123,7 +123,7 @@ export const AcertoEngorda = forwardRef<AcertoParceriaRef, Props>(function Acert
         v.cobrado > 0
           ? `Trato e sanidade ${animais?.length ? `dos ${animais.length} animais escolhidos` : parte < 1 ? `proporcional a ${cabecas} de ${v.cabecas} cabeças (escolhendo pelo brinco, sai o custo exato)` : 'dos animais da parceria'}, em todos os lotes por onde passaram, de ${doBanco(r.data_entrada)} a ${doBanco(ateIso)}${
               Math.abs(v.cobrado - v.custo) > 0.005 ? `: pelo preço da dieta ${formatarMoeda(v.cobrado)} (custo do estoque ${formatarMoeda(v.custo)})` : ''
-            }. Pode corrigir.`
+            }. Remédio já cobrado do parceiro na Sanidade não entra de novo. Pode corrigir.`
           : 'Nada encontrado no trato nem na sanidade dos animais da parceria. Digite o custo.',
       );
     } catch (err) {

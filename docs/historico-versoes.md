@@ -4237,3 +4237,8 @@ Banco: nada a rodar nesta versão.
 ## V289 · Alterar as condições da parceria
 - Na ficha da parceria: completar ou alterar data do acerto, divisão do ganho e dos custos, quem paga, imposto e preço.
 - Banco: supabase/historico-sql/V289-banco.sql (rodar ANTES de publicar o app).
+
+## V290 · Sanidade: propriedade dos animais tratados
+- Próprio vai para os custos; de parceiro, para o contas a receber dele (a parte dele ou tudo), sem repetir no acerto final.
+- Corrigido: a baixa do remédio saía sem valor e o custo não chegava às despesas.
+- Banco: supabase/historico-sql/V290-banco.sql (rodar ANTES de publicar o app).

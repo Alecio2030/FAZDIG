@@ -15,6 +15,7 @@ import { formatarNumero } from '../../lib/formatos';
 import { codigoLote, identAnimal } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
 import { ROTULO_SANIDADE, TIPOS_SANIDADE, atrasada, somarDias } from '../../lib/sanidade';
+import { textoCobranca, textoDonos, type Cobranca } from '../../lib/sanidadeDonos';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -75,7 +76,7 @@ export default function ConsultaSanidade() {
     setHistorico(null);
     let q = supabase
       .from('sanidade')
-      .select('id, data, tipo, diagnostico, quantidade_animais, lote:lotes ( numero ), animal:animais ( numero_interno, brinco, nome ), itens:sanidade_itens ( ordem, insumo:insumos ( nome ) )')
+      .select('id, data, tipo, diagnostico, quantidade_animais, lote:lotes ( numero ), animal:animais ( numero_interno, brinco, nome ), donos:sanidade_donos ( pessoa_id, cabecas, pessoa:pessoas ( nome ) ), itens:sanidade_itens ( ordem, insumo:insumos ( nome ) )')
       .eq('fazenda_id', fid)
       .gte('data', deIso)
       .lte('data', ateIso)
@@ -95,8 +96,8 @@ export default function ConsultaSanidade() {
       setErro(null);
       const { data, error } = await supabase.rpc('aplicar_reforco', { p_id: r.id, p_data: hojeBanco(), p_baixar: baixar });
       if (error) return setErro(traduzirErro(error));
-      const b = data as { baixa: number | null; unidade: string | null };
-      setSucesso(`${r.ordem}º reforço de ${um(it?.insumo)?.nome ?? ''} marcado como aplicado hoje.${b?.baixa ? ` Baixados ${formatarNumero(b.baixa, 2)} ${b.unidade ?? ''} do estoque.` : ''}`);
+      const b = data as { baixa: number | null; unidade: string | null; cobranca: Cobranca };
+      setSucesso(`${r.ordem}º reforço de ${um(it?.insumo)?.nome ?? ''} marcado como aplicado hoje.${b?.baixa ? ` Baixados ${formatarNumero(b.baixa, 2)} ${b.unidade ?? ''} do estoque.` : ''}${textoCobranca(b?.cobranca ?? null)}`);
       setVersao((v) => v + 1);
     };
     Alert.alert(`${r.ordem}º reforço: ${um(it?.insumo)?.nome ?? ''}`, `${alvo(s)}. Previsto para ${doBanco(r.data_prevista)}, dose de ${formatarNumero(r.dose, 2)} ${it?.unidade ?? ''} por cabeça.`, [
@@ -164,7 +165,7 @@ export default function ConsultaSanidade() {
                 <Linha
                   key={x.id}
                   titulo={`${doBanco(x.data)}  ${ROTULO_SANIDADE[x.tipo]}`}
-                  linhas={[alvo(x), nomes || null, x.diagnostico ? `Diagnóstico: ${x.diagnostico}` : null]}
+                  linhas={[alvo(x), textoDonos(x.donos), nomes || null, x.diagnostico ? `Diagnóstico: ${x.diagnostico}` : null]}
                   onPress={() => navegacao.navigate('SanidadeDetalhe', { id: x.id })}
                 />
               );

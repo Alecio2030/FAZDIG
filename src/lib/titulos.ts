@@ -4,7 +4,7 @@ import { formatarMoeda } from './formatos';
 import { diasEntre } from './reproducao';
 
 export const CAMPOS_TITULO =
-  'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, competencia, abertura, fazenda_id, financiamento_id, pessoa_id, pessoa:pessoas ( nome ), conta:plano_contas!lancamentos_conta_contabil_id_fkey ( nome )';
+  'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, sanidade_id, competencia, abertura, fazenda_id, financiamento_id, pessoa_id, pessoa:pessoas ( nome ), conta:plano_contas!lancamentos_conta_contabil_id_fkey ( nome )';
 
 export type Titulo = {
   id: string;
@@ -34,6 +34,8 @@ export type Titulo = {
   cafe_pilagem_id?: string | null;
   cafe_movimento_id?: string | null;
   recorrencia_id: string | null;
+  /** V290: remédio aplicado em gado de parceiro */
+  sanidade_id?: string | null;
   competencia: string | null;
   pessoa?: any;
   /** V232: para agrupar por fornecedor/cliente e por tipo (conta) */
@@ -158,6 +160,7 @@ export function origemTitulo(t: Titulo): string {
   if (t.financiamento_id) return 'Financiamento';
   if (t.fech_colheita_id || t.vale_colheita_id || t.colheita_id) return 'Colheita';
   if (t.cafe_secagem_id || t.cafe_pilagem_id || t.cafe_movimento_id) return 'Café';
+  if (t.sanidade_id) return 'Sanidade';
   if (t.recorrencia_id) return 'Conta contínua';
   if (t.abertura) return 'Saldo de abertura';
   return 'Lançamento direto';

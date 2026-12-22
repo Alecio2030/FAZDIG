@@ -31,6 +31,7 @@ function origem(m: any): string {
   if (m.campo_registro_id) return 'App de Campo';
   if (m.venda_id) return 'Venda';
   if (m.fornecimento_id) return 'Trato do dia';
+  if (m.contagem_id) return 'Contagem'; // V292
   if (m.tipo === 'ajuste') return 'Ajuste';
   return m.tipo === 'entrada' ? 'Estoque inicial / entrada avulsa' : 'Saída avulsa';
 }
@@ -134,7 +135,7 @@ export default function EstoqueDetalhe() {
         <Lista>
           {lista.map((m) => {
             const q = Number(m.quantidade);
-            const sinal = m.tipo === 'saida' ? '−' : '+';
+            const sinal = m.tipo === 'saida' || q < 0 ? '−' : '+';
             return (
               <Linha
                 key={m.id}

@@ -66,6 +66,7 @@ import TratoDia from '../telas/rebanho/TratoDia';
 import ExportarContabilidade from '../telas/financeiro/ExportarContabilidade';
 import TipoLancamentoForm from '../telas/financeiro/TipoLancamentoForm';
 import ImobilizadoDetalhe from '../telas/financeiro/ImobilizadoDetalhe';
+import ContagemEstoque from '../telas/ContagemEstoque';
 import TransferenciaForm from '../telas/TransferenciaForm';
 import ConciliacaoBancaria from '../telas/financeiro/ConciliacaoBancaria';
 import TalhaoForm from '../telas/agricola/TalhaoForm';
@@ -336,6 +337,7 @@ export default function Navegacao() {
             <Pilha.Screen name="ExportarContabilidade" component={P(ExportarContabilidade)} options={{ title: 'Exportar para a contabilidade' }} />
             <Pilha.Screen name="TipoLancamentoForm" component={P(TipoLancamentoForm)} options={{ title: 'Tipos de despesa e receita' }} />
             <Pilha.Screen name="ImobilizadoDetalhe" component={P(ImobilizadoDetalhe)} options={{ title: 'Bem' }} />
+            <Pilha.Screen name="ContagemEstoque" component={P(ContagemEstoque)} options={{ title: 'Contagem de estoque' }} />
             <Pilha.Screen name="TransferenciaForm" component={P(TransferenciaForm)} options={{ title: 'Transferências' }} />
             <Pilha.Screen name="ConciliacaoBancaria" component={P(ConciliacaoBancaria)} options={{ title: 'Conciliação bancária' }} />
             <Pilha.Screen name="TalhaoForm" component={P(TalhaoForm)} options={{ title: 'Talhões' }} />

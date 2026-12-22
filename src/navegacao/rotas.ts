@@ -91,6 +91,8 @@ export type PilhaParams = {
   ExportarContabilidade: undefined;
   TipoLancamentoForm: Abertura | undefined;
   ImobilizadoDetalhe: { id: string };
+  /** V292: contagem de estoque (insumos e gado) */
+  ContagemEstoque: { id?: string; tipo?: 'insumos' | 'gado'; soConsulta?: boolean } | undefined;
   /** V152: transferências de bens, estoque e gado entre fazendas */
   TransferenciaForm: { aba?: 'cadastrar' | 'consultar'; tipo?: 'estoque' | 'bem' | 'gado' } | undefined;
   /** V153: conciliação bancária (extrato x sistema) */

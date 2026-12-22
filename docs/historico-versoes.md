@@ -4248,3 +4248,8 @@ Banco: nada a rodar nesta versão.
 - Trato do dia: mandar pelo WhatsApp (todos os currais ou um só), ajuste do cocho no texto, valor da dieta por kg, por boi e por curral.
 - Gado de parceiro: título do mês com a parte dele no trato, pela última compra ou preço informado, sem repetir no acerto final.
 - Banco: supabase/historico-sql/V291-banco.sql (rodar ANTES de publicar o app).
+
+## V292 · Contagem de estoque
+- Contagem de insumos e de gado, com o estoque do sistema à mostra ou às cegas; digitar na tela ou imprimir.
+- Insumos: acerta o estoque pela contagem, com a diferença no consumo; dá para desfazer.
+- Banco: supabase/historico-sql/V292-banco.sql (rodar ANTES de publicar o app).

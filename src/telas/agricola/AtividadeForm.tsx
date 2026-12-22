@@ -25,6 +25,7 @@ import { useSessao } from '../../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { dataValida, doBanco, duracaoHoras, horaDoBanco, horaValida, hojeBR, mascaraHora, paraBanco, textoHoras } from '../../lib/datas';
 import { formatarMoeda, formatarNumero, formatarQtd, lerNumero, numeroParaCampo } from '../../lib/formatos';
+import { lerEstoqueOutras } from '../../lib/estoqueOutras';
 import { ROTULO_CATEGORIA_INSUMO, custosDe, saldoDe, textoSaldo } from '../../lib/insumos';
 import { plantasPlantadas } from '../../lib/talhoes';
 import { semAcento } from '../../lib/codigos';
@@ -115,6 +116,7 @@ export default function AtividadeForm() {
         consulta<any[]>(supabase.from('atividades_agricolas').select('numero').eq('fazenda_id', fid).order('numero', { ascending: false }).limit(1)),
       ]);
       const movs = ins.length ? await consulta<any[]>(supabase.from('estoque_movimentos').select('insumo_id, tipo, quantidade, valor_unitario, data').eq('fazenda_id', fid).in('insumo_id', ins.map((i) => i.id))) : [];
+      const outras = await lerEstoqueOutras(fid, ins.map((i) => i.id)); // V291
       setLocais(
         ar.map((a) => ({
           id: a.id, nome: a.nome, tipo: a.tipo, cultura: a.capim_cultura,
@@ -125,7 +127,7 @@ export default function AtividadeForm() {
       setCatalogo(
         ins.map((i) => {
           const m = movs.filter((x) => x.insumo_id === i.id);
-          return { ...i, saldo: saldoDe(m), medio: custosDe(m).medio };
+          return { ...i, saldo: saldoDe(m), medio: custosDe(m).medio, outras: outras[i.id] ?? null };
         }),
       );
       setProximo((ult[0]?.numero ?? 0) + 1);
@@ -861,9 +863,13 @@ export default function AtividadeForm() {
                         {p.por === 'bomba' && n(bombaL) ? <Par a="Concentração na calda" b={`${formatarQtd((n(p.dose)! / n(bombaL)!) * 100, 2)} ${p.unidade} por 100 L`} /> : null}
                         <Par a="Custo" b={c.custo != null ? formatarMoeda(c.custo) : 'sem custo de compra'} />
                         <Par a="Estoque agora" b={textoSaldo(ins.saldo, ins)} />
-                        {p.baixar && falta > 0.00001 && (
+                        {(ins as any).outras && <Par a="Nas outras fazendas" b={textoSaldo((ins as any).outras.saldo, ins)} />}
+                        {p.baixar && falta > 0.00001 && (ins as any).outras && (
+                          <Text style={estilos.nota}>O que faltar aqui sai sozinho do estoque de: {(ins as any).outras.onde}. O custo fica nesta fazenda.</Text>
+                        )}
+                        {p.baixar && falta - ((ins as any).outras?.saldo ?? 0) > 0.00001 && (
                           <Text style={[estilos.nota, { color: cores.cafe, fontWeight: '700' }]}>
-                            Faltam {formatarQtd(falta, 2)} {ins.unidade} no estoque: lança mesmo assim e o saldo fica negativo até a compra ser lançada.
+                            Faltam {formatarQtd(falta - ((ins as any).outras?.saldo ?? 0), 2)} {ins.unidade} no estoque: lança mesmo assim e o saldo fica negativo até a compra ser lançada.
                           </Text>
                         )}
                       </View>

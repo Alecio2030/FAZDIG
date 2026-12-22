@@ -4242,3 +4242,9 @@ Banco: nada a rodar nesta versão.
 - Próprio vai para os custos; de parceiro, para o contas a receber dele (a parte dele ou tudo), sem repetir no acerto final.
 - Corrigido: a baixa do remédio saía sem valor e o custo não chegava às despesas.
 - Banco: supabase/historico-sql/V290-banco.sql (rodar ANTES de publicar o app).
+
+## V291 · Estoque de outra fazenda e Trato do dia
+- O que faltar no estoque da fazenda sai sozinho de outra; o custo fica na fazenda que usou.
+- Trato do dia: mandar pelo WhatsApp (todos os currais ou um só), ajuste do cocho no texto, valor da dieta por kg, por boi e por curral.
+- Gado de parceiro: título do mês com a parte dele no trato, pela última compra ou preço informado, sem repetir no acerto final.
+- Banco: supabase/historico-sql/V291-banco.sql (rodar ANTES de publicar o app).

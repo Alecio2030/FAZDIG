@@ -54,6 +54,7 @@ export default function PainelDieta(p: Props) {
       <Secao titulo="Balanço da dieta" />
 
       <View style={estilos.cards}>
+        <Card rotulo="Valor da dieta por kg" valor={b.custoCab > 0 ? formatarMoeda(b.custoCab / b.kgMn) : 'sem preço'} detalhe="como vai no cocho" />
         <Card rotulo="Custo/cab/dia" valor={formatarMoeda(b.custoCab)} />
         <Card rotulo="Custo do lote/dia" valor={cab ? formatarMoeda(b.custoCab * cab) : '–'} />
         <Card rotulo="Consumo (MS)" valor={`${formatarNumero(b.kgMs, 2)} kg`} detalhe={p.cms ? `estimado ${formatarNumero(p.cms, 2)} kg` : undefined} />

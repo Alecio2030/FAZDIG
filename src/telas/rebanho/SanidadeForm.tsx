@@ -20,6 +20,7 @@ import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../../lib/dat
 import { formatarNumero, lerNumero, numeroParaCampo } from '../../lib/formatos';
 import { codigoLote, identAnimal, nomeLote } from '../../lib/rebanho';
 import { useSigla } from '../../lib/useSigla';
+import { lerEstoqueOutras } from '../../lib/estoqueOutras';
 import { doseRecomendada, saldoDe, textoDose, textoOutrosUso, textoRecomendacao, textoSaldo, unidadeDeDose } from '../../lib/insumos';
 import { CATEGORIAS_DO_TIPO, MAX_MEDICAMENTOS, MAX_REFORCOS, PRAZOS_SUGERIDOS, ROTULO_SANIDADE, TIPOS_SANIDADE, somarDias } from '../../lib/sanidade';
 import DonosSanidade from '../../componentes/DonosSanidade';
@@ -33,6 +34,8 @@ type Med = {
   insumoId: string | null;
   unidade: string;
   saldo: number;
+  /** V291: saldo nas outras fazendas */
+  outras?: { saldo: number; onde: string } | null;
   /** V290: preço médio da unidade de estoque (nulo = sem compra com valor) */
   custo: number | null;
   dose: string;
@@ -228,7 +231,8 @@ export default function SanidadeForm() {
     (async () => {
       const ins = await consulta<any[]>(supabase.from('insumos').select('*').eq('ativo', true).in('categoria', CATEGORIAS_DO_TIPO[tipo[0]]).order('nome'));
       const movs = ins.length ? await consulta<any[]>(supabase.from('estoque_movimentos').select('insumo_id, tipo, quantidade').eq('fazenda_id', fid).in('insumo_id', ins.map((i) => i.id))) : [];
-      setCatalogo(ins.map((i) => ({ ...i, saldo: saldoDe(movs.filter((m) => m.insumo_id === i.id)) })));
+      const outras = await lerEstoqueOutras(fid, ins.map((i) => i.id));
+      setCatalogo(ins.map((i) => ({ ...i, saldo: saldoDe(movs.filter((m) => m.insumo_id === i.id)) + (outras[i.id]?.saldo ?? 0) })));
     })().catch(() => setCatalogo([]));
   }, [tipo, fid]);
 
@@ -258,10 +262,11 @@ export default function SanidadeForm() {
 
   async function escolherProduto(i: number, id: string | null) {
     if (!id) return mudaMed(i, { ...MED_VAZIO });
-    const [ins, movs, custo] = await Promise.all([
+    const [ins, movs, custo, outras] = await Promise.all([
       consulta<any>(supabase.from('insumos').select('*').eq('id', id).single()),
       consulta<any[]>(supabase.from('estoque_movimentos').select('tipo, quantidade').eq('fazenda_id', fid!).eq('insumo_id', id)),
       supabase.rpc('custo_sanidade', { p_insumo: id, p_fazenda: fid, p_data: baseIso }).then((r: any) => (r.data == null ? null : Number(r.data))),
+      lerEstoqueOutras(fid!, [id]),
     ]);
     const saldo = saldoDe(movs);
     // A recomendação do cadastro já preenche a dose (se for por cabeça) e os reforços; dá para mudar.
@@ -275,6 +280,7 @@ export default function SanidadeForm() {
       doseEditada: false,
       reforcosEditados: false,
       saldo,
+      outras: outras[id] ?? null,
       custo,
       baixar: true, // sempre ligado; só desliga se o operador quiser
       recomendacao: textoRecomendacao(ins, ins.unidade),
@@ -607,11 +613,12 @@ export default function SanidadeForm() {
                     <Text style={estilos.nota}>
                       Consumo: {formatarNumero(consumo, Number.isInteger(consumo) ? 0 : 2)} {m.unidade}
                       {m.fator !== 1 ? ` (= ${formatarNumero(consumo / m.fator, 3)} ${m.unidadeEstoque})` : ''}. Em estoque: {m.ins ? textoSaldo(m.saldo, m.ins) : formatarNumero(m.saldo, 2)}.
+                      {m.outras && m.ins ? ` Nas outras fazendas: ${textoSaldo(m.outras.saldo, m.ins)} (${m.outras.onde}).` : ''}
                     </Text>
                   )}
                   <Interruptor
                     rotulo="Baixar do estoque"
-                    descricao={!m.baixar ? 'Desligado: esta aplicação NÃO vai baixar o estoque.' : m.saldo <= 0 ? 'Estoque zerado: vai baixar mesmo assim e o saldo fica negativo (lance a compra depois, ou cadastre o produto com "Entrada parcial").' : 'Tira o consumo do estoque da fazenda (os reforços baixam quando forem marcados como aplicados).'}
+                    descricao={!m.baixar ? 'Desligado: esta aplicação NÃO vai baixar o estoque.' : consumo !== null && consumo / (m.fator || 1) > m.saldo && m.outras ? `O que faltar aqui sai sozinho do estoque de: ${m.outras.onde}. O custo fica nesta fazenda.` : m.saldo <= 0 ? 'Estoque zerado: vai baixar mesmo assim e o saldo fica negativo (lance a compra depois, ou cadastre o produto com "Entrada parcial").' : 'Tira o consumo do estoque da fazenda (os reforços baixam quando forem marcados como aplicados).'}
                     valor={m.baixar}
                     aoMudar={(v) => mudaMed(i, { baixar: v })}
                   />

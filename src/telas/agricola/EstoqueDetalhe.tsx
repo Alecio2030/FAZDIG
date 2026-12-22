@@ -20,14 +20,17 @@ import { cores, tam } from '../../tema';
 
 /** De onde veio o movimento (pelo lançamento de origem gravado nele). */
 function origem(m: any): string {
+  if (m.suprimento_de) return 'Outra fazenda'; // V291
   if (m.compra_id || m.compra_item_id) return 'Compra';
   if (m.atividade_id) return 'Atividade';
   if (m.sanidade_id || m.sanidade_item_id || m.sanidade_reforco_id) return 'Sanidade';
   if (m.frota_abastecimento_id) return 'Abastecimento';
   if (m.frota_manutencao_id) return 'Manutenção';
   if (m.transferencia_id) return 'Transferência';
+  if (m.frota_uso_id) return 'Uso da frota';
+  if (m.campo_registro_id) return 'App de Campo';
   if (m.venda_id) return 'Venda';
-  if (m.trato_id || m.trato_dia_id) return 'Trato do dia';
+  if (m.fornecimento_id) return 'Trato do dia';
   if (m.tipo === 'ajuste') return 'Ajuste';
   return m.tipo === 'entrada' ? 'Estoque inicial / entrada avulsa' : 'Saída avulsa';
 }

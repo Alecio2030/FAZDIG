@@ -17,7 +17,9 @@ import { useSigla } from '../../lib/useSigla';
 import { perguntar } from '../../lib/perguntar';
 import { compartilharTexto } from '../../lib/web';
 import { Alert } from '../../lib/alerta';
-import { NOTAS_COCHO, montarMapa, textoMapa } from '../../lib/mapaTrato';
+import { abrirEnvio } from '../../lib/contratosDados';
+import CustoTrato from '../../componentes/CustoTrato';
+import { NOTAS_COCHO, montarMapa, textoCocho, textoMapa } from '../../lib/mapaTrato';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -59,6 +61,7 @@ const VISOES = [
   { valor: 'trato', rotulo: 'Trato por lote' },
   { valor: 'mapa', rotulo: 'Mapa do trato' },
   { valor: 'cocho', rotulo: 'Leitura de cocho' },
+  { valor: 'custo', rotulo: 'Custo e parceiros' },
 ];
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const pct = (f: number) => {
@@ -184,12 +187,17 @@ export default function TratoDia() {
             curral: t.lote?.manga?.nome ?? null,
             cabecas: t.cabecas,
             tratosDia: t.dieta?.tratos_dia ?? 1,
+            cocho: t.fator_cocho,
             itens: t.itens.map((i) => ({ nome: i.nome, mistura: i.mistura, kg_servido: i.kg_servido })),
           })),
         Math.min(Number(numTrato[0] ?? 1), maxTratos),
       ),
     [tratos, numTrato, maxTratos, sigla],
   );
+  /** V291: abre o WhatsApp com o texto pronto; a pessoa só escolhe o contato ou o grupo. */
+  function mandarWhatsApp(curral?: string) {
+    abrirEnvio(`https://wa.me/?text=${encodeURIComponent(textoMapa(mapa, doBanco(data), curral))}`);
+  }
   async function compartilharMapa() {
     const r = await compartilharTexto(textoMapa(mapa, doBanco(data)));
     if (r === 'copiado') Alert.alert('Mapa copiado', 'O texto do mapa foi copiado. Cole no WhatsApp ou onde quiser.');
@@ -211,7 +219,7 @@ export default function TratoDia() {
       numLeitura[0] === '1'
         ? res.lotes
           ? `Leitura gravada. O trato de hoje ${res.ajuste === 0 ? 'ficou como estava' : `foi ajustado em ${res.ajuste > 0 ? '+' : ''}${formatarNumero(res.ajuste * 100, 0)}%`} (${res.lotes === 1 ? '1 lote' : `${res.lotes} lotes`}).`
-          : 'Leitura gravada. O trato que já foi corrigido à mão não muda.'
+          : 'Leitura gravada. O trato que já foi corrigido à mão não muda hoje; o ajuste vale a partir de amanhã.'
         : 'Leitura gravada (a 2ª e a 3ª ficam para acompanhar o consumo; o ajuste é pela 1ª do dia).',
     );
     carregar();
@@ -267,7 +275,7 @@ export default function TratoDia() {
                 <Text style={estilos.lote}>{c.curral}</Text>
                 <Text style={estilos.totalCurral}>{formatarNumero(c.total, 1)} kg</Text>
               </View>
-              <Text style={estilos.nota}>{c.lotes.map((l) => `${l.lote} · ${formatarNumero(l.cabecas)} cab.`).join('   ')}</Text>
+              <Text style={estilos.nota}>{c.lotes.map((l) => `${l.lote} · ${formatarNumero(l.cabecas)} cab.${textoCocho(l.cocho) ? ` · ${textoCocho(l.cocho)}` : ''}`).join('   ')}</Text>
               {c.linhas.map((l) => (
                 <View key={l.nome} style={{ gap: 2 }}>
                   <View style={estilos.linhaMapa}>
@@ -285,6 +293,9 @@ export default function TratoDia() {
                   ))}
                 </View>
               ))}
+              <Text style={estilos.link} accessibilityRole="button" onPress={() => mandarWhatsApp(c.curral)}>
+                Mandar só este curral pelo WhatsApp
+              </Text>
             </View>
           ))}
           <View style={[estilos.cartao, { backgroundColor: cores.sucessoFundo }]}>
@@ -309,7 +320,8 @@ export default function TratoDia() {
               </View>
             ))}
           </View>
-          <Botao titulo="Enviar o mapa do trato (WhatsApp…)" tipo="secundario" onPress={compartilharMapa} />
+          <Botao titulo="Mandar todos os currais pelo WhatsApp" onPress={() => mandarWhatsApp()} />
+          <Botao titulo="Enviar por outro aplicativo" tipo="secundario" onPress={compartilharMapa} />
           <Text style={estilos.nota}>Cada trato leva a parte do dia pelo número de tratos da dieta de cada lote. Em matéria natural (como vai no cocho).</Text>
         </>
       ) : v === 'cocho' ? (
@@ -360,8 +372,17 @@ export default function TratoDia() {
         </>
       ) : (
         /* ---------------- TRATO POR LOTE ---------------- */
-        tratos.map((t) => {
+        v === 'custo' && fid ? (
+        <CustoTrato
+          fazendaId={fid}
+          data={data}
+          lotes={tratos
+            .filter((t) => t.situacao !== 'sem_trato')
+            .map((t) => ({ lote: nomeLote(t.lote, sigla), curral: t.lote?.manga?.nome ?? null, cabecas: t.cabecas, kg: t.itens.reduce((s, i) => s + i.kg_servido, 0), valor: t.valor_cobrado, custo: t.valor_custo }))}
+        />
+        ) : tratos.map((t) => {
           const total = t.itens.reduce((s, i) => s + (lerNumero(edicao[i.id] ?? '') ?? 0), 0);
+          const kgGravado = t.itens.reduce((s, i) => s + i.kg_servido, 0);
           let ultimaMistura: string | null = null;
           return (
             <View key={t.id} style={estilos.cartao}>
@@ -398,7 +419,7 @@ export default function TratoDia() {
                               ? 'Alimento sem ligação com o estoque: não baixa nem vai ao custo (ligue em Pecuário › Alimentos).'
                               : i.sem_estoque === 'sem_conversao'
                                 ? 'O produto do estoque não está em kg: informe o conteúdo da embalagem em kg no cadastro do produto.'
-                                : `Faltaram ${formatarNumero(i.falta_kg, 1)} kg no estoque. Ao lançar a compra, o sistema completa sozinho.`}
+                                : `Faltaram ${formatarNumero(i.falta_kg, 1)} kg no estoque (desta e das outras fazendas). Ao lançar a compra, o sistema completa sozinho.`}
                           </Text>
                         )}
                       </View>
@@ -411,8 +432,10 @@ export default function TratoDia() {
               })}
               {(t.valor_custo > 0 || t.valor_cobrado > 0) && (
                 <Text style={estilos.nota}>
-                  Custo pelo preço médio: {formatarMoeda(t.valor_custo)}
-                  {Math.abs(t.valor_cobrado - t.valor_custo) > 0.005 ? ` · pelo preço da dieta: ${formatarMoeda(t.valor_cobrado)}` : ''}
+                  Valor da dieta: {formatarMoeda(t.valor_cobrado)}
+                  {kgGravado > 0 ? ` · ${formatarMoeda(t.valor_cobrado / kgGravado)} por kg` : ''}
+                  {t.cabecas > 0 ? ` · ${formatarMoeda(t.valor_cobrado / t.cabecas)} por boi` : ''}
+                  {'\n'}Custo baixado do estoque (preço médio): {formatarMoeda(t.valor_custo)}
                 </Text>
               )}
               {t.observacoes ? <Text style={estilos.nota}>Obs.: {t.observacoes}</Text> : null}
@@ -438,7 +461,7 @@ export default function TratoDia() {
       {v === 'trato' && (
         <Text style={estilos.nota}>
           O trato é lançado sozinho toda madrugada pela dieta de cada lote (cabeças do dia × kg por cabeça, crescendo com o peso médio do lote e ajustado pela leitura de cocho) e baixa o
-          estoque pelo custo médio; o custo vai para o centro de custo do lote. Só corrija quando o servido foi diferente.
+          estoque pelo custo médio (o que faltar aqui sai do estoque de outra fazenda); o custo vai para o centro de custo do lote. Só corrija quando o servido foi diferente.
         </Text>
       )}
     </Tela>

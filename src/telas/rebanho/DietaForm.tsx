@@ -292,6 +292,20 @@ export default function DietaForm() {
     }
   }
 
+  // V291: preço por kg de cada alimento pela última compra (é o que se cobra do parceiro)
+  const [ultimas, setUltimas] = useState<Record<string, number>>({});
+  const idsAlimentos = itens.map((i) => i.alimento_id).filter(Boolean).join(',');
+  useEffect(() => {
+    if (!fid || !idsAlimentos) return;
+    let vivo = true;
+    Promise.all(idsAlimentos.split(',').map(async (id) => [id, (await supabase.rpc('preco_kg_ultima', { p_alimento: id, p_fazenda: fid })).data] as const))
+      .then((l) => vivo && setUltimas(Object.fromEntries(l.filter((x) => Number(x[1]) > 0).map((x) => [x[0], Number(x[1])]))))
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [idsAlimentos, fid]);
+
   async function adicionarAlimento(aid: string | null) {
     if (!aid) return;
     const { data: a, error } = await supabase.from('alimentos').select('*').eq('id', aid).single();
@@ -900,7 +914,7 @@ export default function DietaForm() {
       <Secao titulo="Preço da dieta (para cobrar do parceiro)" />
       <Escolha
         opcoes={[
-          { valor: 'medio', rotulo: 'Preço médio do estoque' },
+          { valor: 'medio', rotulo: 'Última compra' },
           { valor: 'informado', rotulo: 'Preço informado' },
         ]}
         valor={precoTipo}
@@ -908,12 +922,12 @@ export default function DietaForm() {
       />
       {(() => {
         const kg = itensCalc.reduce((t, i) => t + i.kg_mn, 0);
-        const val = itensCalc.reduce((t, i) => t + i.kg_mn * (i.preco_kg_mn ?? 0), 0);
-        return kg > 0 ? <Text style={estilos.nota}>Preço médio do estoque hoje: {formatarMoeda(val / kg)} por kg da dieta (como vai no cocho). Atualiza sozinho a cada compra.</Text> : null;
+        const val = itensCalc.reduce((t, i) => t + i.kg_mn * ((i.alimento_id ? ultimas[i.alimento_id] : null) ?? i.preco_kg_mn ?? 0), 0);
+        return kg > 0 ? <Text style={estilos.nota}>Pela última compra de cada alimento: {formatarMoeda(val / kg)} por kg da dieta (como vai no cocho). Atualiza sozinho a cada compra.</Text> : null;
       })()}
       {precoTipo[0] === 'informado' && <CampoMoeda rotulo="Preço por kg da dieta (como vai no cocho)" valor={precoInf} aoMudar={setPrecoInf} erro={erros.precoInf} />}
       <Text style={estilos.nota}>
-        O estoque sempre baixa pelo preço médio. Na parceria, o parceiro paga a parte dele pelo preço escolhido aqui; a diferença vai para a Receita de Venda de Materiais e Insumos no acerto.
+        O estoque sempre baixa pelo preço médio. O parceiro paga a parte dele pelo preço escolhido aqui, no Contas a receber do mês; o que passar do custo vai para a Receita de Venda de Materiais e Insumos.
       </Text>
 
       {/* ----- 3. balanço, alertas e ficha ----- */}

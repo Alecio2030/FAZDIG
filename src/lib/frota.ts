@@ -1,4 +1,5 @@
 // Frota: veículos, tratores, máquinas e equipamentos. Abastecimento, manutenção, planos (km, horas e meses) e avisos.
+import { lerEstoqueOutras } from './estoqueOutras';
 import { consulta, supabase } from './supabase';
 import { formatarNumero, formatarQtd } from './formatos';
 import type { ItemLista } from '../componentes/SeletorLista';
@@ -237,7 +238,8 @@ export async function carregarProdutosEstoque(fazendaId: string, categorias: str
   ]);
   const saldo: Record<string, number> = {};
   for (const m of movs) saldo[m.insumo_id] = (saldo[m.insumo_id] ?? 0) + (m.tipo === 'saida' ? -Number(m.quantidade) : Number(m.quantidade));
-  return ins.map((i) => ({ id: i.id, titulo: i.nome, detalhe: `Estoque: ${formatarQtd(saldo[i.id] ?? 0, 2)} ${i.unidade ?? ''}` }));
+  const outras = await lerEstoqueOutras(fazendaId, ins.map((i) => i.id)); // V291: o que faltar sai de lá
+  return ins.map((i) => ({ id: i.id, titulo: i.nome, detalhe: `Estoque: ${formatarQtd(saldo[i.id] ?? 0, 2)} ${i.unidade ?? ''}${outras[i.id] ? ` · nas outras fazendas: ${formatarQtd(outras[i.id].saldo, 2)}` : ''}` }));
 }
 
 // ---------- fretes ----------

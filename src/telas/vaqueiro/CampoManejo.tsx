@@ -8,6 +8,7 @@ import Secao from '../../componentes/Secao';
 import { formatarNumero, lerNumero } from '../../lib/formatos';
 import { lancar, type AnimalCampo, type FotoLocal, type PacoteCampo } from '../../lib/campo';
 import { BuscaAnimal, FotosCampo, type PropsLancar } from './CampoAnimais';
+import { NOTAS_COCHO } from '../../lib/mapaTrato';
 import { cores, tam } from '../../tema';
 
 /** V186 – Modo Vaqueiro: Pesagem e Transferências (manga e lote). Funcionam sem sinal. */
@@ -289,7 +290,8 @@ const estilos = StyleSheet.create({
 });
 
 // ------------------------------------------------------------------ V187: trato do dia (dieta e leitura de cocho)
-const LEITURAS = ['Limpo (comeu tudo)', 'Pouca sobra', 'Muita sobra', 'Não comeu'];
+// V291: a mesma escala do Trato do dia; a leitura ajusta o trato dos dias seguintes
+const LEITURAS = NOTAS_COCHO.map((x) => x.rotulo);
 const hojeIso = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

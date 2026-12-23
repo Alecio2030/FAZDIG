@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -18,7 +18,8 @@ import { doBanco, hojeBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { limparBusca } from '../../lib/useBusca';
 import { imprimirTitulos } from '../../lib/imprimir';
-import { CAMPOS_TITULO, ROTULO_BAIXA, limitesMes, cabecalhoTitulo, nomeMes, saldoTitulo, somarMeses, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
+import { CAMPOS_TITULO, ROTULO_BAIXA, filtrarBancos, type FiltroBancos, limitesMes, cabecalhoTitulo, nomeMes, saldoTitulo, somarMeses, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
+import { lerTitulosAbertos } from '../../lib/titulosDados';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -42,11 +43,16 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   const [busca, setBusca] = useState('');
   const [achados, setAchados] = useState<Titulo[] | null>(null);
   const [relacao, setRelacao] = useState<Relacao | null>(null);
-  const [lista, setLista] = useState<any[] | null>(null);
+  const [listaLida, setLista] = useState<any[] | null>(null);
   const [mes, setMes] = useState(limitesMes(hojeBanco()).inicio);
   const [erro, setErro] = useState<string | null>(null);
   // V178: totais vencidos e a vencer no alto; V232: contas em aberto por período, por fornecedor/cliente ou por tipo.
-  const [abertos, setAbertos] = useState<Titulo[] | null>(null);
+  const [todosAbertos, setAbertos] = useState<Titulo[] | null>(null);
+  // V298: contas a pagar com os bancos, sem eles ou só eles (a busca por nome ou nº não filtra)
+  const [bancos, setBancos] = useState<string[]>(['com']);
+  const fb = (tipo === 'pagar' ? bancos[0] : 'com') as FiltroBancos;
+  const abertos = useMemo(() => (todosAbertos ? filtrarBancos(todosAbertos, fb) : null), [todosAbertos, fb]);
+  const sufixo = fb === 'com' ? '' : fb === 'sem' ? ' · sem os bancos' : ' · só os bancos';
   const termo = limparBusca(busca);
   // V272: a partir de 2 letras aparecem os fornecedores (ou clientes) com títulos; escolhido um, só os títulos dele.
   const [pessoaSel, setPessoaSel] = useState<{ id: string; nome: string } | null>(null);
@@ -57,7 +63,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       if (!fid) return;
       (async () => {
         try {
-          setAbertos(await consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).in('situacao', ['aberto', 'parcial']), und).order('data_vencimento').order('numero').limit(3000)));
+          setAbertos(await lerTitulosAbertos(tipo, und));
         } catch (e) {
           setErro(traduzirErro(e));
         }
@@ -127,14 +133,14 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       (async () => {
         try {
           if (relacao === 'abertos') {
-            setLista(await consulta<any[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).in('situacao', ['aberto', 'parcial']), und).order('data_vencimento').order('numero').limit(500)));
+            setLista(await lerTitulosAbertos(tipo, und));
           } else if (relacao === 'pagos') {
             const { inicio, fim } = limitesMes(mes);
             const bs = await consulta<any[]>(
               filtrarUnidade(
                 supabase
                   .from('baixas')
-                  .select('id, data, valor_pago, situacao, fazenda_id, banco:contas_bancarias ( nome ), lancamento:lancamentos ( id, numero, tipo, descricao, pessoa:pessoas ( nome ) )'),
+                  .select('id, data, valor_pago, situacao, fazenda_id, banco:contas_bancarias ( nome ), lancamento:lancamentos ( id, numero, tipo, descricao, financiamento_id, pessoa:pessoas ( nome, tipos ) )'),
                 und,
               )
                 .in('situacao', ['confirmada', 'pendente'])
@@ -177,6 +183,13 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
 
 
 
+  const lista = useMemo(() => {
+    if (!listaLida || fb === 'com') return listaLida;
+    if (relacao === 'abertos') return filtrarBancos(listaLida, fb);
+    if (relacao === 'pagos') return listaLida.filter((b) => filtrarBancos([um(b.lancamento) ?? {}], fb).length > 0);
+    return listaLida;
+  }, [listaLida, relacao, fb]);
+
   function corpo() {
     if (lista === null) return <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />;
     if (relacao === 'abertos') {
@@ -193,7 +206,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
             <Text style={estilos.resumoValor}>{formatarMoeda(lista.reduce((s, t) => s + saldoTitulo(t), 0))}</Text>
           </View>
           <Lista>{lista.map(linhaTitulo)}</Lista>
-          <Botao titulo="Imprimir esta relação" tipo="secundario" onPress={() => imprimirTitulos('Contas em aberto', lista, tipo)} />
+          <Botao titulo="Imprimir esta relação" tipo="secundario" onPress={() => imprimirTitulos(`Contas em aberto${sufixo}`, lista, tipo)} />
         </>
       );
     }
@@ -285,6 +298,9 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   return (
     <>
       <Escolha rotulo="De qual unidade" opcoes={opcoesFiltroUnidade(fazendas)} valor={unidade} aoMudar={setUnidade} />
+      {tipo === 'pagar' && !termo && relacao !== 'continuas' && relacao !== 'saldos' && (
+        <Escolha rotulo="Bancos" opcoes={[{ valor: 'com', rotulo: 'Com os bancos' }, { valor: 'sem', rotulo: 'Sem os bancos' }, { valor: 'so', rotulo: 'Só os bancos' }]} valor={bancos} aoMudar={setBancos} />
+      )}
       <Busca valor={busca} aoMudar={(t) => { setBusca(t); setPessoaSel(null); if (t) setRelacao(null); }} dica={tipo === 'receber' ? 'Cliente, nº do título, descrição ou documento' : 'Fornecedor, nº do título, descrição ou documento'} />
       {erro && <Aviso tipo="erro" texto={erro} />}
       {pessoaSel ? (
@@ -318,7 +334,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       ) : (
         <View style={{ gap: 10 }}>
           {quadroTotais()}
-          <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linhaTitulo} />
+          <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linhaTitulo} sufixo={sufixo} />
           <Secao titulo="Outras relações" />
           {RELACOES.map((r) => (
             <Botao key={r.valor} titulo={r.rotulo} tipo="secundario" onPress={() => setRelacao(r.valor)} />

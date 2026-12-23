@@ -4281,3 +4281,8 @@ Banco: nada a rodar nesta versão.
 - Compra, venda e título novo exigem fornecedor ou cliente.
 - Início: caixinhas das fazendas do mesmo tamanho no celular.
 - Banco: `V297-banco.sql`.
+
+## V298 · Títulos a pagar com ou sem os bancos
+- Contas a pagar › Consultar: escolha Com os bancos, Sem os bancos ou Só os bancos (totais, relações e impressões).
+- Corrigido: com mais de 1.000 títulos em aberto, a leitura parava em 1.000 e os totais podiam sair a menor (Contas a pagar e a receber, Autorizar e Fluxo de caixa).
+- Não tem mudança no banco.

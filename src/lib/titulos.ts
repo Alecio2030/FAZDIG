@@ -4,7 +4,7 @@ import { formatarMoeda } from './formatos';
 import { diasEntre } from './reproducao';
 
 export const CAMPOS_TITULO =
-  'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, sanidade_id, trato_cobranca_id, competencia, abertura, fazenda_id, financiamento_id, pessoa_id, pessoa:pessoas ( nome ), conta:plano_contas!lancamentos_conta_contabil_id_fkey ( nome )';
+  'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, sanidade_id, trato_cobranca_id, competencia, abertura, fazenda_id, financiamento_id, pessoa_id, pessoa:pessoas ( nome, tipos ), conta:plano_contas!lancamentos_conta_contabil_id_fkey ( nome )';
 
 export type Titulo = {
   id: string;
@@ -50,6 +50,11 @@ export type Titulo = {
 
 export const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 export const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** V298: dívida com banco: parcela de financiamento ou credor cadastrado como Banco. */
+export const tituloDeBanco = (t: { financiamento_id?: string | null; pessoa?: any }) => !!t.financiamento_id || ((um(t.pessoa)?.tipos ?? []) as string[]).includes('banco');
+export type FiltroBancos = 'com' | 'sem' | 'so';
+export const filtrarBancos = <T extends { financiamento_id?: string | null; pessoa?: any }>(l: T[], f: FiltroBancos) => (f === 'com' ? l : l.filter((t) => tituloDeBanco(t) === (f === 'so')));
 
 /** O que falta pagar do título. */
 export const saldoTitulo = (t: { valor: any; valor_pago: any }) => r2(Number(t.valor) - Number(t.valor_pago ?? 0));

@@ -17,6 +17,7 @@ import { perguntar } from '../../lib/perguntar';
 import { somarDias } from '../../lib/reproducao';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { CAMPOS_TITULO, cabecalhoTitulo, saldoTitulo, type Titulo } from '../../lib/titulos';
+import { lerTitulosAbertos } from '../../lib/titulosDados';
 import { TODAS, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade } from '../../lib/unidades';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -45,7 +46,7 @@ export default function AutorizarTitulos({ aoMudar }: { aoMudar?: () => void }) 
     try {
       const [a, ts] = await Promise.all([
         buscarAutorizacao(),
-        consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', 'pagar').in('situacao', ['aberto', 'parcial']), und).order('data_vencimento').order('numero').limit(3000)),
+        lerTitulosAbertos('pagar', und),
       ]);
       setAut(a);
       setAbertos(ts);

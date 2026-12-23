@@ -25,7 +25,7 @@ type Grupo = { chave: string; nome: string; detalhe: string; titulos: Titulo[]; 
  *  - por fornecedor (ou cliente): todos com o total em aberto, o maior primeiro; tocando, abre os títulos dele,
  *  - por tipo: pela natureza da despesa (ou receita), com a origem (compra, financiamento...) em cada título.
  */
-export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0 }: { abertos: Titulo[] | null; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode; /** V293: o período abre de hoje até tantos dias */ dias?: number }) {
+export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0, sufixo = '' }: { abertos: Titulo[] | null; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode; /** V293: o período abre de hoje até tantos dias */ dias?: number; /** V298: filtro usado, para o título da impressão */ sufixo?: string }) {
   const ateInicial = doBanco(somarDias(hojeBanco(), dias));
   const receber = tipo === 'receber';
   const [modo, setModo] = useState<string[]>(['periodo']);
@@ -112,7 +112,7 @@ export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0 }: { a
             ) : (
               <>
                 <Lista>{lst.map(linha)}</Lista>
-                <Botao titulo="Imprimir esta relação" tipo="secundario" onPress={() => imprimirTitulos(titulo, lst, tipo)} />
+                <Botao titulo="Imprimir esta relação" tipo="secundario" onPress={() => imprimirTitulos(`${titulo}${sufixo}`, lst, tipo)} />
               </>
             )}
           </>
@@ -203,7 +203,7 @@ export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0 }: { a
           tipo="secundario"
           onPress={() =>
             imprimirTitulos(
-              `Contas em aberto ${m === 'pessoa' ? (receber ? 'por cliente' : 'por fornecedor') : 'por tipo'}`,
+              `Contas em aberto ${m === 'pessoa' ? (receber ? 'por cliente' : 'por fornecedor') : 'por tipo'}${sufixo}`,
               visiveis.flatMap((g) => g.titulos),
               tipo,
               textoPeriodo(),

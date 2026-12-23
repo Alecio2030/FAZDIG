@@ -19,6 +19,7 @@ import { somarDias } from '../../lib/reproducao';
 import { limparBusca } from '../../lib/useBusca';
 import { imprimirTitulos } from '../../lib/imprimir';
 import { CAMPOS_TITULO, cabecalhoTitulo, saldoTitulo, textosTitulo, type TipoTitulo, type Titulo } from '../../lib/titulos';
+import { lerTitulosAbertos } from '../../lib/titulosDados';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -46,7 +47,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
       (async () => {
         try {
           const [ts, a] = await Promise.all([
-            consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).in('situacao', ['aberto', 'parcial']), und).order('data_vencimento').order('numero').limit(3000)),
+            lerTitulosAbertos(tipo, und),
             tipo === 'pagar' ? buscarAutorizacao() : null,
           ]);
           setAbertos(ts);

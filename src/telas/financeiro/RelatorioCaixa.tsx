@@ -206,13 +206,24 @@ function Fluxo() {
     setTitulos(null);
     (async () => {
       try {
-        const q = supabase
-          .from('lancamentos')
-          .select('id, numero, tipo, descricao, valor, valor_pago, data_vencimento, previsto, fazenda_id, pessoa:pessoas ( nome )')
-          .in('situacao', ['aberto', 'parcial'])
-          .order('data_vencimento')
-          .limit(5000);
-        const [ts, saldos] = await Promise.all([consulta<any[]>(q), consulta<any[]>(supabase.rpc('saldos_painel'))]);
+        // V298: em partes, porque o servidor entrega no máximo 1.000 linhas por vez
+        const ler = async () => {
+          const l: any[] = [];
+          for (let de = 0; ; de += 1000) {
+            const x = await consulta<any[]>(
+              supabase
+                .from('lancamentos')
+                .select('id, numero, tipo, descricao, valor, valor_pago, data_vencimento, previsto, fazenda_id, pessoa:pessoas ( nome )')
+                .in('situacao', ['aberto', 'parcial'])
+                .order('data_vencimento')
+                .order('id')
+                .range(de, de + 999),
+            );
+            l.push(...x);
+            if (x.length < 1000) return l;
+          }
+        };
+        const [ts, saldos] = await Promise.all([ler(), consulta<any[]>(supabase.rpc('saldos_painel'))]);
         setSaldoHoje(r2(saldos.reduce((t, c) => t + Number(c.saldo), 0)));
         setTitulos(ts);
       } catch (e) {

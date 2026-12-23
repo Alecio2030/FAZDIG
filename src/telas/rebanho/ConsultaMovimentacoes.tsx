@@ -61,7 +61,7 @@ export default function ConsultaMovimentacoes() {
         'id, data, tipo, documento, observacoes, created_at,' +
           ' origem:lotes!movimentacoes_lote_origem_id_fkey ( numero, descricao ), destino:lotes!movimentacoes_lote_destino_id_fkey ( numero, descricao ),' +
           ' manga_origem:areas!movimentacoes_manga_origem_id_fkey ( nome ), manga_destino:areas!movimentacoes_manga_destino_id_fkey ( nome ),' +
-          ' pessoa:pessoas ( nome ), pesagem:pesagens ( numero ), itens:movimentacao_itens ( count )',
+          ' pessoa:pessoas ( nome ), pesagem:pesagens ( numero ), itens:movimentacao_itens ( quantidade )',
       )
       .eq('fazenda_id', fid)
       .gte('data', deIso)
@@ -86,7 +86,7 @@ export default function ConsultaMovimentacoes() {
   function descrever(m: any): (string | null)[] {
     const o = um(m.origem);
     const d = um(m.destino);
-    const n = um(m.itens)?.count ?? 0;
+    const n = ((m.itens as any[]) ?? []).reduce((s, i) => s + Number(i.quantidade ?? 1), 0);
     const cab = `${formatarNumero(n)} cab.`;
     const lo = o ? codigoLote(o.numero, sigla) : '';
     const ld = d ? codigoLote(d.numero, sigla) : '';

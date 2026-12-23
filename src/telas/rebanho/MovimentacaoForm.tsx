@@ -512,6 +512,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
     const pesoNum = peso.trim() ? lerNumero(peso) : null;
     const lido = lerNascimento(nasc, baseIso);
 
+    if (tipo === 'compra' && !pessoaId) e.pessoa = 'Informe o vendedor (fornecedor).'; // V297
     if (!dataValida(data)) e.data = 'Data inválida.';
     else if (baseIso > hojeBanco()) e.data = 'A data não pode ser futura.';
     if (peso.trim() && (pesoNum === null || pesoNum <= 0)) e.peso = 'Peso inválido. Ex.: 1.250,5';

@@ -35,8 +35,16 @@ export async function eventosDaFemea(animalId: string) {
 export async function eventosDaFazenda(fazendaId: string, desde?: string) {
   let q = supabase.from('repro_eventos').select(SELECT_EVENTO).eq('fazenda_id', fazendaId).order('data');
   if (desde) q = q.gte('data', desde);
-  const d = await consulta<any[]>(q.limit(20000));
-  return d.map(paraEvento);
+  // V297: a fêmea transferida traz o histórico: eventos lançados na fazenda anterior
+  let v = supabase
+    .from('repro_eventos')
+    .select(`${SELECT_EVENTO}, dona:animais!repro_eventos_animal_id_fkey!inner ( fazenda_id )`)
+    .neq('fazenda_id', fazendaId)
+    .eq('dona.fazenda_id', fazendaId)
+    .order('data');
+  if (desde) v = v.gte('data', desde);
+  const [d, vindos] = await Promise.all([consulta<any[]>(q.limit(20000)), consulta<any[]>(v.limit(20000))]);
+  return [...d, ...vindos].sort((a, b) => String(a.data).localeCompare(String(b.data))).map(paraEvento);
 }
 
 /** Pai, mãe e avôs (quando estão no cadastro) para conferir parentesco. */

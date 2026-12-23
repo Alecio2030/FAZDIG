@@ -190,7 +190,7 @@ export default function DespesasClassificar() {
         // a pagar com CNPJ/CPF válido: acha ou cadastra o fornecedor; a receber: só procura pelo nome
         const f = await fornecedorPeloDocumento(nome, tipo === 'pagar' ? x.favorecido?.cnpj_cpf : null).catch(() => ({ id: null, aviso: null }));
         pessoaId = f.id;
-        if (!f.id && nome) avisos.push(`${tipo === 'pagar' ? 'fornecedor' : 'quem pagou'} não cadastrado (${nome}): escolha ou cadastre, se quiser`);
+        if (!f.id && nome) avisos.push(`${tipo === 'pagar' ? 'fornecedor' : 'quem pagou'} não cadastrado (${nome}): escolha ou cadastre`);
         else if (f.aviso && /novo/.test(f.aviso)) avisos.push(f.aviso);
       }
       const ref = typeof x.referente === 'string' ? x.referente.trim() : '';
@@ -228,6 +228,7 @@ export default function DespesasClassificar() {
     const valor = lerNumero(it.valor) ?? 0;
     let msg: string | null = null;
     if (valor <= 0) msg = 'Informe o valor.';
+    else if (!it.pessoaId) msg = it.tipo === 'pagar' ? 'Informe o fornecedor (escolha ou cadastre pelo nome).' : 'Informe o cliente (escolha ou cadastre pelo nome).'; // V297
     else if (!dataValida(it.data)) msg = 'Data inválida.';
     else if ((paraBanco(it.data) ?? '') > hojeBanco()) msg = 'A data não pode ser futura.';
     else if (it.pago && !it.bancoId) msg = it.tipo === 'pagar' ? 'Já pago: escolha o caixa ou o banco de onde saiu o dinheiro.' : 'Já recebido: escolha o caixa ou o banco em que o dinheiro entrou.';
@@ -530,7 +531,7 @@ function CartaoLancamento({
         multiline
       />
       <CampoPessoaBusca
-        rotulo={it.tipo === 'pagar' ? 'Fornecedor' : 'Cliente (quem pagou)'}
+        rotulo={it.tipo === 'pagar' ? 'Fornecedor *' : 'Cliente (quem pagou) *'}
         valorId={it.pessoaId}
         aoMudar={(id) => mudar((x) => ({ ...x, pessoaId: id }))}
         tipoNovo={it.tipo === 'pagar' ? 'fornecedor' : 'cliente'}

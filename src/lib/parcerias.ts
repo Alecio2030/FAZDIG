@@ -37,6 +37,10 @@ export type ResumoParceria = {
   /** V288 */
   contratoNumero: string | null;
   contratoSituacao: 'emitido' | 'enviado' | 'confirmado' | null;
+  /** V297: fazenda onde o gado entrou, quando a parceria mudou de fazenda (só informação) */
+  fazendaEntradaId: string | null;
+  /** V297: fazenda dona da parceria (diferente da atual quando só parte do gado veio para cá) */
+  fazendaId: string;
   itens: ItemEntradaParceria[];
   sexos: string;
   idades: string;
@@ -107,10 +111,21 @@ export function textoCondicoes(p: any): string {
 
 /** Lê as parcerias (de uma fazenda, ou só uma pelo id) com o que entrou em cada item. */
 export async function lerParcerias(fid: string, filtro: { id?: string; situacao?: 'aberta' | 'encerrada' } = {}): Promise<ResumoParceria[]> {
+  // V297: também as parcerias de outra fazenda com gado transferido para cá (o acerto é na fazenda da saída)
+  const vieram = await consulta<any[]>(
+    supabase
+      .from('movimentacoes')
+      .select('parceria_id, itens:movimentacao_itens!inner ( animal:animais!inner ( fazenda_id ) )')
+      .eq('tipo', 'entrada_parceria')
+      .not('parceria_id', 'is', null)
+      .neq('fazenda_id', fid)
+      .eq('itens.animal.fazenda_id', fid),
+  );
+  const outras = [...new Set(vieram.map((m) => m.parceria_id as string))];
   let q = supabase
     .from('parcerias')
     .select('*, pessoa:pessoas ( nome ), venda:vendas ( numero ), contratos:parceria_contratos ( situacao )') // V213: com os % da dieta e a identificação individual
-    .eq('fazenda_id', fid)
+    .or(outras.length ? `fazenda_id.eq.${fid},id.in.(${outras.join(',')})` : `fazenda_id.eq.${fid}`)
     .order('numero', { ascending: false })
     .limit(200);
   if (filtro.id) q = q.eq('id', filtro.id);
@@ -175,6 +190,8 @@ export async function lerParcerias(fid: string, filtro: { id?: string; situacao?
       pesoKg: p.peso_entrada_kg != null ? Number(p.peso_entrada_kg) : null,
       condicoes: textoCondicoes(p),
       vendaNumero: um<any>(p.venda)?.numero ?? null,
+      fazendaId: p.fazenda_id,
+      fazendaEntradaId: p.fazenda_entrada_id ?? null,
       contratoNumero: p.contrato_numero ?? null,
       contratoSituacao: ((p.contratos ?? []) as any[]).find((c) => c.situacao !== 'substituido')?.situacao ?? null,
       itens,

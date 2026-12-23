@@ -47,7 +47,11 @@ export async function lerDadosContrato(parceriaId: string): Promise<DadosParceri
       .or(`parceria_id.eq.${parceriaId}${p.mov_entrada_id ? `,id.eq.${p.mov_entrada_id}` : ''}`),
   );
   const pes = um<any>(p.pessoa);
-  const faz = um<any>(p.fazenda);
+  let faz = um<any>(p.fazenda);
+  // V297: a parceria pode ter mudado de fazenda com o gado; o contrato continua o da fazenda onde ele entrou (sem aditivo)
+  if (p.fazenda_entrada_id && p.fazenda_entrada_id !== p.fazenda_id) {
+    faz = (await consulta<any[]>(supabase.from('fazendas').select('*').eq('id', p.fazenda_entrada_id)))[0] ?? faz;
+  }
   const animais = movs.flatMap((m) => {
     const its = (m.itens ?? []) as any[];
     // sem peso individual, o sistema guarda a média do item em todos

@@ -449,6 +449,10 @@ function LinhaPendente({ l, aberta, aoAbrir, sistema, fazendas, rodar }: { l: Li
         setSalvando(false);
         return Alert.alert('Falta', `Escolha o que é ${entrada ? 'esta receita' : 'esta despesa'}.`);
       }
+      if (!pessoaId) {
+        setSalvando(false); // V297
+        return Alert.alert('Falta', entrada ? 'Informe o cliente (quem pagou).' : 'Informe o fornecedor (para quem foi). Tarifa e juros do banco: o fornecedor é o próprio banco.');
+      }
       if (particular && !centroId) {
         setSalvando(false);
         return Alert.alert('Falta', 'Diga de qual sócio é.');
@@ -504,7 +508,7 @@ function LinhaPendente({ l, aberta, aoAbrir, sistema, fazendas, rodar }: { l: Li
                 permitirLimpar={!particular}
                 vazio={particular ? 'Nenhum sócio neste Particular. Cadastre em Mais › Fazendas e Particular.' : 'Nenhum centro de custo nesta unidade.'}
               />
-              <CampoPessoaBusca rotulo={entrada ? 'Quem pagou (opcional)' : 'Para quem (opcional)'} valorId={pessoaId} aoMudar={setPessoaId} tipoNovo={entrada ? 'cliente' : 'fornecedor'} />
+              <CampoPessoaBusca rotulo={entrada ? 'Quem pagou (cliente) *' : 'Para quem (fornecedor) *'} valorId={pessoaId} aoMudar={setPessoaId} tipoNovo={entrada ? 'cliente' : 'fornecedor'} />
               <Campo rotulo="Descrição" value={descricao} onChangeText={setDescricao} autoCapitalize="sentences" />
               <Text style={estilos.nota}>Cria o título já {entrada ? 'recebido' : 'pago'} nesta conta, na data e no valor do banco.</Text>
             </>

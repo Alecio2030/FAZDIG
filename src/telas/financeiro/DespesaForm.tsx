@@ -417,6 +417,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     setAviso(null);
     const e: Record<string, string> = {};
     if (!data || !dataValida(data)) e.data = 'Informe a data da despesa.';
+    if (!pessoaId) e.pessoa = 'Informe o fornecedor (de quem é a despesa).'; // V297
     if (!tipoDesp) e.tipo = 'Escolha o que é esta despesa.';
     if (total <= 0) e.valor = 'Informe o valor.';
     if (particular && !rateio.length) e.rateio = 'Diga de qual sócio é esta despesa (toque em "+ De qual sócio").';
@@ -570,7 +571,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
         </Text>
       )}
 
-      <CampoPessoaBusca rotulo="De quem (fornecedor)" valorId={pessoaId} aoMudar={(v) => escolherFornecedor(v)} tipoNovo="fornecedor" />
+      <CampoPessoaBusca rotulo="De quem (fornecedor) *" valorId={pessoaId} aoMudar={(v) => escolherFornecedor(v)} tipoNovo="fornecedor" erro={erros.pessoa} />
       {sugestao && <Text style={estilos.sugestao}>{sugestao}</Text>}
       <SeletorLista rotulo="O que é *" valorId={tipoDesp} aoMudar={setTipoDesp} carregar={listaTiposDespesa} erro={erros.tipo} dicaBusca="Ex.: energia, seguro, manutenção" vazio="Nenhum tipo de despesa cadastrado." />
       <Campo rotulo="Detalhe (opcional)" value={descricao} onChangeText={setDescricao} autoCapitalize="sentences" placeholder="Ex.: Conta de luz do poço, troca de pneu do trator" />

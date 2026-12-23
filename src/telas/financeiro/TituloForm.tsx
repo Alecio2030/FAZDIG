@@ -419,6 +419,7 @@ export default function TituloForm() {
     setErro(null);
     setAviso(null);
     const e: Record<string, string> = {};
+    if (!travado && !pessoaId) e.pessoa = tipo === 'receber' ? 'Informe o cliente (quem paga).' : 'Informe o fornecedor.'; // V297
     if (!descricao.trim()) e.descricao = 'Informe a descrição (o que é a conta).';
     if (!dataValida(emissao)) e.emissao = 'Informe a data de emissão.';
     if (total <= 0) e.valor = 'Informe o valor.';
@@ -681,7 +682,7 @@ export default function TituloForm() {
               setUnidade(v[0]);
             }}
           />
-          <CampoPessoaBusca rotulo={tx.pessoa} valorId={pessoaId} aoMudar={setPessoaId} tipoNovo={tx.tipoPessoa} />
+          <CampoPessoaBusca rotulo={`${tx.pessoa} *`} valorId={pessoaId} aoMudar={setPessoaId} tipoNovo={tx.tipoPessoa} erro={erros.pessoa} />
           <Campo rotulo="Descrição *" value={descricao} onChangeText={setDescricao} autoCapitalize="sentences" placeholder={tx.receber ? 'Ex.: Arrendamento de pasto, serviço de trator' : 'Ex.: Energia do poço, mão de obra da colheita'} erro={erros.descricao} />
           <Campo rotulo="Nº do documento" value={documento} onChangeText={setDocumento} autoCapitalize="characters" />
         </>

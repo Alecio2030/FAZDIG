@@ -53,7 +53,7 @@ export default function MovimentacaoDetalhe() {
         .select(
           '*, origem:lotes!movimentacoes_lote_origem_id_fkey ( numero, descricao ), destino:lotes!movimentacoes_lote_destino_id_fkey ( numero, descricao ),' +
             ' manga_origem:areas!movimentacoes_manga_origem_id_fkey ( nome ), manga_destino:areas!movimentacoes_manga_destino_id_fkey ( nome ),' +
-            ' pessoa:pessoas ( nome ), pesagem:pesagens ( id, numero ), compra:compras ( id, numero, valor_total ), venda:vendas ( id, numero, valor_total ), itens:movimentacao_itens ( id, peso_kg, animal:animais ( id, numero_interno, brinco, nome, categoria, situacao ) )',
+            ' pessoa:pessoas ( nome ), pesagem:pesagens ( id, numero ), compra:compras ( id, numero, valor_total ), venda:vendas ( id, numero, valor_total ), itens:movimentacao_itens ( id, quantidade, peso_kg, animal:animais ( id, numero_interno, brinco, nome, categoria, situacao ) )',
         )
         .eq('id', params.id)
         .single(),
@@ -156,7 +156,7 @@ export default function MovimentacaoDetalhe() {
     ['Lote de origem', o ? codigoLote(o.numero, sigla) + (o.descricao ? ` – ${o.descricao}` : '') : null],
     ['Lote de destino', d ? codigoLote(d.numero, sigla) + (d.descricao ? ` – ${d.descricao}` : '') : null],
     ['Manga', m.tipo === 'transferencia_manga' ? `${um(m.manga_origem)?.nome ?? 'sem manga'} → ${um(m.manga_destino)?.nome ?? ''}` : null],
-    ['Cabeças', itens.length ? formatarNumero(itens.length) : null],
+    ['Cabeças', itens.length ? formatarNumero(itens.reduce((s: number, i: any) => s + Number(i.quantidade ?? 1), 0)) : null],
     ['Peso total', pesoTotal > 0 ? `${formatarNumero(pesoTotal, 2)} kg (média ${formatarNumero(pesoTotal / itens.length, 1)} kg)` : null],
     ['Pesagem', um(m.pesagem) ? `nº ${um(m.pesagem).numero}` : null],
     ['Pessoa', um(m.pessoa)?.nome ?? null],
@@ -199,7 +199,7 @@ export default function MovimentacaoDetalhe() {
             {itens.slice(0, MOSTRAR).map((i: any) => (
               <Linha
                 key={i.id}
-                titulo={[identAnimal(i.animal ?? {}), i.animal?.nome].filter(Boolean).join('  ')}
+                titulo={i.animal ? [identAnimal(i.animal), i.animal.nome].filter(Boolean).join('  ') : `${formatarNumero(Number(i.quantidade ?? 1))} cab. (sem cadastro individual)`}
                 linhas={[i.animal?.categoria, i.peso_kg ? `${formatarNumero(i.peso_kg, 1)} kg` : null]}
                 onPress={() => i.animal && navegacao.navigate('AnimalForm', { id: i.animal.id })}
               />

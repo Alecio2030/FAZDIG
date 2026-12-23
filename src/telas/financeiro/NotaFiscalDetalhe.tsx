@@ -14,7 +14,7 @@ import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
 type Nota = {
-  id: string; venda_id: string | null; /** V237: nota sem venda */ avulsa?: boolean | null; numero: number; serie: number; ambiente: number; chave: string | null; situacao: SituacaoNota;
+  id: string; venda_id: string | null; /** V237: nota sem venda */ avulsa?: boolean | null; /** V297 */ transferencia?: string | null; numero: number; serie: number; ambiente: number; chave: string | null; situacao: SituacaoNota;
   cstat: string | null; motivo: string | null; protocolo: string | null; autorizada_em: string | null; valor: number | null;
   dest_nome: string | null; dest_doc: string | null; cancelada_em: string | null; motivo_cancelamento: string | null; created_at: string;
 };
@@ -44,7 +44,7 @@ export default function NotaFiscalDetalhe() {
         await consulta<Nota>(
           supabase
             .from('nfe_notas')
-            .select('id, venda_id, avulsa:dados->avulsa, numero, serie, ambiente, chave, situacao, cstat, motivo, protocolo, autorizada_em, valor, dest_nome, dest_doc, cancelada_em, motivo_cancelamento, created_at')
+            .select('id, venda_id, avulsa:dados->avulsa, transferencia:dados->conferencia->>transferencia_id, numero, serie, ambiente, chave, situacao, cstat, motivo, protocolo, autorizada_em, valor, dest_nome, dest_doc, cancelada_em, motivo_cancelamento, created_at')
             .eq('id', params.id)
             .single(),
         ),
@@ -107,7 +107,7 @@ export default function NotaFiscalDetalhe() {
     if ('erro' in r && r.erro) return setErro(r.erro);
     setCancelando(false);
     setMotivo('');
-    setAviso('Nota cancelada na Sefaz. A venda continua lançada: se a venda também não valeu, exclua a venda.');
+    setAviso(n?.transferencia ? 'Nota cancelada na Sefaz. A transferência continua lançada, sem NF: se ela também não valeu, desfaça em Mais › Transferências.' : 'Nota cancelada na Sefaz. A venda continua lançada: se a venda também não valeu, exclua a venda.');
     carregar();
   }
 

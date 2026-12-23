@@ -24,7 +24,8 @@ import { cores, tam } from '../../tema';
 export default function ParceriaDetalhe() {
   const navegacao = useNavigation<NavPilha>();
   const { params } = useRoute<RouteProp<PilhaParams, 'ParceriaDetalhe'>>();
-  const { fazendaAtiva } = useSessao();
+  const { fazendaAtiva, fazendas } = useSessao();
+  const nomeFaz = (id: string | null) => fazendas.find((f) => f.id === id)?.nome ?? 'outra fazenda';
   const fid = fazendaAtiva?.id;
   const { sigla } = useSigla(fid);
   const [p, setP] = useState<ResumoParceria | null>(null);
@@ -92,6 +93,9 @@ export default function ParceriaDetalhe() {
         <Dado rotulo="Contrato" valor={`${p.contratoNumero ? `nº ${p.contratoNumero}: ` : ''}${p.contratoSituacao ? SITUACAO_CONTRATO[p.contratoSituacao] : 'ainda não feito'}`} />
         <Botao titulo={p.contratoSituacao ? 'Abrir o contrato' : 'Fazer o contrato'} tipo="secundario" onPress={() => navegacao.navigate('ContratoParceria', { id: p.id })} />
         <Dado rotulo="Data da entrada" valor={doBanco(p.dataEntrada)} />
+        {/* V297: a parceria vai com o gado transferido; a fazenda de entrada fica só como informação */}
+        {p.fazendaEntradaId ? <Dado rotulo="Entrou pela fazenda" valor={nomeFaz(p.fazendaEntradaId)} /> : null}
+        {p.fazendaId !== fid ? <Dado rotulo="Aberta na fazenda" valor={`${nomeFaz(p.fazendaId)} (parte do gado veio para esta; o acerto é na fazenda da saída)`} /> : null}
         <Dado rotulo="Quantidade" valor={`${formatarNumero(p.cabecas)} cab.${abertas != null && p.situacao === 'aberta' ? ` · ${formatarNumero(abertas)} em aberto` : ''}`} />
         <Dado rotulo="Sexo" valor={p.sexos} />
         {/* V209: peso bruto e médio de entrada por sexo */}

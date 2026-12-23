@@ -78,7 +78,7 @@ export default function NotaFiscalAvulsa() {
   const { params } = useRoute<RouteProp<PilhaParams, 'NotaFiscalAvulsa'>>();
   const { fazendaAtiva, fazendas } = useSessao();
   const fid = fazendaAtiva?.id;
-  const [carregando, setCarregando] = useState(!!params?.notaId);
+  const [carregando, setCarregando] = useState(!!params?.notaId || !!params?.transferenciaId);
   const [erro, setErro] = useState<string | null>(null);
   const [ultimoErro, setUltimoErro] = useState<string | null>(null);
   const [ambiente, setAmbiente] = useState<number>(2);
@@ -90,7 +90,11 @@ export default function NotaFiscalAvulsa() {
   const manterConferido = useRef(false);
   const rascunho = useRef(`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
 
-  const [operacao, setOperacao] = useState('transferencia');
+  const [operacao, setOperacao] = useState(params?.transferenciaId ? 'transferencia' : 'remessa_apascentamento');
+  // V297: NF-e de uma transferência lançada: autorizada, o nº entra sozinho nela (gatilho nfe_na_transferencia)
+  const [transfId, setTransfId] = useState<string | null>(params?.transferenciaId ?? null);
+  const [numTransf, setNumTransf] = useState<number | null>(null);
+  const [bem, setBem] = useState(false);
   const [grupo, setGrupo] = useState('bovinos');
   const [natureza, setNatureza] = useState('');
   const [destFazenda, setDestFazenda] = useState<string | null>(null);
@@ -150,6 +154,7 @@ export default function NotaFiscalAvulsa() {
       if (c.rascunho) rascunho.current = c.rascunho;
       manterConferido.current = true;
       setInfoPronta(true);
+      setTransfId(c.transferencia_id ?? null);
       setOperacao(c.operacao);
       setGrupo(c.grupo);
       setNatureza(c.natureza ?? '');
@@ -172,6 +177,64 @@ export default function NotaFiscalAvulsa() {
       setInfo(c.info_complementar ?? '');
     })();
   }, [params?.notaId, navegacao]);
+
+  // V297: já vem com o que foi transferido, pelo custo do estoque ou pelo valor contábil do bem
+  useEffect(() => {
+    if (!params?.transferenciaId) return;
+    (async () => {
+      try {
+        const x = await consulta<any>(
+          supabase
+            .from('transferencias')
+            .select('*, itens:transferencia_itens ( quantidade, valor, insumo:insumos ( nome, codigo, ncm, unidade ) ), gado:transferencia_gado ( ordem, quantidade, sexo, faixa_de, brincos, raca:racas ( nome ) ), bem:imobilizados ( nome, codigo_patrimonial )')
+            .eq('id', params.transferenciaId!)
+            .single(),
+        );
+        const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
+        setNumTransf(x.numero);
+        setDestFazenda(x.para_fazenda_id);
+        rascunho.current = `transf-${x.id}`;
+        const vazio = { ncm: '', cfop: '', cst_icms: '41', aliquota: '', reducao: '', cst_pis: '49', cst_cofins: '49', info: '', sexo: '' as const, faixa: '', buscando: false };
+        if (x.tipo === 'gado') {
+          setGrupo('bovinos');
+          const l = [...(x.gado as any[])].sort((a, b) => a.ordem - b.ordem);
+          const cab = l.reduce((s, g) => s + g.quantidade, 0);
+          let resto = Math.round(Number(x.valor ?? 0) * 100);
+          setItens(
+            l.map((g, i) => {
+              const sexo = String(g.sexo).trim() as 'M' | 'F';
+              const v = i === l.length - 1 ? resto : Math.round((Number(x.valor ?? 0) * 100 * g.quantidade) / cab);
+              resto -= v;
+              return {
+                ...vazio, codigo: `BOV-${sexo}${g.faixa_de}`, unidade: 'CAB', quantidade: String(g.quantidade), valor: v > 0 ? moedaParaCampo(v / 100) : '', sexo, faixa: String(g.faixa_de),
+                descricao: `Bovinos ${sexo === 'M' ? 'machos' : 'fêmeas'} de ${rotuloFaixa(sexo, String(g.faixa_de))}, ${um(g.raca)?.nome ?? ''}`.slice(0, 120),
+                info: g.brincos ? `Identificação: ${g.brincos}`.slice(0, 480) : '',
+              };
+            }),
+          );
+          const gs = ((x.gtas as any[]) ?? []).filter((g) => g.numero);
+          if (gs.length === 1) setGta({ numero: gs[0].numero, serie: gs[0].serie ?? '', uf: gs[0].uf ?? '' });
+          else if (gs.length) setGta({ numero: gs.map((g, i) => `${i ? 'nº ' : ''}${g.numero}${g.serie ? ` série ${g.serie}` : ''}${g.uf ? `/${g.uf}` : ''}`).join('; '), serie: '', uf: '' });
+        } else if (x.tipo === 'estoque') {
+          setGrupo('insumos');
+          setItens(
+            (x.itens as any[]).map((i) => {
+              const p = um(i.insumo) ?? {};
+              return { ...vazio, codigo: p.codigo ? String(p.codigo) : '', descricao: p.nome ?? '', ncm: somenteDigitos(p.ncm ?? '') || palpiteNcm(p.nome ?? ''), unidade: String(p.unidade ?? 'UN').toUpperCase().slice(0, 6), quantidade: numeroParaCampo(i.quantidade), valor: Number(i.valor) > 0 ? moedaParaCampo(i.valor) : '' };
+            }),
+          );
+        } else {
+          const b = um(x.bem) ?? {};
+          setGrupo('outros');
+          setBem(true);
+          setItens([{ ...vazio, codigo: b.codigo_patrimonial ?? '', descricao: String(b.nome ?? '').slice(0, 120), ncm: palpiteNcm(b.nome ?? ''), unidade: 'UN', quantidade: '1', valor: Number(x.valor) > 0 ? moedaParaCampo(x.valor) : '' }]);
+        }
+      } catch (e: any) {
+        setErro(String(e?.message ?? e));
+      }
+      setCarregando(false);
+    })();
+  }, [params?.transferenciaId]);
 
   // transferência: o destinatário é outra fazenda do Grupo (dados fiscais do cadastro dela)
   useEffect(() => {
@@ -243,12 +306,13 @@ export default function NotaFiscalAvulsa() {
         manterConferido.current = false;
         return;
       }
-      setNatureza(g.natureza);
+      // bem do imobilizado: CFOP 5552/6552 (transferência de bem do ativo), e não o de mercadoria
+      setNatureza(bem ? 'Transferência de bem do ativo imobilizado' : g.natureza);
       // os itens já lançados passam para a regra nova (o NCM só se estiver vazio)
-      setItens((l) => l.map((it) => ({ ...it, ...tributos(g), ncm: it.ncm || g.ncm })));
+      setItens((l) => l.map((it) => ({ ...it, ...tributos(g), ...(bem ? { cfop: `${String(g.cfop ?? '5').slice(0, 1)}552` } : {}), ncm: it.ncm || (bem ? '' : g.ncm) })));
     }, 500);
     return () => clearTimeout(h);
-  }, [fid, operacao, grupo, dest.uf, docDig, dest.ie, carregando]);
+  }, [fid, operacao, grupo, dest.uf, docDig, dest.ie, carregando, bem]);
 
   const tributos = (g: Regra | null) => ({
     cfop: g?.cfop ?? '', cst_icms: g?.cst_icms ?? (crt === 1 ? '400' : '41'), aliquota: numeroParaCampo(g?.aliquota_icms ?? ''), reducao: numeroParaCampo(g?.reducao_bc ?? ''),
@@ -288,11 +352,13 @@ export default function NotaFiscalAvulsa() {
     setErro(null);
     if (!fid) return setErro('Abra o sistema numa fazenda.');
     if (!itens.length) return setErro('Inclua pelo menos um produto.');
-    if (operacao === 'transferencia' && !destFazenda && !notaId) return setErro('Escolha a fazenda de destino.');
+    if (operacao === 'transferencia' && !transfId) return setErro('A transferência é lançada em Mais › Transferências, e a nota sai de lá já preenchida.');
+    if (valores.some((v) => !(v > 0))) return setErro('Informe o valor de cada item (o custo saiu zerado: o estoque está sem custo informado).');
     if (gado && ambiente === 1 && !gta.numero.trim()) return setErro('Informe o número da GTA: a nota do gado sai com a GTA.');
     const chaves = refs.split(/[^0-9]+/).filter((x) => x.length > 0);
     const textoInfo = infoPronta ? info.trim() : [obsRegra, sanitaria, info.trim()].filter(Boolean).join(' ');
     const nota = {
+      transferencia_id: transfId,
       operacao,
       grupo,
       rascunho: rascunho.current,
@@ -330,7 +396,7 @@ export default function NotaFiscalAvulsa() {
     const res = r as any;
     if (res.id) setNotaId(res.id);
     if (res.situacao === 'autorizada') {
-      navegacao.replace('NotaFiscalDetalhe', { id: res.id, aviso: `NF-e nº ${res.numero} autorizada pela Sefaz.` });
+      navegacao.replace('NotaFiscalDetalhe', { id: res.id, aviso: `NF-e nº ${res.numero} autorizada pela Sefaz.${transfId && ambiente === 1 ? ' O número já entrou na transferência.' : ''}` });
       return;
     }
     setUltimoErro(`${res.cStat ?? ''} ${res.motivo ?? ''}`.trim());
@@ -357,12 +423,26 @@ export default function NotaFiscalAvulsa() {
       {ultimoErro ? <Aviso tipo="erro" texto={`Última resposta da Sefaz: ${ultimoErro}`} /> : null}
 
       <Secao titulo="Operação" />
-      <Escolha opcoes={OPERACOES} valor={[operacao]} aoMudar={(v) => v[0] && setOperacao(v[0])} />
+      {transfId ? (
+        <Aviso tipo="info" texto={`NF-e da transferência${numTransf ? ` nº ${numTransf}` : ''} entre fazendas, pelo custo ${bem ? 'do imobilizado (valor contábil)' : 'do estoque'}. A transferência já está lançada; autorizada a nota, o número entra sozinho.`} />
+      ) : (
+        <>
+          <Escolha
+            opcoes={OPERACOES}
+            valor={[operacao]}
+            aoMudar={(v) => {
+              // V297: a transferência é lançada em Transferências (estoque, gado ou bem) e a nota sai de lá
+              if (v[0] === 'transferencia') return navegacao.navigate('TransferenciaForm', { aviso: 'Lance aqui a transferência: no fim o sistema emite a NF-e já preenchida.' });
+              if (v[0]) setOperacao(v[0]);
+            }}
+          />
+        </>
+      )}
       <Escolha rotulo="Produto" opcoes={GRUPOS} valor={[grupo]} aoMudar={(v) => v[0] && setGrupo(v[0])} />
 
       <Secao titulo="Destinatário" />
       {operacao === 'transferencia' ? (
-        outrasFazendas.length ? (
+        transfId ? null : outrasFazendas.length ? (
           <Escolha rotulo="Fazenda de destino" opcoes={outrasFazendas.map((f) => ({ valor: f.id, rotulo: f.nome }))} valor={destFazenda ? [destFazenda] : []} aoMudar={(v) => setDestFazenda(v[0] ?? null)} />
         ) : (
           <Aviso tipo="info" texto="Não há outra fazenda cadastrada para receber a transferência. Preencha o destinatário abaixo." />

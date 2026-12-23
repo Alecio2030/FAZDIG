@@ -224,6 +224,7 @@ export default function AbastecimentoForm() {
     if (!(n(litros)! > 0)) e.litros = 'Informe os litros.';
     if (!posto && !insumoId) e.insumo = 'Escolha o combustível do tanque (o produto do estoque). Ele entra no estoque pelas Compras.';
     if (posto) {
+      if (!postoId) e.posto = 'Informe o posto (fornecedor).'; // V297
       if (!(n(valorTotal)! > 0)) e.valor = 'Informe o valor pago (total ou por litro).';
       if (pagto[0] === 'pago' && !bancoId) e.banco = 'Escolha o caixa ou o banco de onde saiu o dinheiro.';
       if (pagto[0] === 'prazo' && !dataValida(vencimento)) e.venc = 'Informe o vencimento.';
@@ -405,7 +406,7 @@ export default function AbastecimentoForm() {
         </>
       ) : (
         <>
-          <CampoPessoaBusca rotulo="Posto" valorId={postoId} aoMudar={setPostoId} tipoNovo="fornecedor" />
+          <CampoPessoaBusca rotulo="Posto *" valorId={postoId} aoMudar={setPostoId} tipoNovo="fornecedor" erro={erros.posto} />
           <View style={estilos.linha}>
             <View style={{ flex: 1 }}>
               <Campo rotulo="R$ por litro" value={valorLitro} onChangeText={(t) => mudarLitro(agruparDigitacao(t))} keyboardType="decimal-pad" placeholder="0,000" />

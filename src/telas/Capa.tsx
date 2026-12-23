@@ -251,12 +251,13 @@ export default function Capa() {
               dica={editando ? 'Trocar a logo desta fazenda' : `Abrir o sistema na ${f.nome}`}
             >
               {/* o tempo de hoje, em letras miúdas */}
+              <View style={estilos.tempo}>
               {t ? (
                 <>
                   <Text style={estilos.tempoLinha} numberOfLines={1}>
                     {t.agora != null ? `Agora ${Math.round(t.agora)}° · ` : ''}Máx. {t.max == null ? '–' : `${Math.round(t.max)}°`} · Mín. {t.min == null ? '–' : `${Math.round(t.min)}°`}
                   </Text>
-                  <Text style={[estilos.tempoLinha, t.chuva >= 0.1 && estilos.chuva]} numberOfLines={2}>
+                  <Text style={[estilos.tempoLinha, t.chuva >= 0.1 && estilos.chuva]} numberOfLines={1}>
                     {t.chuva >= 0.1 ? `Chuva: ${textoChuva(t.chuva)} mm${t.prob != null ? ` (${Math.round(t.prob)}%)` : ''}` : 'Sem chuva prevista'}
                   </Text>
                   {t.ceu ? <Text style={estilos.tempoLinha} numberOfLines={1}>{t.ceu}</Text> : null}
@@ -264,6 +265,7 @@ export default function Capa() {
               ) : (
                 <Text style={estilos.tempoLinha} numberOfLines={2}>{t === null ? 'Sem o local da fazenda (Agrícola › Clima e chuva)' : 'Buscando o tempo…'}</Text>
               )}
+              </View>
             </Caixinha>
           );
         })}
@@ -382,7 +384,9 @@ const estilos = StyleSheet.create({
   logoCirculo: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#FFFFFF' },
   selo: { position: 'absolute', top: -4, right: -8, minWidth: 22, height: 22, borderRadius: 11, backgroundColor: cores.erro, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, borderWidth: 2, borderColor: cores.cartao },
   seloTexto: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
-  caixinhaNome: { fontSize: tam.pequeno, fontWeight: '800', color: cores.texto, textAlign: 'center' },
+  // V297: sempre a altura de duas linhas, para as caixinhas ficarem todas do mesmo tamanho
+  caixinhaNome: { fontSize: tam.pequeno, lineHeight: 19, minHeight: 38, fontWeight: '800', color: cores.texto, textAlign: 'center' },
+  tempo: { minHeight: 58, alignSelf: 'stretch', gap: 2 },
   tempoLinha: { fontSize: 11, color: cores.textoSuave, textAlign: 'center', lineHeight: 14 },
   chuva: { color: cores.info, fontWeight: '700' },
   topo: { alignItems: 'center', marginTop: 28, marginBottom: 4 },

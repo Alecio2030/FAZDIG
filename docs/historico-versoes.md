@@ -4273,3 +4273,11 @@ Banco: nada a rodar nesta versão.
 - App de Campo › Contagem e Pecuário › Contagem do gado: tira a foto (ou pega da galeria), a IA marca um ponto em cada animal e soma várias fotos.
 - Tocar na foto põe ou tira animal; só vale depois de "Usar". Lote com machos e fêmeas pergunta quantas são fêmeas.
 - Precisa de internet. Função nova `contar-gado`. Não tem mudança no banco.
+
+## V297 · Transferências entre fazendas; fornecedor e cliente obrigatórios
+- Transferências: fotografar a NF e a GTA; gado com raça, idade, sexo e brinco (lote livre); vai pelo custo do estoque ou do imobilizado, com depreciação e todos os dados.
+- Genealogia, pesos, reprodução e parceria acompanham o animal; o acerto da parceria é na fazenda da saída.
+- NF-e de transferência emitida pelo sistema já sai preenchida e entra na transferência.
+- Compra, venda e título novo exigem fornecedor ou cliente.
+- Início: caixinhas das fazendas do mesmo tamanho no celular.
+- Banco: `V297-banco.sql`.

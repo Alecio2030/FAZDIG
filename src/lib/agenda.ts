@@ -18,7 +18,7 @@ export const chaveAgenda = (a: AgendaRef): string => (a.agenda === 'fazenda' ? a
 export async function lerRelacaoAgendas(): Promise<AgendaInfo[]> {
   const { data, error } = await supabase.rpc('agenda_relacao');
   if (error) throw error;
-  return ((data ?? []) as any[]).map((x) => ({ agenda: x.agenda, fazendaId: x.fazenda_id ?? undefined, nome: x.nome, participantes: x.participantes, podeAbrir: !!x.pode_abrir }));
+  return ((data ?? []) as any[]).map((x) => ({ agenda: x.agenda, fazendaId: x.fazenda_id ?? undefined, nome: String(x.nome ?? '').replace(/\s+/g, ' ').trim(), participantes: x.participantes, podeAbrir: !!x.pode_abrir }));
 }
 
 /** O produtor abre todas; os demais, só as que o produtor marcou no cadastro deles (Mais › Usuários e acessos). */

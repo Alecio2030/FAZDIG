@@ -182,7 +182,8 @@ export function SessaoProvider({ children }: { children: React.ReactNode }) {
       const f = Array.isArray(linha.fazendas) ? linha.fazendas[0] : linha.fazendas;
       if (!f || f.ativa === false) continue;
       const chefe = linha.perfil === 'dono' || linha.perfil === 'admin';
-      lista.push({ id: f.id, nome: f.nome, municipio: f.municipio, uf: f.uf, perfil: linha.perfil, nivel: linha.nivel, financeiro: chefe || linha.financeiro !== false, modulos: chefe || !Array.isArray(linha.modulos) ? null : linha.modulos, acessos: chefe || !linha.acessos || typeof linha.acessos !== 'object' ? null : linha.acessos, cargo: linha.cargo ?? null, tipo: f.tipo === 'particular' ? 'particular' : 'fazenda' });
+      // V297: nome com vários espaços seguidos esticava as caixinhas no celular
+      lista.push({ id: f.id, nome: String(f.nome ?? '').replace(/\s+/g, ' ').trim(), municipio: f.municipio, uf: f.uf, perfil: linha.perfil, nivel: linha.nivel, financeiro: chefe || linha.financeiro !== false, modulos: chefe || !Array.isArray(linha.modulos) ? null : linha.modulos, acessos: chefe || !linha.acessos || typeof linha.acessos !== 'object' ? null : linha.acessos, cargo: linha.cargo ?? null, tipo: f.tipo === 'particular' ? 'particular' : 'fazenda' });
     }
     // as fazendas primeiro; o Particular no fim
     lista.sort((a, b) => (a.tipo === b.tipo ? a.nome.localeCompare(b.nome) : a.tipo === 'fazenda' ? -1 : 1));

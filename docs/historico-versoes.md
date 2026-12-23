@@ -4268,3 +4268,8 @@ Banco: nada a rodar nesta versão.
 - Compras › Imobilizado › Lavouras Permanentes: escolhe ou cadastra a lavoura em formação; o gasto acumula no Ativo (1.06.01.011) e não vai para o resultado.
 - Empresas e Pessoas: CEP não é mais obrigatório.
 - Banco: `V295-banco.sql`.
+
+## V296 · Contagem do gado pela câmera e por fotos
+- App de Campo › Contagem e Pecuário › Contagem do gado: tira a foto (ou pega da galeria), a IA marca um ponto em cada animal e soma várias fotos.
+- Tocar na foto põe ou tira animal; só vale depois de "Usar". Lote com machos e fêmeas pergunta quantas são fêmeas.
+- Precisa de internet. Função nova `contar-gado`. Não tem mudança no banco.

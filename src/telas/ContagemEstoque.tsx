@@ -10,6 +10,7 @@ import Aviso from '../componentes/Aviso';
 import Escolha from '../componentes/Escolha';
 import Interruptor from '../componentes/Interruptor';
 import Secao from '../componentes/Secao';
+import ContarFoto from '../componentes/ContarFoto';
 import { useSessao } from '../contexto/SessaoContext';
 import { consulta, supabase, traduzirErro } from '../lib/supabase';
 import { dataValida, doBanco, hojeBR, paraBanco } from '../lib/datas';
@@ -84,7 +85,7 @@ function Inicio() {
           <Escolha rotulo="Lista" opcoes={[{ valor: 'saldo', rotulo: 'Com o estoque do sistema' }, { valor: 'cega', rotulo: 'Às cegas (sem o estoque)' }]} valor={modo} aoMudar={setModo} />
           <Text style={estilos.nota}>{modo[0] === 'cega' ? 'Quem conta não vê o saldo. Ele só aparece depois de "Terminar e comparar".' : 'O saldo do sistema aparece ao lado de cada item.'}</Text>
           {gado ? (
-            <Text style={estilos.nota}>Conta por lote, machos e fêmeas. A comparação é com o rebanho de hoje.</Text>
+            <Text style={estilos.nota}>Conta por lote, machos e fêmeas; digitando ou por foto (ícone da câmera). A comparação é com o rebanho de hoje.</Text>
           ) : (
             <>
               <CampoData rotulo="Data da contagem *" valor={data} aoMudar={setData} />
@@ -131,6 +132,7 @@ function Contar({ id, soConsulta }: { id: string; soConsulta: boolean }) {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [fazendo, setFazendo] = useState<string | null>(null);
+  const [porFoto, setPorFoto] = useState<string | null>(null); // V296: item do gado que está sendo contado por foto
   const { sigla } = useSigla(c?.fazenda_id);
   const pendentes = useRef<Record<string, string>>({});
   const faz = (fazendas ?? []).find((f) => f.id === c?.fazenda_id);
@@ -188,6 +190,17 @@ function Contar({ id, soConsulta }: { id: string; soConsulta: boolean }) {
     await carregar();
     setAviso(ok?.(r.data) ?? null);
   }
+
+  /** V296: põe o total da foto no item; com machos e fêmeas no mesmo lote, preenche os dois. */
+  async function usarFoto(i: ItemContagem, total: number, femeas: number | null) {
+    const par = parDoLote(i);
+    const v: Record<string, string> = par && femeas != null ? { [i.sexo === 'F' ? i.id : par.id]: String(femeas), [i.sexo === 'F' ? par.id : i.id]: String(total - femeas) } : { [i.id]: String(total) };
+    setTxt((m) => ({ ...m, ...v }));
+    Object.assign(pendentes.current, v);
+    setPorFoto(null);
+    await guardar();
+  }
+  const parDoLote = (i: ItemContagem) => c?.itens.find((x) => x.id !== i.id && !x.insumo && x.lote === i.lote && x.sexo !== i.sexo);
 
   const vivos = useMemo(() => c?.itens ?? [], [c]);
   const marcados = useMemo(() => new Set(vivos.filter((i) => !fora.has(i.id)).map((i) => i.id)), [vivos, fora]);
@@ -279,8 +292,8 @@ function Contar({ id, soConsulta }: { id: string; soConsulta: boolean }) {
         <View key={g.grupo} style={{ gap: 6 }}>
           <Secao titulo={g.grupo} />
           {g.itens.map((i) => (
+            <React.Fragment key={i.id}>
             <Linha
-              key={i.id}
               i={i}
               nome={nomeItem(i, sigla)}
               texto={txt[i.id] ?? ''}
@@ -294,7 +307,10 @@ function Contar({ id, soConsulta }: { id: string; soConsulta: boolean }) {
                 pendentes.current[i.id] = t;
               }}
               aoSair={guardar}
+              aoFoto={edita && gado ? () => setPorFoto((x) => (x === i.id ? null : i.id)) : undefined}
             />
+            {edita && gado && porFoto === i.id && <ContarFoto aberto separarSexo={!!parDoLote(i)} aoUsar={(r) => usarFoto(i, r.total, r.femeas)} aoFechar={() => setPorFoto(null)} />}
+            </React.Fragment>
           ))}
         </View>
       ))}
@@ -332,8 +348,8 @@ function Contar({ id, soConsulta }: { id: string; soConsulta: boolean }) {
   );
 }
 
-function Linha({ i, nome, texto, edita, mostraSaldo, comparando, marcado, aoMarcar, aoMudar, aoSair }: {
-  i: ItemContagem; nome: string; texto: string; edita: boolean; mostraSaldo: boolean; comparando: boolean; marcado: boolean; aoMarcar?: () => void; aoMudar: (t: string) => void; aoSair: () => void;
+function Linha({ i, nome, texto, edita, mostraSaldo, comparando, marcado, aoMarcar, aoMudar, aoSair, aoFoto }: {
+  i: ItemContagem; nome: string; texto: string; edita: boolean; mostraSaldo: boolean; comparando: boolean; marcado: boolean; aoMarcar?: () => void; aoMudar: (t: string) => void; aoSair: () => void; aoFoto?: () => void;
 }) {
   const d = diferenca(i);
   return (
@@ -354,6 +370,11 @@ function Linha({ i, nome, texto, edita, mostraSaldo, comparando, marcado, aoMarc
           </Text>
         ) : null}
       </View>
+      {aoFoto && (
+        <Pressable onPress={aoFoto} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Contar por foto: ${nome}`}>
+          <Ionicons name="camera" size={28} color={cores.primaria} />
+        </Pressable>
+      )}
       {edita ? (
         <TextInput
           style={estilos.entrada}

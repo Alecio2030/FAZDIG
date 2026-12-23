@@ -10,6 +10,7 @@ import Aviso from '../../componentes/Aviso';
 import Secao from '../../componentes/Secao';
 import Lista from '../../componentes/Lista';
 import Linha from '../../componentes/Linha';
+import ContarFoto from '../../componentes/ContarFoto';
 import { ChuvaCampo, PesagemCampo, TransferenciaCampo, TratoCampo } from './CampoManejo';
 import { CioCampo, FotosCampo, MorteCampo, NascimentoCampo, SanidadeCampo, SumidoCampo } from './CampoAnimais';
 import { confirmarSaida } from '../../componentes/Cabecalho';
@@ -473,6 +474,8 @@ function Contagem({ pacote, loteInicial, aoLancar, aoErro }: PropsLancar & { lot
   }, [pacote]);
 
   const mudar = (i: number, x: Partial<GrupoContagem>) => setGrupos((g) => g.map((y, j) => (j === i ? { ...y, ...x } : y)));
+  // V296: as fotos contadas vão junto (até 3), para o gerente conferir
+  const juntarFotos = (f: FotoLocal[]) => setFotos((a) => [...a, ...f.map((x) => ({ base64: x.base64, mimeType: x.mimeType }))].slice(0, 3));
   const totalGrupos = grupos.reduce((s, g) => s + (Number(g.qtd) || 0), 0);
 
   async function salvar() {
@@ -561,6 +564,7 @@ function Contagem({ pacote, loteInicial, aoLancar, aoErro }: PropsLancar & { lot
                   </View>
                 )}
                 <Campo rotulo="Cabeças *" value={g.qtd} onChangeText={(t) => mudar(i, { qtd: t.replace(/\D/g, '').slice(0, 5) })} keyboardType="number-pad" style={{ fontSize: 24, fontWeight: '800' }} />
+                <ContarFoto aoUsar={(r) => { mudar(i, { qtd: String(r.total) }); juntarFotos(r.fotos); }} />
                 {grupos.length > 1 && <Botao titulo="Tirar este grupo" tipo="secundario" onPress={() => setGrupos((x) => x.filter((_, j) => j !== i))} />}
               </View>
             );
@@ -569,7 +573,10 @@ function Contagem({ pacote, loteInicial, aoLancar, aoErro }: PropsLancar & { lot
           {grupos.length > 1 && <Text style={[estilos.cartaoTitulo, { textAlign: 'center' }]}>Total: {formatarNumero(totalGrupos)} cab.</Text>}
         </>
       ) : (
-        <Campo rotulo="Cabeças contadas *" value={contadas} onChangeText={(t) => setContadas(t.replace(/\D/g, '').slice(0, 5))} keyboardType="number-pad" style={{ fontSize: 28, fontWeight: '800' }} />
+        <>
+          <Campo rotulo="Cabeças contadas *" value={contadas} onChangeText={(t) => setContadas(t.replace(/\D/g, '').slice(0, 5))} keyboardType="number-pad" style={{ fontSize: 28, fontWeight: '800' }} />
+          <ContarFoto aoUsar={(r) => { setContadas(String(r.total)); juntarFotos(r.fotos); }} />
+        </>
       )}
       <Campo rotulo="Observação" value={obs} onChangeText={setObs} multiline placeholder="Ex.: uma vaca mancando, cerca aberta no fundo" />
       <Text style={estilos.nota}>

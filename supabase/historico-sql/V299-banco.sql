@@ -158,8 +158,7 @@ begin
   perform dup_avisar(concat_ws('|', 'compra', new.pessoa_id, new.data, new.valor_total, doc_chave(new.numero_documento)), v_ach);
   return new;
 end $f$;
-drop trigger if exists trg_zz_dup on public.compras;
-create trigger trg_zz_dup before insert or update of pessoa_id, data, valor_total, numero_documento on public.compras for each row execute function public.dup_compra();
+create or replace trigger trg_zz_dup before insert or update of pessoa_id, data, valor_total, numero_documento on public.compras for each row execute function public.dup_compra();
 
 -- ---------- contas a pagar e a receber (títulos lançados direto) ----------
 create or replace function public.dup_titulo() returns trigger language plpgsql security definer set search_path to 'public' as $f$
@@ -209,8 +208,7 @@ begin
   perform dup_avisar(concat_ws('|', 'titulo', new.tipo, new.pessoa_id, new.data_emissao, new.documento, new.descricao), v_ach);
   return new;
 end $f$;
-drop trigger if exists trg_zz_dup on public.lancamentos;
-create trigger trg_zz_dup before insert on public.lancamentos for each row execute function public.dup_titulo();
+create or replace trigger trg_zz_dup before insert on public.lancamentos for each row execute function public.dup_titulo();
 
 -- ---------- vendas ----------
 create or replace function public.dup_venda() returns trigger language plpgsql security definer set search_path to 'public' as $f$
@@ -227,8 +225,7 @@ begin
   perform dup_avisar(concat_ws('|', 'venda', new.fazenda_id, new.pessoa_id, new.data, new.valor_total, new.cabecas), v_ach);
   return new;
 end $f$;
-drop trigger if exists trg_zz_dup on public.vendas;
-create trigger trg_zz_dup before insert on public.vendas for each row execute function public.dup_venda();
+create or replace trigger trg_zz_dup before insert on public.vendas for each row execute function public.dup_venda();
 
 -- ---------- abastecimentos ----------
 create or replace function public.dup_abastecimento() returns trigger language plpgsql security definer set search_path to 'public' as $f$
@@ -243,8 +240,7 @@ begin
   perform dup_avisar(concat_ws('|', 'abast', new.veiculo_id, new.data, new.litros), v_ach);
   return new;
 end $f$;
-drop trigger if exists trg_zz_dup on public.frota_abastecimentos;
-create trigger trg_zz_dup before insert on public.frota_abastecimentos for each row execute function public.dup_abastecimento();
+create or replace trigger trg_zz_dup before insert on public.frota_abastecimentos for each row execute function public.dup_abastecimento();
 
 -- ---------- financiamentos ----------
 create or replace function public.dup_financiamento() returns trigger language plpgsql security definer set search_path to 'public' as $f$
@@ -261,8 +257,7 @@ begin
   end if;
   return new;
 end $f$;
-drop trigger if exists trg_zz_dup on public.financiamentos;
-create trigger trg_zz_dup before insert or update of contrato, credor_id, data_liberacao, valor_liberado on public.financiamentos for each row execute function public.dup_financiamento();
+create or replace trigger trg_zz_dup before insert or update of contrato, credor_id, data_liberacao, valor_liberado on public.financiamentos for each row execute function public.dup_financiamento();
 
 revoke all on function public.dup_compra() from public, anon, authenticated;
 revoke all on function public.dup_titulo() from public, anon, authenticated;

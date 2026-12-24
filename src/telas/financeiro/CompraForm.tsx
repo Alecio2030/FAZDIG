@@ -76,6 +76,8 @@ type Origem = { tipo: 'foto' | 'xml'; cnpj: string | null; chave: string | null;
 type Rateio = { chave: string; centroId: string | null; perc: string };
 /** Compra de mercadoria transportada pelo frete à parte (CT-e / NF de frete) que está sendo lançado. */
 type Transportada = { id: string; numero: number; data: string; fornecedor: string | null; documento: string | null; soma: number };
+/** V299: compra sem nota: vai escrito no campo do número. */
+const SEM_NOTA = /sem\s*nota/i;
 const CAMPOS_TRANSP = 'id, numero, data, numero_documento, situacao, chave_nfe, pessoa:pessoas ( nome, cpf_cnpj ), itens:compra_itens ( valor_total )';
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const paraTransportada = (c: any): Transportada => ({
@@ -892,6 +894,8 @@ export default function CompraForm() {
     const e: Record<string, string> = {};
     if (!data || !dataValida(data)) e.data = 'Informe a data da compra.';
     if (!pessoaId) e.pessoa = 'Informe o fornecedor.';
+    // V299: sem o nº da nota o sistema não reconhece a compra repetida
+    if ((!id || pendentes.some((x) => x.id === id)) && !/[1-9]/.test(documento) && !SEM_NOTA.test(documento)) e.documento = 'Informe o nº da nota, ou marque "Esta compra não tem nota".';
     itens.forEach((i, k) => {
       const q = n(i.qtd);
       const t = n(i.total);
@@ -980,21 +984,7 @@ export default function CompraForm() {
       parcelas: juntarParcelas(parcelas, forma[0] === 'prazo' ? interm : []),
       fretes_de: transportadas.map((x) => x.id),
     };
-    // Compra nova parecida com uma já gravada: pergunta antes (vale também para a digitada à mão).
-    if (!id && fid && pessoaId) {
-      const doc = documento.trim();
-      const [porDoc, porValor] = await Promise.all([
-        doc ? supabase.from('compras').select('numero').eq('pessoa_id', pessoaId).eq('numero_documento', doc).limit(1) : Promise.resolve({ data: [] as any[] }),
-        supabase.from('compras').select('numero').eq('pessoa_id', pessoaId).eq('data', paraBanco(data)).eq('valor_total', total).limit(1),
-      ]);
-      const porDocValor = doc && !porDoc.data?.length && !porValor.data?.length ? await supabase.from('compras').select('numero').eq('numero_documento', doc).eq('valor_total', total).limit(1) : { data: [] as any[] };
-      const igual = porDoc.data?.[0] ?? porValor.data?.[0] ?? porDocValor.data?.[0];
-      if (igual) {
-        const motivo = porDoc.data?.length ? `com o documento ${doc} deste fornecedor` : porValor.data?.length ? `deste fornecedor, em ${data}, no valor de ${formatarMoeda(total)}` : `com o documento ${doc} e o mesmo valor (${formatarMoeda(total)}), de outro fornecedor`;
-        const ok = await perguntar('Compra repetida?', `Já existe a compra nº ${igual.numero} ${motivo}. Gravar mesmo assim?`, 'Gravar mesmo assim', 'Voltar');
-        if (!ok) return;
-      }
-    }
+    // V299: o aviso de lançamento repetido vem do banco (src/lib/duplicado.ts)
     setSalvando(true);
     // produto novo em embalagem: o conteúdo informado na compra vira o do cadastro (Saco: 50 kg, consumo em kg)
     for (const i of itens) {
@@ -1237,7 +1227,8 @@ export default function CompraForm() {
       {avisoNota && <Aviso tipo="info" texto={avisoNota} />}
 
       <CampoPessoaBusca rotulo="Fornecedor *" valorId={pessoaId} aoMudar={setPessoaId} tipoNovo="fornecedor" erro={erros.pessoa} />
-      <Campo rotulo="Nº da nota / documento" value={documento} onChangeText={setDocumento} autoCapitalize="characters" />
+      <Campo rotulo="Nº da nota / documento *" value={documento} onChangeText={setDocumento} autoCapitalize="characters" erro={erros.documento} />
+      <Escolha multiplo opcoes={[{ valor: 'sem', rotulo: 'Esta compra não tem nota' }]} valor={SEM_NOTA.test(documento) ? ['sem'] : []} aoMudar={(v) => setDocumento(v.length ? 'SEM NOTA' : '')} />
       {compradores.filter((x) => x.lanca || x.id === compradorId).length > 1 && (
         <Escolha
           rotulo="Nota em nome de"

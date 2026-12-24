@@ -443,21 +443,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     const lista = Object.values(e);
     if (lista.length) return setErro(lista.length === 1 ? lista[0] : `Falta corrigir:\n• ${lista.join('\n• ')}`);
 
-    // despesa nova parecida com uma já gravada: pergunta antes
-    if (!id && fid && pessoaId) {
-      const doc = documento.trim();
-      const [porDoc, porValor] = await Promise.all([
-        doc ? supabase.from('compras').select('numero').eq('pessoa_id', pessoaId).eq('numero_documento', doc).limit(1) : Promise.resolve({ data: [] as any[] }),
-        supabase.from('compras').select('numero').eq('pessoa_id', pessoaId).eq('data', paraBanco(data)).eq('valor_total', total).limit(1),
-      ]);
-      const igual = porDoc.data?.[0] ?? porValor.data?.[0];
-      if (igual) {
-        const motivo = porDoc.data?.length ? `com o documento ${doc} deste fornecedor` : `deste fornecedor, em ${data}, no valor de ${formatarMoeda(total)}`;
-        const ok = await perguntar('Despesa repetida?', `Já existe a compra nº ${igual.numero} ${motivo}. Gravar mesmo assim?`, 'Gravar mesmo assim', 'Voltar');
-        if (!ok) return;
-      }
-    }
-
+    // V299: o aviso de lançamento repetido vem do banco (src/lib/duplicado.ts)
     const p = {
       id,
       fazenda_id: idUnidade(unidade),

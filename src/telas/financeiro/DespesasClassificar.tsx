@@ -236,24 +236,7 @@ export default function DespesasClassificar() {
       mudar(it.chave, (x) => ({ ...x, erro: msg }));
       return false;
     }
-    // V227: lançamento novo com o mesmo valor e a mesma data de um já gravado nesta unidade (a pagar ou a receber igual): pergunta
-    if (!it.id) {
-      let q = supabase.from('lancamentos').select('numero, tipo, descricao').eq('tipo', it.tipo).eq('valor', valor).eq('data_emissao', paraBanco(it.data)!);
-      q = adm ? q.is('fazenda_id', null) : q.eq('fazenda_id', unidade);
-      const { data: ig } = await q.limit(1);
-      if (ig?.length) {
-        const ok = await perguntar(
-          'Lançamento repetido?',
-          `Já existe o título nº ${ig[0].numero} a ${ig[0].tipo}, de ${formatarMoeda(valor)} em ${it.data}${ig[0].descricao ? ` (${ig[0].descricao})` : ''}. Gravar mesmo assim?`,
-          'Gravar mesmo assim',
-          'Não gravar',
-        );
-        if (!ok) {
-          mudar(it.chave, (x) => ({ ...x, erro: `Não gravado: igual ao título nº ${ig[0].numero}. Se for outro documento, toque em Gravar de novo e confirme; se for repetido, toque em Tirar da lista.` }));
-          return false;
-        }
-      }
-    }
+    // V299: o aviso de lançamento repetido vem do banco (src/lib/duplicado.ts)
     mudar(it.chave, (x) => ({ ...x, gravando: true, erro: null }));
     const { data: r, error } = await supabase.rpc('salvar_lanc_classificar', {
       p: {

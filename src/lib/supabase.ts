@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { AppState } from 'react-native';
 import { SUPABASE_URL, SUPABASE_CHAVE } from '../config';
+import { CLIENTE_APP, comAlertaDuplicado } from './duplicado';
 import { fetchComSenhaMaster } from './senhaMaster';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_CHAVE, {
@@ -13,7 +14,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_CHAVE, {
     detectSessionInUrl: false,
   },
   // V270: pede a Senha Master quando o banco exige
-  global: { fetch: fetchComSenhaMaster },
+  // V299: e pergunta quando o lançamento parece repetido
+  global: { fetch: comAlertaDuplicado(fetchComSenhaMaster), headers: { 'X-Client-Info': CLIENTE_APP } },
 });
 
 // Renova o login só com o app aberto na tela.

@@ -4286,3 +4286,9 @@ Banco: nada a rodar nesta versão.
 - Contas a pagar › Consultar: escolha Com os bancos, Sem os bancos ou Só os bancos (totais, relações e impressões).
 - Corrigido: com mais de 1.000 títulos em aberto, a leitura parava em 1.000 e os totais podiam sair a menor (Contas a pagar e a receber, Autorizar e Fluxo de caixa).
 - Não tem mudança no banco.
+
+## V299 · Alerta de lançamento em dobro
+- Ao gravar compra, despesa, título, venda ou abastecimento parecido com um já lançado, o sistema mostra qual é e pergunta se é outro lançamento.
+- Bloqueia o que é certo: a mesma foto com o mesmo valor, a mesma nota escrita de outro jeito com o mesmo valor e o mesmo contrato de financiamento.
+- Compras › Produtos: pede o nº da nota, ou marcar "Esta compra não tem nota".
+- Banco: `V299-banco.sql`.

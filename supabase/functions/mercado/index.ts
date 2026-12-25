@@ -86,6 +86,8 @@ async function buscarIndices(): Promise<string> {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = (await r.json()) as { data: string; valor: string }[];
       if (!Array.isArray(d) || !d.length) throw new Error('vazio');
+      // V300: o Banco Central ora manda da mais antiga para a mais nova, ora o contrário (CDI)
+      d.sort((a, b) => (dataIso(a.data) ?? '').localeCompare(dataIso(b.data) ?? ''));
       const ult = d[d.length - 1];
       const ant = d.length > 1 ? d[d.length - 2] : null;
       const { error } = await admin.from('mercado_indices').upsert(

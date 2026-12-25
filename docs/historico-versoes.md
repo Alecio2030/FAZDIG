@@ -4292,3 +4292,8 @@ Banco: nada a rodar nesta versão.
 - Bloqueia o que é certo: a mesma foto com o mesmo valor, a mesma nota escrita de outro jeito com o mesmo valor e o mesmo contrato de financiamento.
 - Compras › Produtos: pede o nº da nota, ou marcar "Esta compra não tem nota".
 - Banco: `V299-banco.sql`.
+
+## V300 · Dados Econômicos: datas do Banco Central e feijão de cores
+- Índices: o sistema põe as datas do Banco Central em ordem antes de gravar (o CDI aparecia um dia atrasado).
+- Feijão (cores): sem preço recente no estado, vale o feijão de cores do estado vizinho (antes entrava o feijão preto).
+- Função `mercado` atualizada. Não tem mudança no banco.

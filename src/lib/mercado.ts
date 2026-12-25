@@ -27,7 +27,7 @@ export const PRODUTOS: ProdutoMercado[] = [
   { chave: 'cafe_arabica', nome: 'Café arábica', unidade: 'sc', kg: 60, conab: [11195, 11232] },
   { chave: 'milho', nome: 'Milho', unidade: 'sc', kg: 60, conab: [4742] },
   { chave: 'soja', nome: 'Soja', unidade: 'sc', kg: 60, conab: [4744] },
-  { chave: 'feijao', nome: 'Feijão (cores)', unidade: 'sc', kg: 60, conab: [8778, 8777] },
+  { chave: 'feijao', nome: 'Feijão (cores)', unidade: 'sc', kg: 60, conab: [8778] },
   { chave: 'arroz', nome: 'Arroz em casca', unidade: 'sc', kg: 50, conab: [4685, 11159] },
   { chave: 'algodao', nome: 'Algodão em pluma', unidade: '@', kg: 15, conab: [11182] },
   { chave: 'cacau', nome: 'Cacau', unidade: '@', kg: 15, conab: [11953] },

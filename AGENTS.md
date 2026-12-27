@@ -142,4 +142,4 @@ Voz em todas as telas (depois do pente-fino), funcionamento offline, LCDPR, NF-e
   - Os textos entre “ ” no passo a passo são os rótulos das telas: **mudou o rótulo ou a tela, mude o passo a passo.** Operação nova: incluir em `OPERACOES`.
   - Parâmetros das telas: `inicio` (já abre no tipo certo) e `guia` (operação do "Como fazer"). `BarraLancamento` (fazenda em uso + "Como fazer") entra sozinha nas telas que têm operação em `OPERACOES`.
   - Transferência: a fazenda dita pode ser o destino; a tela pergunta de qual vai sair.
-  - Funções sem passo a passo são achadas pelo título/descrição de `MODULOS` (etapa 2: escrever o passo a passo delas; etapa 3: preencher pela fala com IA).
+  - V303 (etapa 2): `operacoes2.ts` completa todas as funções de `MODULOS`. `semFazenda` = cadastro/relatório do Grupo (não pergunta a fazenda); `escolheNaTela` = a fazenda se escolhe na tela. Função nova sem passo a passo ainda é achada pelo título/descrição. Falta a etapa 3: preencher pela fala com IA.

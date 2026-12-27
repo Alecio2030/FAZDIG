@@ -185,10 +185,13 @@ export function acharUnidade(frase: string, unidades: Unidade[]): FazendaNaFrase
 
 /** Passo a passo da tela aberta: o da operação escolhida; senão, os da tela. */
 export function guiasDaTela(rota: string, params: Record<string, unknown> | undefined): OperacaoGuia[] {
+  if (['Principal', 'ModoVaqueiro'].includes(rota)) return []; // nas abas de baixo e no App de Campo a faixa não entra
   const porId = params?.guia ? OPERACOES.filter((o) => o.id === params.guia) : [];
   if (porId.length) return porId;
   return OPERACOES.filter((o) => {
     if (o.rota !== rota) return false;
+    if (rota === 'InsumoForm') return o.params?.grupo === params?.grupo;
+    if (rota === 'AreaForm') return params?.tipo === 'manga';
     // telas usadas para coisas diferentes conforme o parâmetro (a pagar × a receber; estoque × gado)
     const t = o.params?.tipo;
     if (rota === 'TituloForm') return t === (params?.tipo ?? 'pagar');

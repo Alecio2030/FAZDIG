@@ -4313,3 +4313,8 @@ Banco: nada a rodar nesta versão.
 - As mais usadas aparecem em botões. O Produtor vê o que as pessoas procuraram e não acharam.
 - Sem IA e sem custo por consulta; no App de Campo funciona sem sinal.
 - Banco: `V302-banco.sql`.
+
+## V303 · "O que você quer lançar?" (etapa 2)
+- Passo a passo de todas as funções do sistema: mais 57 operações (cadastros, café, reprodução, confinamento, relatórios, agenda, acessos, cópia de segurança e nota fiscal). No total, 114 do sistema e 14 do App de Campo.
+- Cadastros e relatórios do Grupo abrem sem perguntar a fazenda.
+- Não tem mudança no banco.

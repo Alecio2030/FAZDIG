@@ -20,12 +20,13 @@ export default function BarraLancamento({ rota, params }: { rota: string; params
   const [qual, setQual] = useState<string | null>(null);
   const guias = guiasDaTela(rota, params);
   const escolhida = guias.length === 1 ? guias[0] : guias.find((g) => g.id === qual) ?? null;
-  const onde = modoAdm ? 'Administrativo' : fazendaAtiva?.nome ?? '';
+  const geral = guias.length > 0 && guias.every((g) => g.semFazenda); // cadastro ou relatório do Grupo: a fazenda em uso não importa
+  const onde = geral ? (guias.every((g) => g.escolheNaTela) ? 'Escolha a fazenda abaixo' : 'Todas as fazendas') : modoAdm ? 'Administrativo' : fazendaAtiva?.nome ?? '';
   return (
     <View style={estilos.faixa}>
       <View style={estilos.linha}>
-        <Ionicons name="location" size={20} color={cores.cafe} />
-        <Text style={estilos.onde} numberOfLines={2} accessibilityLabel={`Lançando em ${onde}`}>{onde}</Text>
+        <Ionicons name={geral ? 'albums' : 'location'} size={20} color={cores.cafe} />
+        <Text style={estilos.onde} numberOfLines={2} accessibilityLabel={geral ? 'Vale para todas as fazendas' : `Lançando em ${onde}`}>{onde}</Text>
         <Pressable onPress={() => setAberto(!aberto)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Como fazer" style={({ pressed }) => [estilos.botao, pressed && { opacity: 0.7 }]}>
           <Ionicons name={aberto ? 'close' : 'help-circle-outline'} size={20} color={cores.primaria} />
           <Text style={estilos.botaoTexto}>{aberto ? 'Fechar' : 'Como fazer'}</Text>

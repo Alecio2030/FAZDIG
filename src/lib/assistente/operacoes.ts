@@ -1,6 +1,7 @@
 // V302 – "O que você quer lançar?": as operações do dia a dia, com o passo a passo de cada uma.
 // Os nomes entre aspas “ ” são os que estão escritos nas telas: mudou na tela, mude aqui.
 import type { NomeConceito } from './conceitos';
+import { OPERACOES_2 } from './operacoes2';
 
 export type Onde = 'fazenda' | 'adm' | 'particular';
 export type OperacaoGuia = {
@@ -14,6 +15,10 @@ export type OperacaoGuia = {
   rota: string;
   params?: Record<string, unknown>;
   onde: Onde[];
+  /** V303: vale para todo o Grupo (cadastros, relatórios): não pergunta a fazenda */
+  semFazenda?: boolean;
+  /** relatório ou consulta: a fazenda se escolhe na própria tela */
+  escolheNaTela?: boolean;
   passos: string[];
   cuidado?: string;
   /** cada regra: conceitos que precisam aparecer na frase, separados por espaço */
@@ -27,7 +32,7 @@ export type Regra = string;
 const FAZ: Onde[] = ['fazenda'];
 const TODAS: Onde[] = ['fazenda', 'adm', 'particular'];
 
-export const OPERACOES: OperacaoGuia[] = [
+const OPERACOES_1: OperacaoGuia[] = [
   // ---------- compras e contas ----------
   {
     id: 'comprar-produto', titulo: 'Compra de produtos', resultado: 'Entra no estoque da fazenda e vai para o contas a pagar.',
@@ -65,7 +70,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'despesa', titulo: 'Despesa ou serviço (sem estoque)', resultado: 'Vai direto para a despesa; se já pagou, sai do caixa ou do banco; se não, vai para o contas a pagar.',
     aba: 'mais', chave: 'compras', rota: 'CompraForm', params: { inicio: 'despesa' }, onde: TODAS,
-    regras: ['DESPESA', 'PAGAR DESPESA', 'COMPRAR DESPESA', 'SALARIO', 'VALE'], nao: ['VENDER', 'RECEBER', 'NOVO', 'CADASTRAR'],
+    regras: ['DESPESA', 'PAGAR DESPESA', 'COMPRAR DESPESA', 'SALARIO', 'VALE'], nao: ['VENDER', 'RECEBER', 'NOVO', 'CADASTRAR', 'TAREFA'],
     passos: [
       'Informe a data, “De quem (fornecedor)” e “O que é” (energia, salário, contador, seguro...).',
       'Digite o valor e confira “De quem é esta despesa” e o centro de custo.',
@@ -86,7 +91,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'pagar', titulo: 'Pagar uma conta já lançada', resultado: 'Dá baixa no contas a pagar e tira o dinheiro do caixa ou do banco.',
     aba: 'financeiro', chave: 'pagar', rota: 'TituloForm', params: { tipo: 'pagar', aba: 'pagar' }, onde: TODAS,
-    regras: ['PAGAR CONTA', 'PAGAR', 'BAIXA CONTA', 'BAIXA', 'PAGAR FINANCIAMENTO CONTA', 'PAGAR FINANCIAMENTO'], nao: ['RECEBER'],
+    regras: ['PAGAR CONTA', 'PAGAR', 'BAIXA CONTA', 'BAIXA', 'PAGAR FINANCIAMENTO CONTA', 'PAGAR FINANCIAMENTO'], nao: ['RECEBER', 'SALDO'],
     passos: [
       'Aparecem as contas de “Hoje e mais 7 dias”. Para achar outra, digite o nome do fornecedor.',
       'Toque na conta e confira o valor pago, os juros e a multa.',
@@ -184,7 +189,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'nascimento', titulo: 'Nascimento', resultado: 'O bezerro entra no rebanho.',
     aba: 'pecuario', chave: 'movimentacoes', rota: 'MovimentacaoForm', params: { inicio: 'nascimento' }, onde: FAZ,
-    regras: ['NASCER', 'NASCER GADO'],
+    regras: ['NASCER', 'NASCER GADO'], nao: ['IDAF', 'FICHA'],
     passos: [
       'Informe a data, o nº do lote e a “Mãe” (se souber).',
       'Informe o sexo e a raça. Sem a mãe, informe também a quantidade.',
@@ -194,7 +199,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'morte', titulo: 'Morte de animal', resultado: 'O animal sai do rebanho e a perda vai para o resultado.',
     aba: 'pecuario', chave: 'movimentacoes', rota: 'MovimentacaoForm', params: { inicio: 'morte' }, onde: FAZ,
-    regras: ['MORRER', 'MORRER GADO'],
+    regras: ['MORRER', 'MORRER GADO'], nao: ['IDAF'],
     passos: ['Informe a data e escolha o animal pelo brinco, número ou nome.', 'Escreva a causa em “Causa / observações”.', 'Toque no botão de lançar.'],
   },
   {
@@ -267,7 +272,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'tratar', titulo: 'Tratar animal doente', resultado: 'Registra o tratamento e baixa o remédio do estoque.',
     aba: 'pecuario', chave: 'sanidade', rota: 'SanidadeForm', params: { inicio: 'tratamento' }, onde: FAZ,
-    regras: ['DOENCA', 'DOENCA GADO', 'APLICAR REMEDIO', 'REMEDIO GADO'], nao: ['COMPRAR'],
+    regras: ['DOENCA', 'DOENCA GADO', 'APLICAR REMEDIO', 'REMEDIO GADO'], nao: ['COMPRAR', 'LAVOURA', 'CAFE', 'HOSPITAL'],
     passos: [
       'Informe a data e o animal ou o lote.',
       'Confira o peso e escreva o “Diagnóstico provável”: aparecem os remédios indicados que há no estoque.',
@@ -289,7 +294,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'abrir-lote', titulo: 'Abrir um lote', resultado: 'Cria o lote com os animais dele.',
     aba: 'pecuario', chave: 'lotes', rota: 'LoteForm', params: {}, onde: FAZ,
-    regras: ['NOVO LOTE', 'CADASTRAR LOTE', 'LOTE~'], nao: ['MUDAR', 'PESAR', 'CONTAR'],
+    regras: ['NOVO LOTE', 'CADASTRAR LOTE', 'LOTE~'], nao: ['MUDAR', 'PESAR', 'CONTAR', 'APARTAR'],
     passos: ['Informe a data, a “Manga/Curral”, a “Origem” e a “Finalidade”.', 'Informe de onde vêm os animais, o sexo e a quantidade.', 'Toque em “Abrir lote”.'],
   },
   {
@@ -313,7 +318,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'conferir-campo', titulo: 'Conferir o que veio do campo', resultado: 'Só depois de confirmado o lançamento do App de Campo vale no sistema.',
     aba: 'pecuario', chave: 'conferir_campo', rota: 'CampoConferir', onde: FAZ,
-    regras: ['CONFERIR CAMPO', 'CAMPO'],
+    regras: ['CONFERIR CAMPO', 'CAMPO~'],
     passos: ['Veja os lançamentos em “A conferir”.', 'Toque em “Confirmar” ou em “Rejeitar” (escreva o motivo).'],
   },
   // ---------- frota ----------
@@ -373,8 +378,8 @@ export const OPERACOES: OperacaoGuia[] = [
   // ---------- lavoura ----------
   ...(
     [
-      ['adubar', 'adubacao', 'Adubação da lavoura', ['ADUBAR', 'APLICAR ADUBO', 'ADUBO LAVOURA', 'ADUBAR LAVOURA']],
-      ['pulverizar', 'pulverizacao', 'Pulverização da lavoura', ['PULVERIZAR', 'APLICAR DEFENSIVO', 'DEFENSIVO LAVOURA', 'PULVERIZAR LAVOURA']],
+      ['adubar', 'adubacao', 'Adubação da lavoura', ['ADUBAR', 'APLICAR ADUBO', 'ADUBO LAVOURA', 'ADUBAR LAVOURA', 'ADUBO CAFE']],
+      ['pulverizar', 'pulverizacao', 'Pulverização da lavoura', ['PULVERIZAR', 'APLICAR DEFENSIVO', 'DEFENSIVO LAVOURA', 'PULVERIZAR LAVOURA', 'DEFENSIVO CAFE']],
       ['capina', 'capina', 'Capina ou roçada', ['CAPINAR', 'CAPINAR LAVOURA', 'CAPINAR DEFENSIVO']],
       ['poda', 'poda', 'Poda ou desbrota', ['PODAR', 'PODAR LAVOURA']],
       ['irrigar', 'irrigacao', 'Irrigação', ['IRRIGAR', 'IRRIGAR LAVOURA']],
@@ -434,7 +439,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'ver-estoque', titulo: 'Ver o estoque', resultado: 'Mostra o saldo e o custo de cada produto. Não lança nada.',
     aba: 'mais', chave: 'estoque', rota: 'EstoqueInsumos', onde: FAZ,
-    regras: ['SALDO PRODUTO', 'SALDO DIESEL', 'ESTOQUE'], nao: ['GADO', 'CONTAR', 'MUDAR'],
+    regras: ['SALDO PRODUTO', 'SALDO DIESEL', 'ESTOQUE'], nao: ['GADO', 'CONTAR', 'MUDAR', 'CAFE'],
     passos: ['Escolha a fazenda.', 'Toque no produto para ver fornecedores, últimas compras, entradas e saídas.'],
   },
   {
@@ -452,7 +457,7 @@ export const OPERACOES: OperacaoGuia[] = [
   {
     id: 'conciliacao', titulo: 'Conferir o extrato do banco', resultado: 'Compara o extrato com o sistema e mostra o que não bateu.',
     aba: 'financeiro', chave: 'conciliacao', rota: 'ConciliacaoBancaria', onde: TODAS,
-    regras: ['EXTRATO', 'EXTRATO BANCO'],
+    regras: ['EXTRATO', 'EXTRATO BANCO'], nao: ['CAIXA'],
     passos: ['Escolha a conta e traga o extrato (arquivo do banco, PDF, Excel ou foto).', 'Confira o que o sistema casou sozinho.', 'No que sobrou, dê a baixa ou lance como despesa ou receita.'],
   },
   {
@@ -462,6 +467,8 @@ export const OPERACOES: OperacaoGuia[] = [
     passos: ['Informe o nº do contrato, o titular, o banco e o valor.', 'Escolha o sistema de cálculo, os juros e a quantidade de parcelas.', 'Confira o vencimento e o valor da primeira parcela com o contrato e grave.'],
   },
 ];
+
+export const OPERACOES: OperacaoGuia[] = [...OPERACOES_1, ...OPERACOES_2];
 
 // ---------- App de Campo ----------
 export type OperacaoCampo = { id: string; titulo: string; pagina: string; chave: string; passos: string[]; regras: Regra[]; nao?: NomeConceito[]; cuidado?: string };
@@ -486,10 +493,11 @@ export const OPERACOES_DO_CAMPO: OperacaoCampo[] = [
 export type Duvida = { se: Regra[]; nao?: NomeConceito[]; pergunta: string; opcoes: { texto: string; op: string }[] };
 export const DUVIDAS: Duvida[] = [
   {
-    se: ['VERPAGAR'], nao: ['COMPRAR', 'VENDER', 'BAIXA'], pergunta: 'Contas a pagar: o que você quer fazer?',
+    se: ['VERPAGAR'], nao: ['COMPRAR', 'VENDER', 'BAIXA', 'SALDO', 'VENCIDO'], pergunta: 'Contas a pagar: o que você quer fazer?',
     opcoes: [
       { texto: 'Pagar uma conta que já está lançada', op: 'pagar' },
       { texto: 'Lançar uma conta nova', op: 'conta-nova' },
+      { texto: 'Só consultar', op: 'consultar-pagar' },
     ],
   },
   {
@@ -516,7 +524,7 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['SALARIO', 'VALE', 'PAGAR SALARIO'], nao: ['COLHER', 'VEICULO', 'RECEBER', 'NOVO', 'CADASTRAR'], pergunta: 'Esse pagamento já estava lançado no contas a pagar?',
+    se: ['SALARIO', 'VALE', 'PAGAR SALARIO'], nao: ['COLHER', 'VEICULO', 'RECEBER', 'NOVO', 'CADASTRAR', 'TAREFA', 'ACESSO'], pergunta: 'Esse pagamento já estava lançado no contas a pagar?',
     opcoes: [
       { texto: 'Sim, é só dar a baixa', op: 'pagar' },
       { texto: 'Não, vou lançar agora', op: 'despesa' },
@@ -524,7 +532,7 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['PAGAR'], nao: ['DIESEL', 'COMPRAR', 'VENDER', 'RECEBER', 'COLHER', 'CONSERTAR', 'PARCERIA', 'SALARIO', 'VALE', 'ABASTECER', 'HORA', 'RECIBO', 'VERPAGAR', 'CADASTRAR', 'FINANCIAMENTO'], pergunta: 'Essa conta já estava lançada no sistema?',
+    se: ['PAGAR'], nao: ['DIESEL', 'COMPRAR', 'VENDER', 'RECEBER', 'COLHER', 'CONSERTAR', 'PARCERIA', 'SALARIO', 'VALE', 'ABASTECER', 'HORA', 'RECIBO', 'VERPAGAR', 'CADASTRAR', 'FINANCIAMENTO', 'SECAR', 'PILAR', 'TIPO', 'FRETE'], pergunta: 'Essa conta já estava lançada no sistema?',
     opcoes: [
       { texto: 'Sim, já está no contas a pagar', op: 'pagar' },
       { texto: 'Não: é despesa ou serviço', op: 'despesa' },
@@ -533,7 +541,7 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['RECEBER'], nao: ['NOTA', 'GADO', 'PRODUTO', 'PARCERIA', 'VENDER', 'LANCAR', 'FRETE', 'DIESEL'], pergunta: 'O que você recebeu já estava no contas a receber?',
+    se: ['RECEBER'], nao: ['NOTA', 'GADO', 'PRODUTO', 'PARCERIA', 'VENDER', 'LANCAR', 'FRETE', 'DIESEL', 'SALDO', 'VENCIDO', 'TIPO'], pergunta: 'O que você recebeu já estava no contas a receber?',
     opcoes: [
       { texto: 'Sim (venda ou conta já lançada)', op: 'receber' },
       { texto: 'Não: é uma venda que falta lançar', op: 'vender-outros' },
@@ -550,7 +558,7 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['SAIR GADO', 'MANDAR GADO'], nao: ['VENDER', 'PARCERIA', 'LOTE', 'MANGA', 'FAZENDA', 'MORRER'], pergunta: 'Por que o gado saiu?',
+    se: ['SAIR GADO', 'MANDAR GADO'], nao: ['VENDER', 'PARCERIA', 'LOTE', 'MANGA', 'FAZENDA', 'MORRER', 'HOSPITAL', 'CONFINAMENTO', 'IDAF'], pergunta: 'Por que o gado saiu?',
     opcoes: [
       { texto: 'Vendi', op: 'vender-gado' },
       { texto: 'Foi para outra fazenda minha', op: 'gado-outra-fazenda' },
@@ -567,7 +575,7 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['VACINA', 'VERMIFUGO', 'REMEDIO'], nao: ['COMPRAR', 'APLICAR', 'VACINAR', 'VERMIFUGAR', 'DOENCA', 'GADO', 'SALDO', 'MUDAR', 'MANDAR', 'CHEGAR', 'CONTAR', 'VENDER', 'PAGAR'], pergunta: 'Você comprou ou aplicou?',
+    se: ['VACINA', 'VERMIFUGO', 'REMEDIO'], nao: ['COMPRAR', 'APLICAR', 'VACINAR', 'VERMIFUGAR', 'DOENCA', 'GADO', 'SALDO', 'MUDAR', 'MANDAR', 'CHEGAR', 'CONTAR', 'VENDER', 'PAGAR', 'CADASTRAR', 'NOVO'], pergunta: 'Você comprou ou aplicou?',
     opcoes: [
       { texto: 'Comprei', op: 'comprar-produto' },
       { texto: 'Apliquei vacina', op: 'vacinar' },
@@ -576,7 +584,7 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['ADUBO', 'DEFENSIVO'], nao: ['COMPRAR', 'APLICAR', 'ADUBAR', 'PULVERIZAR', 'CAPINAR', 'LAVOURA', 'SALDO', 'MUDAR', 'MANDAR', 'CHEGAR', 'CONTAR', 'VENDER', 'SOBRAR', 'PAGAR', 'FRETE'], pergunta: 'Você comprou ou usou na lavoura?',
+    se: ['ADUBO', 'DEFENSIVO'], nao: ['COMPRAR', 'APLICAR', 'ADUBAR', 'PULVERIZAR', 'CAPINAR', 'LAVOURA', 'SALDO', 'MUDAR', 'MANDAR', 'CHEGAR', 'CONTAR', 'VENDER', 'SOBRAR', 'PAGAR', 'FRETE', 'CADASTRAR', 'NOVO', 'LAUDO', 'CAFE', 'BARTER'], pergunta: 'Você comprou ou usou na lavoura?',
     opcoes: [
       { texto: 'Comprei', op: 'comprar-produto' },
       { texto: 'Usei na adubação', op: 'adubar' },
@@ -585,15 +593,18 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['CAFE'], nao: ['VENDER', 'COLHER', 'ADUBAR', 'PULVERIZAR', 'CAPINAR', 'PODAR', 'IRRIGAR', 'PLANTAR', 'COMPRAR', 'ADUBO', 'DEFENSIVO', 'PAGAR', 'SECAR', 'SERVICO', 'SALDO', 'MUDAR', 'APLICAR', 'CONSERTAR'], pergunta: 'O que foi feito com o café?',
+    se: ['CAFE'], nao: ['VENDER', 'COLHER', 'ADUBAR', 'PULVERIZAR', 'CAPINAR', 'PODAR', 'IRRIGAR', 'PLANTAR', 'COMPRAR', 'ADUBO', 'DEFENSIVO', 'PAGAR', 'SECAR', 'PILAR', 'ARMAZEM', 'COTACAO', 'CONTRATO', 'FUTURA', 'BARTER', 'SAFRA', 'LAUDO', 'PRAGA', 'DOENCA', 'CLASSIFICAR', 'QUEBRA', 'ESTOQUE', 'RESULTADO', 'MANDAR', 'CHEGAR', 'CADASTRAR', 'FOTO', 'SERVICO', 'SALDO', 'MUDAR', 'APLICAR', 'CONSERTAR'], pergunta: 'O que foi feito com o café?',
     opcoes: [
       { texto: 'Colhi', op: 'colheita' },
+      { texto: 'Sequei', op: 'secagem' },
+      { texto: 'Pilei', op: 'pilagem' },
+      { texto: 'Guardei no armazém', op: 'armazem-entrada' },
       { texto: 'Vendi', op: 'vender-cafe' },
       { texto: 'Fiz um serviço na lavoura', op: 'outra-atividade' },
     ],
   },
   {
-    se: ['VEICULO'], nao: ['COMPRAR', 'ABASTECER', 'DIESEL', 'CONSERTAR', 'USAR', 'SAIR', 'CHEGAR', 'PARTICULAR', 'EMPRESTAR', 'MUDAR', 'VENDER', 'TERCEIRO', 'HORA', 'PAGAR', 'FRETE', 'PECA', 'CADASTRAR', 'LAVOURA', 'DESPESA', 'FINANCIAMENTO'], pergunta: 'O que você quer lançar do veículo ou da máquina?',
+    se: ['VEICULO'], nao: ['COMPRAR', 'ABASTECER', 'DIESEL', 'CONSERTAR', 'USAR', 'SAIR', 'CHEGAR', 'PARTICULAR', 'EMPRESTAR', 'MUDAR', 'VENDER', 'TERCEIRO', 'HORA', 'PAGAR', 'FRETE', 'PECA', 'CADASTRAR', 'LAVOURA', 'DESPESA', 'FINANCIAMENTO', 'NOVO', 'SALDO', 'PLANO', 'KM', 'HORIMETRO', 'GASTO', 'CONSUMO', 'VENCIDO', 'FROTA'], pergunta: 'O que você quer lançar do veículo ou da máquina?',
     opcoes: [
       { texto: 'Abastecimento', op: 'abastecer-posto' },
       { texto: 'Conserto ou manutenção', op: 'manutencao' },

@@ -94,11 +94,11 @@ export default function Assistente() {
   // ---------- onde lançar ----------
   const servem = op ? unidades.filter((u) => nivelOp(op, u) !== null) : [];
   const serve = (id?: string | null) => servem.find((u) => u.id === id) ?? null;
-  const citadaNaoServe = op && faz.certa && !serve(faz.certa.id) ? faz.certa : null;
-  const unidade: Unidade | null = serve(onde) ?? serve(faz.certa?.id) ?? (faz.certa || faz.provaveis.length ? null : serve(emUso)) ?? (servem.length === 1 && !citadaNaoServe ? servem[0] : null);
+  const citadaNaoServe = op && !op.semFazenda && faz.certa && !serve(faz.certa.id) ? faz.certa : null;
+  const unidade: Unidade | null = serve(onde) ?? serve(faz.certa?.id) ?? (faz.certa || faz.provaveis.length ? null : serve(emUso)) ?? (servem.length === 1 && !citadaNaoServe ? servem[0] : null) ?? (op?.semFazenda ? serve(emUso) ?? serve(fazendaAtiva?.id) ?? servem[0] ?? null : null);
   const provaveis = faz.provaveis.filter((u) => serve(u.id));
   const opcoesOnde = provaveis.length && !verTodasUnid ? provaveis : servem;
-  const mostrarOnde = servem.length > 1 && (!unidade || verTodasUnid);
+  const mostrarOnde = servem.length > 1 && !op?.semFazenda && (!unidade || verTodasUnid);
 
   function abrir() {
     if (!op || !unidade) return;
@@ -163,7 +163,8 @@ export default function Assistente() {
           ) : (
             <>
               {citadaNaoServe && !onde && <Aviso tipo="info" texto={`${citadaNaoServe.nome}: esta operação não é lançada aí, ou você não tem acesso. Escolha onde lançar.`} />}
-              {unidade && !mostrarOnde && (
+              {op.semFazenda && <Text style={estilos.nota}>{op.escolheNaTela ? 'A fazenda se escolhe na própria tela.' : 'Vale para todo o Grupo: não precisa escolher a fazenda aqui.'}</Text>}
+              {unidade && !mostrarOnde && !op.semFazenda && (
                 <View style={estilos.onde}>
                   <Ionicons name="location" size={22} color={cores.cafe} />
                   <Text style={estilos.ondeTexto}>{transfere ? `Sai de: ${unidade.nome}` : unidade.nome}</Text>

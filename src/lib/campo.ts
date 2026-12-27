@@ -14,6 +14,8 @@ export type AnimalCampo = {
   id: string; n: number; brinco: string | null; nome: string | null; registro: string | null; sexo: string | null;
   raca: string | null; ferro: string | null; lote_id: string | null; nasc: string | null; nasc_aprox: boolean | null;
   peso: number | null; peso_data: string | null; categoria: string | null;
+  /** V301: peso inicial (no confinamento, o 1º desde a entrada; nos outros, o 1º peso guardado) */
+  peso_ini?: number | null; peso_ini_data?: string | null;
 };
 export type MangaCampo = { id: string; nome: string; capim: string | null; area_ha: number | null };
 export type MedicamentoCampo = {

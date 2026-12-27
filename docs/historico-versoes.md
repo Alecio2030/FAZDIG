@@ -4297,3 +4297,9 @@ Banco: nada a rodar nesta versão.
 - Índices: o sistema põe as datas do Banco Central em ordem antes de gravar (o CDI aparecia um dia atrasado).
 - Feijão (cores): sem preço recente no estado, vale o feijão de cores do estado vizinho (antes entrava o feijão preto).
 - Função `mercado` atualizada. Não tem mudança no banco.
+
+## V301 · App de Campo › Pesagem: média em @, peso inicial e GMD
+- Ao lado da média em kg aparece a média em @.
+- Cada animal pesado pelo brinco mostra, em letras menores, o peso inicial e o GMD até hoje; aparece também ao digitar (com a data do peso inicial), antes de pôr na lista. Funciona sem sinal.
+- Peso inicial: no confinamento, o 1º peso desde a entrada; nos outros, o 1º peso guardado.
+- Banco: `V301-banco.sql`.

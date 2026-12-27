@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Botao from '../../componentes/Botao';
@@ -8,6 +8,7 @@ import Secao from '../../componentes/Secao';
 import { formatarNumero, lerNumero } from '../../lib/formatos';
 import { lancar, type AnimalCampo, type FotoLocal, type PacoteCampo } from '../../lib/campo';
 import { BuscaAnimal, FotosCampo, type PropsLancar } from './CampoAnimais';
+import { gmd } from '../../lib/pesagens';
 import { NOTAS_COCHO } from '../../lib/mapaTrato';
 import { cores, tam } from '../../tema';
 
@@ -15,6 +16,22 @@ import { cores, tam } from '../../tema';
 
 type Pesada = { brinco: string; quantidade: number; peso: number };
 const CHAVE_RASCUNHO = 'campo_rascunho_pesagem';
+const semEspaco = (t: string | null | undefined) => (t ?? '').toUpperCase().replace(/\s+/g, '');
+
+/** V301: peso inicial do animal e GMD até o peso de agora, em letras menores ao lado do brinco (para apartar na hora). */
+function InicialGmd({ animal, peso, comData }: { animal: AnimalCampo | null; peso: number | null; comData?: boolean }) {
+  if (!animal) return <Text style={estilos.inicial}>sem cadastro</Text>;
+  if (animal.peso_ini == null || !animal.peso_ini_data) return <Text style={estilos.inicial}>sem peso inicial</Text>;
+  const ini = Number(animal.peso_ini);
+  const g = peso ? gmd(ini, animal.peso_ini_data, peso, hojeIso()) : null;
+  const [, m, d] = animal.peso_ini_data.split('-');
+  return (
+    <View style={estilos.linhaInicial}>
+      <Text style={estilos.inicial}>{`inicial ${formatarNumero(ini, ini % 1 ? 1 : 0)} kg${comData ? ` (${d}/${m})` : ''}`}</Text>
+      {g != null && <Text style={[estilos.inicial, estilos.gmd, g < 0 && { color: cores.erro }]}>{`GMD ${g < 0 ? '−' : ''}${formatarNumero(Math.abs(g), 2)}`}</Text>}
+    </View>
+  );
+}
 
 // ------------------------------------------------------------------ pesagem
 export function PesagemCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
@@ -57,10 +74,20 @@ export function PesagemCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
 
   const cab = pesadas.reduce((s, p) => s + p.quantidade, 0);
   const kg = pesadas.reduce((s, p) => s + p.peso, 0);
+  // V301: animal pelo brinco (sem ligar para espaços); primeiro o do lote que está sendo pesado
+  const porBrinco = useMemo(() => {
+    const m = new Map<string, AnimalCampo>();
+    for (const a of pacote.animais) {
+      const k = semEspaco(a.brinco);
+      if (k && (!m.has(k) || (!!lote && a.lote_id === lote.id))) m.set(k, a);
+    }
+    return m;
+  }, [pacote.animais, lote]);
+  const doBrinco = (b: string) => porBrinco.get(semEspaco(b)) ?? null;
 
   function pesar() {
     aoErro(null);
-    const b = brinco.trim().toUpperCase();
+    const b = (doBrinco(brinco)?.brinco ?? brinco).trim().toUpperCase();
     const q = b ? 1 : Math.max(1, Number(qtd) || 1);
     const p = lerNumero(peso);
     if (!p || p <= 0) return aoErro('Informe o peso da pesada (kg).');
@@ -87,7 +114,7 @@ export function PesagemCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
     }, fotos);
     await AsyncStorage.removeItem(CHAVE_RASCUNHO).catch(() => undefined);
     setSalvando(false);
-    aoLancar(`Pesagem do lote ${lote.numero}: ${cab} cab., ${formatarNumero(kg, 1)} kg (média ${formatarNumero(kg / cab, 1)} kg). Ao confirmar, ganha o número e os pesos ficam nos animais com brinco.`, r.enviado);
+    aoLancar(`Pesagem do lote ${lote.numero}: ${cab} cab., ${formatarNumero(kg, 1)} kg (média ${formatarNumero(kg / cab, 1)} kg · ${formatarNumero(kg / cab / kgArroba, 2)} @). Ao confirmar, ganha o número e os pesos ficam nos animais com brinco.`, r.enviado);
   }
 
   return (
@@ -124,6 +151,7 @@ export function PesagemCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
             <Campo rotulo="Peso (kg) *" value={peso} onChangeText={(t) => setPeso(t.replace(/[^\d,]/g, '').slice(0, 7))} keyboardType="decimal-pad" onSubmitEditing={pesar} style={{ fontSize: 22, fontWeight: '800' }} />
           </View>
         </View>
+        {!!doBrinco(brinco) && <InicialGmd animal={doBrinco(brinco)} peso={lerNumero(peso)} comData />}
         <Botao titulo="Pôr na lista" onPress={pesar} />
       </View>
 
@@ -133,16 +161,19 @@ export function PesagemCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
             <Text style={estilos.totalTexto}>{cab} cab.</Text>
             <Text style={estilos.totalTexto}>{formatarNumero(kg, 1)} kg</Text>
             <Text style={estilos.totalTexto}>{formatarNumero(kg / kgArroba, 2)} @</Text>
-            <Text style={estilos.totalTexto}>média {formatarNumero(kg / cab, 1)} kg</Text>
+            <Text style={estilos.totalTexto}>média {formatarNumero(kg / cab, 1)} kg · {formatarNumero(kg / cab / kgArroba, 2)} @</Text>
           </View>
           {[...pesadas].reverse().map((p, iInv) => {
             const i = pesadas.length - 1 - iInv;
             return (
               <View key={i} style={estilos.pesada}>
-                <Text style={estilos.ord}>{i + 1}</Text>
-                <Text style={estilos.pesadaTexto}>{p.brinco || `${p.quantidade} cab.`}</Text>
+                <Text style={[estilos.ord, { width: 20 }]}>{i + 1}</Text>
+                <View style={estilos.pesadaBrinco}>
+                  <Text style={estilos.brincoTexto}>{p.brinco || `${p.quantidade} cab.`}</Text>
+                  {!!p.brinco && <InicialGmd animal={doBrinco(p.brinco)} peso={p.peso} />}
+                </View>
                 <Text style={estilos.pesadaPeso}>{formatarNumero(p.peso, 1)} kg</Text>
-                <Text style={estilos.pesadaArr}>{formatarNumero(p.peso / kgArroba, 2)} @</Text>
+                <Text style={[estilos.pesadaArr, { width: 60 }]}>{formatarNumero(p.peso / kgArroba, 2)} @</Text>
                 <Pressable onPress={() => setPesadas((l) => l.filter((_, j) => j !== i))} hitSlop={10}>
                   <Text style={estilos.tirar}>Tirar</Text>
                 </Pressable>
@@ -284,6 +315,11 @@ const estilos = StyleSheet.create({
   pesada: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, paddingHorizontal: 12, paddingVertical: 10 },
   ord: { width: 28, fontSize: tam.pequeno, fontWeight: '800', color: cores.textoSuave },
   pesadaTexto: { flex: 1, fontSize: tam.texto, fontWeight: '700', color: cores.texto },
+  pesadaBrinco: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8 },
+  brincoTexto: { fontSize: tam.texto, fontWeight: '700', color: cores.texto },
+  linhaInicial: { maxWidth: '100%', flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 },
+  inicial: { fontSize: tam.pequeno - 1, color: cores.textoSuave },
+  gmd: { fontWeight: '800', color: cores.primaria },
   pesadaPeso: { fontSize: tam.texto, fontWeight: '800', color: cores.texto },
   pesadaArr: { width: 70, textAlign: 'right', fontSize: tam.pequeno, color: cores.textoSuave },
   tirar: { fontSize: tam.pequeno + 1, color: cores.erro, fontWeight: '700' },

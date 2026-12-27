@@ -144,6 +144,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
   useEffect(() => {
     if (!ehPar && pv) navegacao.replace('Parcerias', { aviso: params?.aviso, parceriaVenda: pv });
     else if (ehPar && !pv) escolherTipo(params?.saida ? 'saida_parceria' : 'entrada_parceria');
+    else if (!ehPar && params?.inicio) escolherTipo(params.inicio as TipoMov); // V302
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {

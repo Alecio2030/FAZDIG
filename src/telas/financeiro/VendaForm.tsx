@@ -98,7 +98,7 @@ export default function VendaForm() {
   const [aba, setAba] = useState<Aba>(params?.aba ?? 'cadastrar');
   const [proximo, setProximo] = useState<number | null>(null);
   const [data, setData] = useState(hojeBR());
-  const [tipo, setTipo] = useState<string[]>([params?.contratoId ? 'cafe' : 'animais']);
+  const [tipo, setTipo] = useState<string[]>([params?.contratoId ? 'cafe' : params?.inicio ?? 'animais']);
   const [pessoaId, setPessoaId] = useState<string | null>(null);
   // V159: fazenda do cliente (produtor rural) para onde vai a mercadoria, e a GTA da venda de gado
   const [fazCliente, setFazCliente] = useState<FazendaCliente[]>([]);

@@ -153,6 +153,11 @@ export default function AtividadeForm() {
     if (pre.obs) setObs(pre.obs);
     setPre(null);
   }, [pre, catalogo]);
+  // V302: aberta pelo "O que você quer lançar?" já no tipo (adubação, pulverização...)
+  useEffect(() => {
+    if (params?.inicio && !params.abrirId) escolherTipo(params.inicio as TipoAtividade);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // aberta pelo balanço hídrico: já vem como Irrigação, com a lâmina a repor
   useEffect(() => {
     if (!params?.irrigar) return;

@@ -214,3 +214,7 @@ export function tiposQueCadastra(eu: Papel | null): { valor: string; rotulo: str
   t.push({ valor: 'usuario', rotulo: 'Usuário' });
   return t;
 }
+
+/** V137: funções que só existem nas fazendas (fora do Administrativo e do Particular). */
+export const FORA_ADM = ['vendas', 'notas', 'notas_recebidas'];
+export const FORA_PARTICULAR = ['vendas', 'notas', 'notas_recebidas', 'imobilizado', 'plano', 'tipos', 'transferencias'];

@@ -9,6 +9,7 @@ import { useSessao } from '../contexto/SessaoContext';
 import { cores } from '../tema';
 import type { PilhaParams } from './rotas';
 import LimiteErro from '../componentes/LimiteErro';
+import BarraLancamento, { temBarra } from '../componentes/BarraLancamento';
 import { BotaoVoltar, opcoesBarra, usePC } from '../componentes/Cabecalho';
 import { abreAlgoNaAba } from '../lib/acessos';
 import { MODULOS } from './modulos';
@@ -23,6 +24,7 @@ import Mais from '../telas/Mais';
 import EmConstrucao from '../telas/EmConstrucao';
 import Agenda from '../telas/Agenda';
 import Capa from '../telas/Capa';
+import Assistente from '../telas/Assistente';
 import ModoVaqueiro from '../telas/vaqueiro/ModoVaqueiro';
 import CampoConferir from '../telas/rebanho/CampoConferir';
 import { eVaqueiro } from '../lib/acessos';
@@ -153,7 +155,15 @@ function P<T extends React.ComponentType<any>>(C: T): T {
   if (!W) {
     const Protegida = (props: any) => (
       <LimiteErro>
-        <C {...props} />
+        {/* V302: nas telas de lançar, a fazenda em uso em destaque e o "Como fazer" */}
+        {temBarra(props.route) ? (
+          <View style={{ flex: 1 }}>
+            <BarraLancamento rota={props.route.name} params={props.route.params} />
+            <C {...props} />
+          </View>
+        ) : (
+          <C {...props} />
+        )}
       </LimiteErro>
     );
     Protegida.displayName = `Protegida(${C.displayName ?? C.name ?? 'Tela'})`;
@@ -292,6 +302,7 @@ export default function Navegacao() {
         ) : (
           <>
             <Pilha.Screen name="Capa" component={P(Capa)} options={{ headerShown: false }} />
+            <Pilha.Screen name="Assistente" component={P(Assistente)} options={{ title: 'O que lançar?' }} />
             <Pilha.Screen name="Principal" component={P(AbasPrincipais)} options={{ headerShown: false }} />
             <Pilha.Screen name="TitulosSemana" component={P(TitulosSemana)} />
             <Pilha.Screen name="EmConstrucao" component={P(EmConstrucao)} options={({ route }) => ({ title: route.params.titulo })} />

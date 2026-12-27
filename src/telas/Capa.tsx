@@ -10,6 +10,7 @@ import LogoApp from '../componentes/LogoApp';
 import Botao from '../componentes/Botao';
 import Aviso from '../componentes/Aviso';
 import BotaoAtalho from '../componentes/BotaoAtalho';
+import BotaoAssistente from '../componentes/BotaoAssistente';
 import { confirmarSaida } from '../componentes/Cabecalho';
 import { useSessao } from '../contexto/SessaoContext';
 import { traduzirErro } from '../lib/supabase';
@@ -210,6 +211,9 @@ export default function Capa() {
       )}
 
       <Text style={estilos.data}>{hojeExtenso()}</Text>
+
+      {/* V302: a pessoa diz o que aconteceu e o sistema abre a tela certa, na fazenda certa */}
+      <BotaoAssistente aoTocar={() => navegacao.push('Assistente', undefined)} />
 
       {/* ===== V261: retângulos dos Produtores ===== */}
       {resumos && (

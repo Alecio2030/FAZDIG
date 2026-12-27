@@ -60,7 +60,7 @@ export default function AbastecimentoForm() {
   const [litros, setLitros] = useState('');
   const [cheio, setCheio] = useState(true);
   const [combustivel, setCombustivel] = useState<string[]>([]);
-  const [origem, setOrigem] = useState<string[]>(['tanque']);
+  const [origem, setOrigem] = useState<string[]>([params?.inicio ?? 'tanque']);
   const [insumoId, setInsumoId] = useState<string | null>(null);
   const [postoId, setPostoId] = useState<string | null>(null);
   const [valorLitro, setValorLitro] = useState('');

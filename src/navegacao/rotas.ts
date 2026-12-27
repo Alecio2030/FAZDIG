@@ -4,7 +4,8 @@ import type { ParceriaDaVenda } from '../lib/movimentacoes';
 export type TipoArea = 'manga' | 'talhao';
 
 /** abrirId (V149): vem da Consulta pelo botão "Alterar ou excluir" e abre o lançamento já carregado no Cadastrar. */
-type Abertura = { aba?: 'cadastrar' | 'consultar'; aviso?: string; abrirId?: string };
+/** inicio (V302): vem do "O que você quer lançar?" e já abre no tipo certo (ex.: Movimentações na Compra); guia = operação do passo a passo */
+type Abertura = { aba?: 'cadastrar' | 'consultar'; aviso?: string; abrirId?: string; inicio?: string; guia?: string };
 
 // Todas as telas da pilha principal e o que cada uma recebe.
 export type PilhaParams = {
@@ -23,6 +24,8 @@ export type PilhaParams = {
   /** Página de início: logo, logo do proprietário e fazendas com o tempo; dela se entra no sistema */
   Capa: undefined;
   Principal: undefined;
+  /** V302: "O que você quer lançar?"; dentro = aberto já numa unidade (vale a fazenda em uso) */
+  Assistente: { dentro?: boolean } | undefined;
   /** Das agendas: títulos que vencem hoje e nos próximos 7 dias */
   TitulosSemana: { tipo: 'pagar' | 'receber' };
   EmConstrucao: { titulo: string; descricao?: string };
@@ -60,7 +63,7 @@ export type PilhaParams = {
   TituloForm: { tipo?: 'pagar' | 'receber'; aba?: 'lancar' | 'autorizar' | 'pagar' | 'aprovar' | 'consultar'; aviso?: string; numero?: number } | undefined;
   /** Vendas: animais (baixa o rebanho) e outros produtos e serviços; gera o contas a receber */
   /** contratoId: entrega de um contrato de café (venda futura ou troca) */
-  VendaForm: { aba?: 'cadastrar' | 'consultar'; aviso?: string; contratoId?: string; excluirNumero?: number } | undefined;
+  VendaForm: { inicio?: string; aba?: 'cadastrar' | 'consultar'; aviso?: string; contratoId?: string; excluirNumero?: number } | undefined;
   VendaDetalhe: { id: string };
   TituloBaixa: { id: string };
   /** V183: pagar pelo banco (copia o código e abre o app do banco) */

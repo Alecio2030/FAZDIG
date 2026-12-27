@@ -94,7 +94,7 @@ export default function SanidadeForm() {
   const [aba, setAba] = useState<Aba>(params?.aba ?? 'cadastrar');
   const avisoAnterior = useAvisoTemporario(params?.aviso);
 
-  const [tipo, setTipo] = useState<string[]>(['vacina']);
+  const [tipo, setTipo] = useState<string[]>([params?.inicio ?? 'vacina']);
   const [data, setData] = useState(hojeBR());
   const [alvo, setAlvo] = useState<string[]>(['lote']);
   const [loteId, setLoteId] = useState<string | null>(null);

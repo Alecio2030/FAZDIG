@@ -4303,3 +4303,13 @@ Banco: nada a rodar nesta versão.
 - Cada animal pesado pelo brinco mostra, em letras menores, o peso inicial e o GMD até hoje; aparece também ao digitar (com a data do peso inicial), antes de pôr na lista. Funciona sem sinal.
 - Peso inicial: no confinamento, o 1º peso desde a entrada; nos outros, o 1º peso guardado.
 - Banco: `V301-banco.sql`.
+
+## V302 · "O que você quer lançar?" (etapa 1)
+- Botão na página de rosto, no alto das abas e dentro do App de Campo: a pessoa escreve ou fala (microfone do teclado) o que aconteceu e o sistema abre a tela certa, já na fazenda certa.
+- A fazenda nunca é adivinhada: se não foi dita, ou se há mais de uma parecida, o sistema pergunta. Só aparecem as que a pessoa pode usar.
+- Na dúvida (ex.: "paguei o diesel"), uma pergunta simples. Sem acesso, avisa em vez de abrir.
+- Passo a passo de 57 operações do sistema e 14 do App de Campo; "Ver todas as operações" é o manual por tipo de operação.
+- Telas de lançar: faixa fixa no alto com a fazenda em uso em destaque e o "Como fazer".
+- As mais usadas aparecem em botões. O Produtor vê o que as pessoas procuraram e não acharam.
+- Sem IA e sem custo por consulta; no App de Campo funciona sem sinal.
+- Banco: `V302-banco.sql`.

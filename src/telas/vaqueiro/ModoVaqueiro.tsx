@@ -11,6 +11,7 @@ import Secao from '../../componentes/Secao';
 import Lista from '../../componentes/Lista';
 import Linha from '../../componentes/Linha';
 import ContarFoto from '../../componentes/ContarFoto';
+import AssistenteCampo, { ComoFazerCampo } from './AssistenteCampo';
 import { ChuvaCampo, PesagemCampo, TransferenciaCampo, TratoCampo } from './CampoManejo';
 import { CioCampo, FotosCampo, MorteCampo, NascimentoCampo, SanidadeCampo, SumidoCampo } from './CampoAnimais';
 import { confirmarSaida } from '../../componentes/Cabecalho';
@@ -175,6 +176,7 @@ export default function ModoVaqueiro() {
 
       {erro && <Aviso tipo="erro" texto={erro} />}
       {aviso && <Aviso tipo="sucesso" texto={aviso} />}
+      {pg.p !== 'inicio' && <ComoFazerCampo key={pg.p} pagina={pg.p} />}
 
       {!pacote && pg.p !== 'inicio' ? (
         <Aviso tipo="info" texto="Ainda não há dados guardados neste celular. Com sinal, toque em Atualizar no início." />
@@ -256,6 +258,9 @@ function Inicio(props: {
         </Text>
         <Botao titulo="Atualizar agora" tipo="secundario" onPress={props.atualizar} carregando={props.atualizando} />
       </View>
+
+      {/* V302: escreve ou fala, e abre a tela certa (sem sinal também) */}
+      {pacote && pacote.fazenda.id === props.fid && <AssistenteCampo pode={props.pode} abrir={(p) => props.ir({ p } as Pagina)} fazenda={props.fazendas.find((f) => f.valor === props.fid)?.rotulo ?? ''} />}
 
       <Secao titulo="Lançar" />
       <View style={estilos.grade}>

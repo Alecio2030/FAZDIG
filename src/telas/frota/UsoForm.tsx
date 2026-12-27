@@ -75,7 +75,7 @@ export default function UsoForm() {
 
   const [id, setId] = useState<string | null>(null);
   const [numero, setNumero] = useState<number | null>(null);
-  const [tipo, setTipo] = useState<string[]>(['proprio']);
+  const [tipo, setTipo] = useState<string[]>([params?.inicio ?? 'proprio']);
   const [veiculoId, setVeiculoId] = useState<string | null>(params?.veiculoId ?? null);
   const [bemT, setBemT] = useState('');
   const [placaT, setPlacaT] = useState('');

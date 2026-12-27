@@ -3,12 +3,13 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Tela from '../componentes/Tela';
 import ItemMenu from '../componentes/ItemMenu';
+import BotaoAssistente from '../componentes/BotaoAssistente';
 import { VERSAO_APP } from '../config';
 import { useSessao } from '../contexto/SessaoContext';
 import { MODULOS, abrirFuncao } from '../navegacao/modulos';
 import type { NavPilha } from '../navegacao/rotas';
-import { estilos as lista, FORA_ADM, FORA_PARTICULAR } from './Modulo';
-import { eDono, podeModulo, OPERACOES_CAMPO, nivelOperacao } from '../lib/acessos';
+import { estilos as lista } from './Modulo';
+import { FORA_ADM, FORA_PARTICULAR, eDono, podeModulo, OPERACOES_CAMPO, nivelOperacao } from '../lib/acessos';
 import { confirmarSaida } from '../componentes/Cabecalho';
 import DefinirSenha from '../componentes/DefinirSenha';
 import { cores, tam } from '../tema';
@@ -49,6 +50,7 @@ export default function Mais() {
 
   return (
     <Tela emAba>
+      <BotaoAssistente compacto aoTocar={() => navegacao.push('Assistente', { dentro: true })} />
       <View style={estilos.usuario}>
         <Text style={estilos.email}>{sessao?.user.email}</Text>
         {fazendaAtiva && (

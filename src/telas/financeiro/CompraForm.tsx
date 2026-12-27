@@ -129,7 +129,7 @@ export default function CompraForm() {
 
   const [aba, setAba] = useState<Aba>(params?.aba ?? 'cadastrar');
   /** o que está sendo lançado: produtos (estoque) ou despesa (sem estoque, tela própria) */
-  const [modo, setModo] = useState<'produtos' | 'despesa' | 'imobilizado'>(soDespesa ? 'despesa' : 'produtos');
+  const [modo, setModo] = useState<'produtos' | 'despesa' | 'imobilizado'>(soDespesa ? 'despesa' : params?.inicio === 'despesa' || params?.inicio === 'imobilizado' ? params.inicio : 'produtos');
   const [despesaId, setDespesaId] = useState<string | null>(null);
   // V172: nota lida na Despesa que tem vários produtos: vai para Produtos e é aplicada lá
   const [leituraPendente, setLeituraPendente] = useState<{ d: LeituraNota; arq: string | null } | null>(null);

@@ -23,6 +23,7 @@ import { ROTULO_BAIXA, encargosAtraso, r2, saldoTitulo, textoParcela, textoPrazo
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { comSigla, numeroCompra } from '../../lib/numeroCompra';
+import { irParaOutroTitulo } from '../../lib/outroTitulo';
 
 const n = (t: string) => lerNumero(t) ?? 0;
 
@@ -51,6 +52,7 @@ export default function TituloBaixa() {
   const [avisoDoc, setAvisoDoc] = useState<string | null>(null);
   const [acao, setAcao] = useState<{ id: string; tipo: 'estornar' | 'rejeitar' } | null>(null);
   const [motivo, setMotivo] = useState('');
+  const [feito, setFeito] = useState(false); // V314: acabou de lançar um pagamento aqui
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -216,6 +218,7 @@ export default function TituloBaixa() {
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     const pendente = (r as any)?.situacao === 'pendente';
+    setFeito(true);
     setAviso(
       `${tx.Pagamento} de ${formatarMoeda(totalPago)} lançado${parcial ? ` (parcial: ficou saldo de ${formatarMoeda(r2(saldo - princ))})` : ''}. ${pendente ? 'Foi para a aba Aprovar; o saldo do banco só muda depois da aprovação.' : 'Saldo da conta atualizado.'}`,
     );
@@ -297,6 +300,8 @@ export default function TituloBaixa() {
           </Text>
         )}
       </View>
+
+      {(feito || !aberto) && <Botao titulo={tx.receber ? 'Receber outro título' : 'Pagar outro título'} onPress={() => irParaOutroTitulo(navegacao, tx.receber ? 'receber' : 'pagar')} />}
 
       {/* ---------- pagar ---------- */}
       {travado && <Aviso tipo="info" texto={AVISO_SEM_AUTORIZACAO} />}

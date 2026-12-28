@@ -39,6 +39,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   const [abertos, setAbertos] = useState<Titulo[] | null>(null);
   const [aut, setAut] = useState<Autorizacao | null>(null);
   const [ver, setVer] = useState<string[]>(['semana']);
+  const [verPagos, setVerPagos] = useState(false); // V314: a busca mostra só o que falta pagar; os pagos, só pedindo (para estornar)
   const [erro, setErro] = useState<string | null>(null);
   const termo = limparBusca(busca);
   const focado = useIsFocused(); // V306: refaz a busca ao voltar para a tela
@@ -102,6 +103,8 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
 
 
 
+  const falta = (achados ?? []).filter((t) => t.situacao === 'aberto' || t.situacao === 'parcial');
+  const jaPagos = (achados ?? []).filter((t) => t.situacao === 'pago').length;
   const vencidos = (abertos ?? []).filter((t) => t.data_vencimento < hoje);
   const deHoje = (abertos ?? []).filter((t) => t.data_vencimento === hoje);
   const semana = (abertos ?? []).filter((t) => t.data_vencimento > hoje && t.data_vencimento <= somarDias(hoje, 7));
@@ -117,7 +120,18 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
         ) : achados.length === 0 ? (
           <Text style={estilos.dica}>Nenhum título com "{termo}".</Text>
         ) : (
-          <ResultadoBusca achados={achados} tipo={tipo} linha={linha} rotulo={busca.trim()} />
+          <>
+            {verPagos || falta.length > 0 ? (
+              <ResultadoBusca achados={verPagos ? achados : falta} tipo={tipo} linha={linha} rotulo={busca.trim()} />
+            ) : (
+              <Text style={estilos.dica}>Nada em aberto com "{termo}".</Text>
+            )}
+            {(verPagos || jaPagos > 0) && (
+              <Text style={estilos.link} onPress={() => setVerPagos(!verPagos)} accessibilityRole="button">
+                {verPagos ? 'Mostrar só o que está em aberto' : `Mostrar também ${jaPagos === 1 ? `o já ${tx.pago}` : `os ${jaPagos} já ${tx.pago}s`} (para consultar ou estornar)`}
+              </Text>
+            )}
+          </>
         )
       ) : abertos === null ? (
         <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />
@@ -165,7 +179,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
             {tipo === 'pagar'
               ? 'Toque no título para pagar: Pix, boleto, débito em conta, dinheiro ou cartão de crédito. No Pix e no boleto o sistema copia o código e abre o app do banco; no cartão, o título vai para a fatura. Depois, a baixa com o comprovante.'
               : `Toque no título para ${tx.pagar} (dar baixa).`}{' '}
-            Para estornar um {tx.pagamento}, busque o título pelo número.
+            Para estornar um {tx.pagamento}, busque o título pelo número e toque em "Mostrar também o já {tx.pago}".
           </Text>
         </>
       )}
@@ -174,6 +188,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
 }
 
 const estilos = StyleSheet.create({
+  link: { fontSize: tam.pequeno + 1, color: cores.primaria, fontWeight: '700', paddingVertical: 8 },
   dica: { fontSize: tam.texto, color: cores.textoSuave, textAlign: 'center', lineHeight: 24, marginTop: 8 },
   nota: { fontSize: tam.pequeno, color: cores.textoSuave, lineHeight: 19 },
   grupoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },

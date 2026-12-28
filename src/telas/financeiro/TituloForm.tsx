@@ -62,6 +62,10 @@ export default function TituloForm() {
   const tx = textosTitulo(tipo);
 
   const [aba, setAba] = useState<AbaTitulo>(params?.aba ?? 'lancar');
+  // V314: "Pagar outro título" volta para cá, sempre na aba Pagar
+  useEffect(() => {
+    if (params?.irParaPagar) setAba('pagar');
+  }, [params?.irParaPagar]);
   // V294: quantos esperam a aprovação e se o pagamento precisa de autorização
   const [esperam, setEsperam] = useState(0);
   const [exige, setExige] = useState(false);

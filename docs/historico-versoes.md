@@ -4380,3 +4380,9 @@ Banco: nada a rodar nesta versão.
 ## V313 · Pagar em dinheiro, pelo caixa
 - Contas a pagar › Pagar: nova forma "Dinheiro (caixa)". O caixa já vem marcado quando só há um; depois é conferir a data e o valor e tocar em Pago.
 - Sem mudança no banco.
+
+## V314 · Título pago sai da lista, e botão para pagar outro
+
+- Contas a pagar › Pagar (e Contas a receber › Receber): a busca trazia também os títulos já pagos. Agora mostra só os que estão em aberto; os pagos aparecem tocando em "Mostrar também os já pagos", para consultar ou estornar.
+- Depois do pagamento, botão "Pagar outro título": volta para a lista com a mesma busca e a mesma fazenda.
+- Não mudou o banco.

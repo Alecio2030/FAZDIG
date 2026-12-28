@@ -23,6 +23,7 @@ import { abrirBanco, bancoDaConta, copiarTexto, plataforma } from '../../lib/ban
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { comSigla } from '../../lib/numeroCompra';
+import { irParaOutroTitulo } from '../../lib/outroTitulo';
 
 const digitos = (t: string) => t.replace(/\D/g, '');
 /** Pix copia e cola começa com 000201 (padrão EMV do Banco Central). */
@@ -344,7 +345,10 @@ export default function PagamentoBanco() {
       </View>
 
       {pago ? (
-        <Aviso tipo="sucesso" texto="Este título já está quitado." />
+        <>
+          <Aviso tipo="sucesso" texto="Este título já está quitado." />
+          <Botao titulo="Pagar outro título" onPress={() => irParaOutroTitulo(navegacao, 'pagar')} />
+        </>
       ) : travado ? (
         <Aviso tipo="info" texto={noCartao ? `Há títulos desta fatura sem autorização: nº ${fatura.filter((x) => faltaAutorizar(aut, x.id, dono)).map((x) => x.numero).join(', ')}. O Produtor autoriza em Contas a pagar › Autorizar.` : AVISO_SEM_AUTORIZACAO} />
       ) : noCartao ? (
@@ -383,6 +387,7 @@ export default function PagamentoBanco() {
               Tirar este título do cartão (volta ao vencimento original)
             </Text>
           )}
+          <Botao titulo="Pagar outro título" tipo="secundario" onPress={() => irParaOutroTitulo(navegacao, 'pagar')} />
         </>
       ) : (
         <>

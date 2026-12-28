@@ -19,7 +19,8 @@ import EntradaDocumento from '../../componentes/EntradaDocumento';
 import { useSessao } from '../../contexto/SessaoContext';
 import { ADM, NOME_ADM, centroDaUnidade, ehParticular, filtrarUnidade, idUnidade, nomeUnidade, opcoesUnidade, valorUnidade } from '../../lib/unidades';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
-import { dataValida, doBanco, hojeBR, paraBanco } from '../../lib/datas';
+import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../../lib/datas';
+import Interruptor from '../../componentes/Interruptor';
 import { formatarMoeda, formatarNumero, formatarQtd, lerNumero, moedaParaCampo, numeroParaCampo, somenteDigitos } from '../../lib/formatos';
 import { codigoBarras, type LeituraNota } from '../../lib/notaFiscal';
 import { abrirFotoDocumento, fornecedorPeloDocumento } from '../../lib/documentos';
@@ -96,6 +97,11 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
   const [primeiro, setPrimeiro] = useState('');
   const [intervalo, setIntervalo] = useState('30');
   const [parcelas, setParcelas] = useState<Parcela[]>([]);
+  // V311: já paguei com atraso: vencimento (em `primeiro`), data do pagamento, multa e juros
+  const [atraso, setAtraso] = useState(false);
+  const [dataPag, setDataPag] = useState('');
+  const [multa, setMulta] = useState('');
+  const [juros, setJuros] = useState('');
   const [linha, setLinha] = useState('');
   const [arquivo, setArquivo] = useState<string | null>(null);
   const [obs, setObs] = useState('');
@@ -113,7 +119,9 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
 
   const pago = pagto[0] === 'pago';
   const noCartao = pagto[0] === 'cartao';
+  const comAtraso = pago && atraso;
   const total = n(valor) ?? 0;
+  const totalPago = r2(total + (n(multa) ?? 0) + (n(juros) ?? 0));
   const somaRateio = rateio.reduce((s, x) => s + (n(x.perc) ?? 0), 0);
   const somaParcelas = parcelas.reduce((s, x) => s + (n(x.valor) ?? 0), 0);
 
@@ -404,7 +412,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
       const c = await consulta<any>(
         supabase
           .from('compras')
-          .select('*, itens:compra_itens ( descricao ), rateio:compra_rateios ( centro_custo_id, percentual ), parcelas:lancamentos ( valor, data_vencimento, parcela, linha_digitavel )')
+          .select('*, itens:compra_itens ( descricao ), rateio:compra_rateios ( centro_custo_id, percentual ), parcelas:lancamentos ( valor, data_vencimento, parcela, linha_digitavel, baixas ( data, multa, juros, situacao ) )')
           .eq('id', cid)
           .single(),
       );
@@ -436,7 +444,13 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
         setParcelas(ps.map((x) => ({ chave: chave(), venc: doBanco(x.data_vencimento), valor: moedaParaCampo(x.valor) })));
       } else {
         setNParc('1');
-        setPrimeiro('');
+        const b = ((ps[0]?.baixas as any[]) ?? []).find((x) => x.situacao === 'pendente' || x.situacao === 'confirmada');
+        const tarde = c.pago_na_hora && !!b && (b.data !== c.data || ps[0].data_vencimento !== c.data || Number(b.multa) + Number(b.juros) > 0);
+        setAtraso(tarde);
+        setPrimeiro(tarde ? doBanco(ps[0].data_vencimento) : '');
+        setDataPag(tarde ? doBanco(b.data) : '');
+        setMulta(tarde && Number(b.multa) ? moedaParaCampo(b.multa) : '');
+        setJuros(tarde && Number(b.juros) ? moedaParaCampo(b.juros) : '');
         setParcelas([]);
       }
       setLinha(ps[0]?.linha_digitavel ?? '');
@@ -487,6 +501,10 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     setCartaoId(null);
     setNParc('1');
     setPrimeiro('');
+    setAtraso(false);
+    setDataPag('');
+    setMulta('');
+    setJuros('');
     setIntervalo('30');
     setParcelas([]);
     setLinha('');
@@ -520,6 +538,14 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     }
     if (pago) {
       if (!bancoId) e.banco = 'Escolha o caixa ou o banco de onde saiu o dinheiro.';
+      if (comAtraso) {
+        const doc = dataValida(data) ? paraBanco(data)! : null;
+        if (!dataValida(dataPag)) e.dataPag = 'Informe a data em que foi pago.';
+        else if (paraBanco(dataPag)! > hojeBanco()) e.dataPag = 'A data do pagamento não pode ser futura.';
+        else if (doc && paraBanco(dataPag)! < doc) e.dataPag = `O pagamento (${dataPag}) é antes da data da despesa (${data}). No alto da tela vai a data do documento.`;
+        if (!dataValida(primeiro)) e.venc = 'Informe o vencimento.';
+        else if (doc && paraBanco(primeiro)! < doc) e.venc = `O vencimento (${primeiro}) é antes da data da despesa (${data}). No alto da tela vai a data do documento, e não a do pagamento.`;
+      }
     } else if (noCartao && !cartaoId) e.cartao = 'Escolha qual cartão (ou cadastre o cartão).';
     else if (!dataValida(primeiro)) e.venc = noCartao ? 'Informe o vencimento da fatura.' : Number(nParc) > 1 ? 'Informe o primeiro vencimento.' : 'Informe o vencimento.';
     else if (!e.valor) {
@@ -545,6 +571,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
       valor: total,
       pago,
       conta_bancaria_id: noCartao ? null : bancoId,
+      ...(comAtraso ? { data_pagamento: paraBanco(dataPag), data_vencimento: paraBanco(primeiro), multa: n(multa) ?? 0, juros: n(juros) ?? 0 } : {}),
       rateio: rateio.map((x) => ({ centro_custo_id: x.centroId, percentual: n(x.perc) })),
       parcelas: pago ? [] : parcelas.map((x) => ({ vencimento: paraBanco(x.venc), valor: n(x.valor) })),
       codigo_barras: cb ?? '',
@@ -562,7 +589,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     const destino = res.pago
       ? res.baixa === 'pendente'
         ? 'O pagamento ficou aguardando a aprovação do Produtor, em Contas a pagar.'
-        : 'Já saiu do caixa/banco escolhido.'
+        : `Já saiu do caixa/banco escolhido${comAtraso ? `: ${formatarMoeda(totalPago)} em ${dataPag}, com multa e juros` : ''}.`
       : noCartao
         ? `${res.parcelas > 1 ? `${res.parcelas} parcelas lançadas` : 'Lançada'} no contas a pagar do cartão, 1ª fatura ${primeiro}.${eCartao ? ` Atenção: o cartão não foi aplicado (${eCartao}).` : ''}`
         : res.parcelas > 1
@@ -720,12 +747,45 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
           { valor: 'cartao', rotulo: 'Cartão de crédito' },
         ]}
         valor={pagto}
-        aoMudar={setPagto}
+        aoMudar={(v) => {
+          setPagto(v);
+          // o documento lido já trouxe um vencimento que passou: abre os campos do atraso
+          if (v[0] === 'pago' && dataValida(primeiro) && paraBanco(primeiro)! < hojeBanco()) setAtraso(true);
+        }}
       />
       {pago ? (
         <>
           <SeletorLista rotulo="De onde saiu o dinheiro *" valorId={bancoId} aoMudar={setBancoId} carregar={carregarBancos} erro={erros.banco} vazio="Nenhuma conta. Cadastre em Financeiro › Bancos e caixa." />
-          <Text style={estilos.nota}>Sai do caixa ou do banco na data da despesa. Não fica nada em aberto no contas a pagar.</Text>
+          <Interruptor
+            rotulo="Paguei com atraso"
+            descricao="Para informar o vencimento, a data do pagamento, a multa e os juros."
+            valor={atraso}
+            aoMudar={setAtraso}
+          />
+          {atraso ? (
+            <>
+              <View style={estilos.linha}>
+                <View style={{ flex: 1 }}>
+                  <CampoData rotulo="Vencimento *" valor={primeiro} aoMudar={setPrimeiro} erro={erros.venc} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <CampoData rotulo="Data do pagamento *" valor={dataPag} aoMudar={setDataPag} erro={erros.dataPag} />
+                </View>
+              </View>
+              <View style={estilos.linha}>
+                <View style={{ flex: 1 }}>
+                  <CampoMoeda rotulo="Multa" valor={multa} aoMudar={setMulta} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <CampoMoeda rotulo="Juros" valor={juros} aoMudar={setJuros} />
+                </View>
+              </View>
+              <Text style={estilos.soma}>Total pago {formatarMoeda(totalPago)}</Text>
+              <Text style={estilos.nota}>No campo Valor vai o valor original, sem multa e juros. Eles entram em Despesas Financeiras › Juros. A data no alto da tela é a do documento: diz em que mês a despesa entra no resultado.</Text>
+            </>
+          ) : (
+            <Text style={estilos.nota}>Sai do caixa ou do banco na data da despesa. Não fica nada em aberto no contas a pagar.</Text>
+          )}
         </>
       ) : (
         <>

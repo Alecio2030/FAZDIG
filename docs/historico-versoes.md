@@ -4365,3 +4365,9 @@ Banco: nada a rodar nesta versão.
 ## V310 · Lançar conta já vencida
 - Contas a pagar e a receber: quando o vencimento é antes da data de emissão (que abre com a data de hoje), a tela pergunta "Conta já vencida": usar o vencimento como emissão ou corrigir a data. Antes recusava o lançamento.
 - Sem mudança no banco.
+
+## V311 · Despesa sem estoque já paga com atraso
+- Compras › Despesa › Já paguei: a opção "Paguei com atraso" abre o vencimento, a data do pagamento, a multa e os juros, com o total pago.
+- O valor da despesa continua o original. Multa e juros vão para Despesas Financeiras › Juros, na data do pagamento, e o total sai do banco nessa data.
+- Ao alterar a despesa, esses dados voltam preenchidos.
+- Banco: `V311-banco.sql`.

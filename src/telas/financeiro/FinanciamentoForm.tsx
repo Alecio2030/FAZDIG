@@ -55,6 +55,12 @@ import { centrosAtivos } from '../../lib/planoTodo';
 const n = (t: string) => lerNumero(t);
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const soLetrasNumeros = (t: string) => t.replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+/** V318: no empréstimo particular, primeiro o mais comum: juros todo mês e o principal no final */
+const OPCOES_EMPRESTIMO = [
+  { valor: 'unico', rotulo: 'Principal no final' },
+  { valor: 'price', rotulo: 'Parcelas iguais' },
+  { valor: 'sac', rotulo: 'Principal fixo + juros' },
+];
 const BANCO_VAZIO: BancoDigitado = { numero: '', nome: '', agencia: '', local: '' };
 const r4 = (x: number) => Math.round(x * 10000) / 10000;
 /** Valores diferentes já usados, os mais usados primeiro (para sugerir ao digitar). */
@@ -122,7 +128,7 @@ function Cadastro({ emp, editarId, aoSair }: { emp: boolean; editarId: string | 
   // V317 (empréstimo): quem emprestou, taxa ao mês ou ao ano e, no pagamento único, de quanto em quanto tempo vencem os juros
   const [credorId, setCredorId] = useState<string | null>(null);
   const [taxaPor, setTaxaPor] = useState<string[]>(['mes']);
-  const [jurosVenc, setJurosVenc] = useState<string[]>(['final']);
+  const [jurosVenc, setJurosVenc] = useState<string[]>(['mensal']); // V318: o usual entre particulares é pagar os juros todo mês
   const [proximo, setProximo] = useState<number | null>(null);
   const [contrato, setContrato] = useState('');
   const [titular, setTitular] = useState('');
@@ -165,7 +171,7 @@ function Cadastro({ emp, editarId, aoSair }: { emp: boolean; editarId: string | 
   const [indicePerc, setIndicePerc] = useState('100');
   const [cmOrdem, setCmOrdem] = useState<string[]>(['corrigido']);
   // parcelas
-  const [sistema, setSistema] = useState<string[]>(['price']);
+  const [sistema, setSistema] = useState<string[]>([emp ? 'unico' : 'price']);
   const [qtd, setQtd] = useState('');
   const [period, setPeriod] = useState<string[]>(['mensal']);
   const [periodDias, setPeriodDias] = useState('30');
@@ -466,7 +472,7 @@ function Cadastro({ emp, editarId, aoSair }: { emp: boolean; editarId: string | 
     setBanco(BANCO_VAZIO);
     setCredorId(null);
     setTaxaPor(['mes']);
-    setJurosVenc(['final']);
+    setJurosVenc(['mensal']);
     setRepetidos([]);
     setConfirmarRepetido(null);
     setFinalidade(['custeio']);
@@ -489,7 +495,7 @@ function Cadastro({ emp, editarId, aoSair }: { emp: boolean; editarId: string | 
     setIndiceCod(['nenhum']);
     setIndicePerc('100');
     setCmOrdem(['corrigido']);
-    setSistema(['price']);
+    setSistema([emp ? 'unico' : 'price']);
     setQtd('');
     setPeriod(['mensal']);
     setPeriodDias('30');
@@ -772,8 +778,8 @@ function Cadastro({ emp, editarId, aoSair }: { emp: boolean; editarId: string | 
 
       {/* ---------- juros ---------- */}
       <Secao titulo="Juros" />
-      <Escolha rotulo="Sistema de cálculo dos juros e das parcelas" opcoes={SISTEMAS.map((s) => ({ valor: s.valor, rotulo: emp ? s.rotulo.replace(/^SP?A?C · /, '') : s.rotulo }))} valor={sistema} aoMudar={setSistema} />
-      <Text style={estilos.nota}>{jurosAntes ? 'O principal é pago de uma vez no vencimento; os juros vencem antes, a cada período.' : SISTEMAS.find((s) => s.valor === sisTela)?.explica.replace(emp ? /^S[^:]*?\((tabela Price)\): |^SAC, [^:]*: /i : /^$/, '')}</Text>
+      <Escolha rotulo={emp ? 'Como vai ser pago' : 'Sistema de cálculo dos juros e das parcelas'} opcoes={emp ? OPCOES_EMPRESTIMO : SISTEMAS.map((s) => ({ valor: s.valor, rotulo: s.rotulo }))} valor={sistema} aoMudar={setSistema} />
+      <Text style={estilos.nota}>{jurosAntes ? 'Os juros são pagos a cada período, no mesmo dia do vencimento final, e o principal de uma vez só, no fim.' : SISTEMAS.find((s) => s.valor === sisTela)?.explica.replace(emp ? /^S[^:]*?\((tabela Price)\): |^SAC, [^:]*: /i : /^$/, '')}</Text>
       {emp && sisTela === 'unico' && (
         <Escolha rotulo="Vencimento dos juros" opcoes={[{ valor: 'final', rotulo: 'No final, com o principal' }, ...PERIODICIDADES.filter((x) => x.valor !== 'dias').map((x) => ({ valor: x.valor, rotulo: x.valor === 'mensal' ? 'Todo mês' : x.valor === 'anual' ? 'Todo ano' : x.rotulo }))]} valor={jurosVenc} aoMudar={setJurosVenc} />
       )}
@@ -867,7 +873,7 @@ function Cadastro({ emp, editarId, aoSair }: { emp: boolean; editarId: string | 
           </View>
         </>
       )}
-      <CampoData rotulo={sisTela === 'unico' ? 'Vencimento *' : antigo ? 'Vencimento da próxima parcela a pagar *' : 'Vencimento da primeira parcela *'} valor={primeiro} aoMudar={setPrimeiro} erro={erros.primeiro} />
+      <CampoData rotulo={sisTela === 'unico' ? (emp ? 'Vencimento do principal *' : 'Vencimento *') : antigo ? 'Vencimento da próxima parcela a pagar *' : 'Vencimento da primeira parcela *'} valor={primeiro} aoMudar={setPrimeiro} erro={erros.primeiro} />
       {antigo && primeiroIso && primeiroIso < paraBanco(hojeBR())! && <Text style={estilos.erro}>Essa data já passou. Em contrato em andamento, informe o vencimento da próxima parcela a pagar, e não o da primeira parcela do contrato.</Text>}
       {sis === 'price' && (
         <CampoMoeda
@@ -1360,7 +1366,7 @@ function Detalhe({ id, aoVoltar, aoAlterar }: { id: string; aoVoltar: () => void
       <Dado rotulo="Juros da carência" valor={f.juros_carencia === 'fixos' && Number(f.carencia_cota) ? `${formatarMoeda(Number(f.carencia_cota))} em cada parcela` : null} />
       <Dado rotulo="Indexador" valor={f.indexador ? `${f.indexador}${Number(f.indexador_perc ?? 100) !== 100 ? ` · ${formatarNumero(Number(f.indexador_perc), Number.isInteger(Number(f.indexador_perc)) ? 0 : 2)}% do índice` : ''} · ${f.cm_ordem === 'separado' ? 'correção e juros separados' : 'juros sobre o saldo corrigido'}` : null} />
       <Dado rotulo="Parcela do contrato" valor={Number(f.parcela_fixa) ? `${formatarMoeda(Number(f.parcela_fixa))} (valor fixo informado)` : null} />
-      <Dado rotulo="Sistema de cálculo" valor={emp && f.sistema === 'sac' && Number(f.parcelas_qtd) === 1 && f.juros_carencia === 'pagos' ? `Pagamento único · juros: ${PERIODICIDADES.find((p) => p.valor === f.periodicidade)?.rotulo.toLowerCase() ?? ''}` : `${ROTULO_SISTEMA[f.sistema]}${f.sistema === 'unico' ? '' : ` · ${f.parcelas_qtd} parcelas · ${PERIODICIDADES.find((p) => p.valor === f.periodicidade)?.rotulo.toLowerCase() ?? ''}${f.periodicidade === 'dias' ? `: ${f.periodicidade_dias} dias` : ''}`}`} />
+      <Dado rotulo="Sistema de cálculo" valor={emp && f.sistema === 'sac' && Number(f.parcelas_qtd) === 1 && f.juros_carencia === 'pagos' ? `Principal no final · juros: ${PERIODICIDADES.find((p) => p.valor === f.periodicidade)?.rotulo.toLowerCase() ?? ''}` : `${ROTULO_SISTEMA[f.sistema]}${f.sistema === 'unico' ? '' : ` · ${f.parcelas_qtd} parcelas · ${PERIODICIDADES.find((p) => p.valor === f.periodicidade)?.rotulo.toLowerCase() ?? ''}${f.periodicidade === 'dias' ? `: ${f.periodicidade_dias} dias` : ''}`}`} />
       <Dado rotulo="Prazo" valor={f.prazo_dias != null ? `${formatarNumero(Number(f.prazo_dias))} dias` : null} />
       <Dado rotulo="Centro de custo" valor={um(f.centro) ? `${um(f.centro).codigo ?? ''} ${um(f.centro).nome}`.trim() : null} />
 

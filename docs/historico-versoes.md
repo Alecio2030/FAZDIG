@@ -4408,6 +4408,7 @@ Banco: nada a rodar nesta versão.
 - Banco: V317-banco.sql (já rodado). Não apaga nem altera dados.
 - V317-banco-2.sql (já rodado): o balancete e o razão mostram os títulos da conta 2.01.04.050 nela, e não em Fornecedores Diversos.
 - 28/12/2026, a pedido do dono: 16 títulos lançados direto no Contas a pagar (nº 800, 842, 957, 1123, 1633 a 1641, 1644 a 1646) passaram de 2.01.04.001 para 2.01.04.050; valores e vencimentos não mudaram.
+- 28/12/2026, a pedido do dono: esses 16 títulos foram ligados a 14 empréstimos (nº 1 a 14) na tela Empréstimos, sem mudar número, valor nem vencimento. Falta completar taxa e vencimento dos juros.
 
 ## V318 · Empréstimo particular: juros todo mês como padrão
 

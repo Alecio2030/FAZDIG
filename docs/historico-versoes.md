@@ -4406,3 +4406,5 @@ Banco: nada a rodar nesta versão.
 - Empréstimo: credor, para que é, data, valor, conta ou caixa em que entrou, forma de calcular, taxa ao mês ou ao ano, vencimento dos juros, correção monetária, nº de parcelas e vencimentos. Sem IOF e o que é de banco.
 - As parcelas vão para o Contas a pagar; a dívida, para Empréstimos Particulares (2.01.04.050) e, a que vence depois de 12 meses, para 2.02.01.050.
 - Banco: V317-banco.sql (já rodado). Não apaga nem altera dados.
+- V317-banco-2.sql (já rodado): o balancete e o razão mostram os títulos da conta 2.01.04.050 nela, e não em Fornecedores Diversos.
+- 28/12/2026, a pedido do dono: 16 títulos lançados direto no Contas a pagar (nº 800, 842, 957, 1123, 1633 a 1641, 1644 a 1646) passaram de 2.01.04.001 para 2.01.04.050; valores e vencimentos não mudaram.

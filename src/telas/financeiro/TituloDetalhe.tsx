@@ -12,6 +12,7 @@ import { doBanco } from '../../lib/datas';
 import { formatarMoeda, formatarNumero } from '../../lib/formatos';
 import { abrirFotoDocumento } from '../../lib/documentos';
 import { excluirComEstorno } from '../../lib/excluir';
+import { eDono } from '../../lib/acessos';
 import { perguntar } from '../../lib/perguntar';
 import { Alert } from '../../lib/alerta';
 import { ROTULO_BAIXA, saldoTitulo, textoCompetencia, textoPrazo, textosTitulo, um } from '../../lib/titulos';
@@ -26,7 +27,7 @@ const VAZIO = '–';
 export default function TituloDetalhe() {
   const navegacao = useNavigation<NavPilha>();
   const { params } = useRoute<RouteProp<PilhaParams, 'TituloDetalhe'>>();
-  const { fazendas } = useSessao();
+  const { fazendas, fazendaAtiva } = useSessao();
   const [t, setT] = useState<any>(null);
   const [baixas, setBaixas] = useState<any[]>([]);
   const [erro, setErro] = useState<string | null>(null);
@@ -238,6 +239,11 @@ export default function TituloDetalhe() {
           </View>
         );
       })}
+
+      {/* V316: lançado no título errado */}
+      {eDono(fazendaAtiva?.perfil) && baixas.some((b) => (b.situacao === 'pendente' || b.situacao === 'confirmada') && !b.compensa_venda_id) && (
+        <Botao titulo={`Retirar o ${tx.pagamento}`} tipo="perigo" onPress={() => navegacao.navigate('TituloBaixa', { id: t.id })} />
+      )}
 
       <Secao titulo="Outros" />
       <Dado rotulo="Observações" valor={t.observacoes} />

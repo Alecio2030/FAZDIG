@@ -4392,3 +4392,10 @@ Banco: nada a rodar nesta versão.
 - Contas a pagar › Consultar (e Contas a receber): pergunta "Com ou sem os títulos em aberto?": Com (em aberto e pagos), Sem (só os pagos) ou Só os em aberto.
 - Vale para os totais, por vencimento, por fornecedor, por tipo, a busca e as impressões. Numa nota com parte das parcelas de fora, avisa quantas ficaram.
 - Não mudou o banco.
+
+## V316 · Retirar um pagamento lançado no título errado
+
+- Contas a pagar › Pagar: botão "Pago errado? Retirar um pagamento" mostra os últimos 30 pagamentos lançados. Também há "Retirar o pagamento" dentro do título.
+- Só o Produtor e o Administrador podem, inclusive no pagamento que ainda espera aprovação (o banco confere).
+- Pede o motivo. O título volta a ficar em aberto, o saldo da conta é acertado e o registro fica guardado como estornado.
+- Banco: V316-banco.sql (já rodado). Não apaga nem altera dados.

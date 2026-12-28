@@ -6,6 +6,7 @@ import Botao from '../../componentes/Botao';
 import Linha from '../../componentes/Linha';
 import Lista from '../../componentes/Lista';
 import Aviso from '../../componentes/Aviso';
+import RetirarPagamento from '../../componentes/RetirarPagamento';
 import TotaisTitulos from '../../componentes/TotaisTitulos';
 import TitulosAgrupados, { ResultadoBusca } from '../../componentes/TitulosAgrupados';
 import { useSessao } from '../../contexto/SessaoContext';
@@ -13,6 +14,7 @@ import Escolha from '../../componentes/Escolha';
 import { TODAS, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade } from '../../lib/unidades';
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { buscarAutorizacao, type Autorizacao } from '../../lib/autorizacao';
+import { eDono } from '../../lib/acessos';
 import { hojeBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { somarDias } from '../../lib/reproducao';
@@ -175,11 +177,12 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
               )}
             </>
           )}
+          {eDono(fazendaAtiva?.perfil) && <RetirarPagamento tipo={tipo} unidade={und} />}
           <Text style={estilos.nota}>
             {tipo === 'pagar'
               ? 'Toque no título para pagar: Pix, boleto, débito em conta, dinheiro ou cartão de crédito. No Pix e no boleto o sistema copia o código e abre o app do banco; no cartão, o título vai para a fatura. Depois, a baixa com o comprovante.'
               : `Toque no título para ${tx.pagar} (dar baixa).`}{' '}
-            Para estornar um {tx.pagamento}, busque o título pelo número e toque em "Mostrar também o já {tx.pago}".
+            Só o Produtor e o Administrador retiram um {tx.pagamento} já lançado.
           </Text>
         </>
       )}

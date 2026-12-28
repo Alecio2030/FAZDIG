@@ -239,12 +239,12 @@ export default function TituloBaixa() {
   async function estornar(b: any) {
     setErro(null);
     setAviso(null);
-    if (!motivo.trim()) return setErro('Informe o motivo do estorno.');
+    if (!motivo.trim()) return setErro('Informe o motivo. Ex.: título errado.');
     const { error } = await supabase.rpc('estornar_baixa', { p_id: b.id, p_motivo: motivo });
     if (error) return setErro(traduzirErro(error));
     setAcao(null);
     setMotivo('');
-    setAviso(`${tx.Pagamento} estornado: o valor voltou para o saldo do título e a conta foi acertada.`);
+    setAviso(`${tx.Pagamento} retirado: o título voltou a ficar em aberto e o saldo da conta foi acertado.`);
     await carregar(true);
   }
 
@@ -370,7 +370,7 @@ export default function TituloBaixa() {
       {baixas.length > 0 && <Secao titulo={`${tx.Pagamentos} deste título`} />}
       {baixas.map((b) => {
         const viva = b.situacao === 'pendente' || b.situacao === 'confirmada';
-        const podeEstornar = viva && (dono || (b.situacao === 'pendente' && b.created_by === eu));
+        const podeEstornar = viva && !b.compensa_venda_id && (dono || (tx.receber && b.situacao === 'pendente' && b.created_by === eu)) /* V316: a pagar, só o Produtor e o Administrador */;
         const extras = [Number(b.juros) ? `juros ${formatarMoeda(Number(b.juros))}` : null, Number(b.multa) ? `multa ${formatarMoeda(Number(b.multa))}` : null, Number(b.desconto) ? `desconto ${formatarMoeda(Number(b.desconto))}` : null].filter(Boolean);
         return (
           <View key={b.id} style={[estilos.baixa, !viva && { opacity: 0.7 }]}>
@@ -393,13 +393,13 @@ export default function TituloBaixa() {
             ) : null}
             {acao?.id === b.id ? (
               <>
-                <Campo rotulo={acao!.tipo === 'estornar' ? 'Motivo do estorno *' : 'Motivo da rejeição'} value={motivo} onChangeText={setMotivo} autoCapitalize="sentences" />
+                <Campo rotulo={acao!.tipo === 'estornar' ? `Por que retirar este ${tx.pagamento}? *` : 'Motivo da rejeição'} value={motivo} onChangeText={setMotivo} autoCapitalize="sentences" />
                 <View style={estilos.linha}>
                   <View style={{ flex: 1 }}>
                     <Botao titulo="Voltar" tipo="secundario" onPress={() => { setAcao(null); setMotivo(''); }} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Botao titulo={acao!.tipo === 'estornar' ? 'Estornar' : 'Rejeitar'} tipo="perigo" onPress={() => (acao!.tipo === 'estornar' ? estornar(b) : confirmar(b, false))} />
+                    <Botao titulo={acao!.tipo === 'estornar' ? 'Retirar' : 'Rejeitar'} tipo="perigo" onPress={() => (acao!.tipo === 'estornar' ? estornar(b) : confirmar(b, false))} />
                   </View>
                 </View>
               </>
@@ -415,11 +415,8 @@ export default function TituloBaixa() {
                     </View>
                   </View>
                 )}
-                {podeEstornar && !(b.situacao === 'pendente' && dono) && (
-                  <Text style={[estilos.link, { color: cores.erro }]} onPress={() => { setAcao({ id: b.id, tipo: 'estornar' }); setMotivo(''); }}>
-                    {b.situacao === 'pendente' ? `Desfazer este ${tx.pagamento}` : `Estornar este ${tx.pagamento}`}
-                  </Text>
-                )}
+                {podeEstornar && !(b.situacao === 'pendente' && dono) && <Botao titulo={`Retirar este ${tx.pagamento}`} tipo="perigo" onPress={() => { setAcao({ id: b.id, tipo: 'estornar' }); setMotivo(''); }} />}
+                {b.situacao === 'pendente' && dono && <Text style={estilos.nota}>Lançado errado? Toque em Rejeitar: o {tx.pagamento} sai e o título volta a ficar em aberto.</Text>}
               </>
             )}
           </View>

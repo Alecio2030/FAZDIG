@@ -6,6 +6,7 @@ import Busca from './Busca';
 import CampoData from './CampoData';
 import Escolha from './Escolha';
 import Lista from './Lista';
+import NotasFornecedor from './NotasFornecedor';
 import Secao from './Secao';
 import TotaisTitulos from './TotaisTitulos';
 import { dataValida, doBanco, hojeBR, hojeBanco, paraBanco } from '../lib/datas';
@@ -13,7 +14,10 @@ import { formatarMoeda } from '../lib/formatos';
 import { somarDias } from '../lib/reproducao';
 import { limparBusca } from '../lib/useBusca';
 import { origemTitulo, saldoTitulo, um, type TipoTitulo, type Titulo } from '../lib/titulos';
-import { imprimirTitulos } from '../lib/imprimir';
+import { imprimirNotas, imprimirTitulos } from '../lib/imprimir';
+import { montarNotas } from '../lib/notasTitulos';
+import { lerTitulosDasNotas } from '../lib/titulosDados';
+import { traduzirErro } from '../lib/supabase';
 import { cores, tam } from '../tema';
 
 type Modo = 'periodo' | 'pessoa' | 'tipo';
@@ -25,7 +29,7 @@ type Grupo = { chave: string; nome: string; detalhe: string; titulos: Titulo[]; 
  *  - por fornecedor (ou cliente): todos com o total em aberto, o maior primeiro; tocando, abre os títulos dele,
  *  - por tipo: pela natureza da despesa (ou receita), com a origem (compra, financiamento...) em cada título.
  */
-export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0, sufixo = '' }: { abertos: Titulo[] | null; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode; /** V293: o período abre de hoje até tantos dias */ dias?: number; /** V298: filtro usado, para o título da impressão */ sufixo?: string }) {
+export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0, sufixo = '', porNota }: { /** V307 (consulta): dentro do fornecedor, por nota e parcelas */ porNota?: boolean; abertos: Titulo[] | null; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode; /** V293: o período abre de hoje até tantos dias */ dias?: number; /** V298: filtro usado, para o título da impressão */ sufixo?: string }) {
   const ateInicial = doBanco(somarDias(hojeBanco(), dias));
   const receber = tipo === 'receber';
   const [modo, setModo] = useState<string[]>(['periodo']);
@@ -36,6 +40,7 @@ export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0, sufix
   const [gDe, setGDe] = useState('');
   const [gAte, setGAte] = useState('');
   const [aberto, setAberto] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
   const hoje = hojeBanco();
   const m = modo[0] as Modo;
   const soma = (l: Titulo[]) => l.reduce((s, t) => s + saldoTitulo(t), 0);
@@ -185,8 +190,14 @@ export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0, sufix
                       { rotulo: `Total (${g.titulos.length})`, valor: g.total, forte: true },
                     ]}
                   />
-                  <Lista>{g.titulos.map(linha)}</Lista>
-                  <Botao titulo={`Imprimir: ${g.nome}`} tipo="secundario" onPress={() => imprimirTitulos(g.nome, g.titulos, tipo, textoPeriodo())} />
+                  {porNota && m === 'pessoa' ? (
+                    <NotasFornecedor titulos={g.titulos} tipo={tipo} de={dataValida(gDe) ? paraBanco(gDe) : null} ate={dataValida(gAte) ? paraBanco(gAte) : null} semNome subtitulo={textoPeriodo()} />
+                  ) : (
+                    <>
+                      <Lista>{g.titulos.map(linha)}</Lista>
+                      <Botao titulo={`Imprimir: ${g.nome}`} tipo="secundario" onPress={() => imprimirTitulos(g.nome, g.titulos, tipo, textoPeriodo())} />
+                    </>
+                  )}
                 </>
               )}
             </View>
@@ -201,15 +212,27 @@ export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0, sufix
         <Botao
           titulo={`Imprimir todos (${m === 'pessoa' ? (receber ? 'por cliente' : 'por fornecedor') : 'por tipo'})`}
           tipo="secundario"
-          onPress={() =>
+          onPress={async () => {
+            if (porNota && m === 'pessoa') {
+              setErro(null);
+              try {
+                const ts = visiveis.flatMap((g) => g.titulos);
+                const todos = await lerTitulosDasNotas(tipo, ts);
+                imprimirNotas(montarNotas(todos, new Set(ts.map((t) => t.id)), tipo, hoje, dataValida(gDe) ? paraBanco(gDe) : null, dataValida(gAte) ? paraBanco(gAte) : null), tipo, `${textoPeriodo()}${sufixo}`);
+              } catch (e) {
+                setErro(traduzirErro(e));
+              }
+              return;
+            }
             imprimirTitulos(
               `Contas em aberto ${m === 'pessoa' ? (receber ? 'por cliente' : 'por fornecedor') : 'por tipo'}${sufixo}`,
               visiveis.flatMap((g) => g.titulos),
               tipo,
               textoPeriodo(),
-            )
-          }
+            );
+          }}
         />
+        {erro && <Text style={[estilos.dica, { color: cores.erro }]}>{erro}</Text>}
       </>
     );
   }
@@ -238,6 +261,7 @@ export default function TitulosAgrupados({ abertos, tipo, linha, dias = 0, sufix
 }
 
 const estilos = StyleSheet.create({
+  cabecalho: { fontSize: tam.subtitulo, fontWeight: '800', color: cores.primariaEscura, borderBottomWidth: 2, borderBottomColor: cores.primaria, paddingBottom: 6 },
   dica: { fontSize: tam.texto, color: cores.textoSuave, textAlign: 'center', lineHeight: 24, marginTop: 8 },
   resumo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, backgroundColor: cores.cartao, borderRadius: tam.raio, borderWidth: 1, borderColor: cores.borda, padding: 12 },
   resumoTexto: { flex: 1, fontSize: tam.pequeno + 1, color: cores.textoSuave, fontWeight: '600' },
@@ -255,7 +279,7 @@ const estilos = StyleSheet.create({
  * V235: resultado da busca (fornecedor/cliente, nº, descrição ou documento) com o período de vencimento
  * (em branco = todos) e, no início, a soma: vencidos, a vencer, total em aberto e o que já foi pago.
  */
-export function ResultadoBusca({ achados, tipo, linha, rotulo }: { achados: Titulo[]; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode; rotulo?: string }) {
+export function ResultadoBusca({ achados, tipo, linha, rotulo, porNota }: { /** V307 (consulta): por fornecedor/cliente, nota e parcelas */ porNota?: boolean; achados: Titulo[]; tipo: TipoTitulo; linha: (t: Titulo) => React.ReactNode; rotulo?: string }) {
   const [de, setDe] = useState('');
   const [ate, setAte] = useState('');
   const hoje = hojeBanco();
@@ -268,8 +292,11 @@ export function ResultadoBusca({ achados, tipo, linha, rotulo }: { achados: Titu
   const vencido = abertos.filter((t) => t.data_vencimento < hoje).reduce((s, t) => s + saldoTitulo(t), 0);
   const total = abertos.reduce((s, t) => s + saldoTitulo(t), 0);
   const pago = lst.reduce((s, t) => s + Number(t.valor_pago ?? 0), 0);
+  // um fornecedor só: o nome vai uma vez, no alto de tudo
+  const unico = porNota && lst.length > 0 && lst.every((t) => t.pessoa_id && t.pessoa_id === lst[0].pessoa_id) ? (um(lst[0].pessoa)?.nome as string | undefined) : undefined;
   return (
     <View style={{ gap: 8 }}>
+      {unico ? <Text style={estilos.cabecalho}>{unico}</Text> : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ flex: 1 }}>
           <CampoData rotulo="Vencimento de" valor={de} aoMudar={setDe} />
@@ -306,6 +333,15 @@ export function ResultadoBusca({ achados, tipo, linha, rotulo }: { achados: Titu
       )}
       {lst.length === 0 ? (
         <Text style={estilos.dica}>Nenhum título {de || ate ? 'neste período' : ''}.</Text>
+      ) : porNota ? (
+        <NotasFornecedor
+          titulos={lst}
+          tipo={tipo}
+          de={i}
+          ate={f}
+          semNome={!!unico}
+          subtitulo={`${tipo === 'receber' ? 'Contas a receber' : 'Contas a pagar'}${de || ate ? ` · vencimento ${de ? `de ${de} ` : ''}${ate ? `até ${ate}` : ''}` : ''}`}
+        />
       ) : (
         <>
           <Lista>{lst.map(linha)}</Lista>

@@ -314,7 +314,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       {erro && <Aviso tipo="erro" texto={erro} />}
       {pessoaSel ? (
         <Text style={estilos.link} onPress={() => { setPessoaSel(null); setBusca(''); }}>
-          Só os títulos de {pessoaSel.nome} · limpar
+          Limpar e procurar outro {tipo === 'receber' ? 'cliente' : 'fornecedor'}
         </Text>
       ) : sugestoes.length > 0 ? (
         <View style={{ gap: 4 }}>
@@ -332,7 +332,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
         ) : achados.length === 0 ? (
           <Text style={estilos.dica}>Nenhum título com "{termo}".</Text>
         ) : (
-          <ResultadoBusca achados={achados} tipo={tipo} linha={linhaTitulo} rotulo={busca.trim()} />
+          <ResultadoBusca achados={achados} tipo={tipo} linha={linhaTitulo} rotulo={busca.trim()} porNota />
         )
       ) : relacao ? (
         <>
@@ -343,7 +343,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       ) : (
         <View style={{ gap: 10 }}>
           {quadroTotais()}
-          <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linhaTitulo} sufixo={sufixo} />
+          <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linhaTitulo} sufixo={sufixo} porNota />
           <Secao titulo="Outras relações" />
           {RELACOES.map((r) => (
             <Botao key={r.valor} titulo={r.rotulo} tipo="secundario" onPress={() => setRelacao(r.valor)} />

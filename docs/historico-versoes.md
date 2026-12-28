@@ -4343,3 +4343,9 @@ Banco: nada a rodar nesta versão.
 - Corrigido: depois de excluir, a compra continuava aparecendo na lista da busca e, ao tocar nela, dava erro. Agora a lista se refaz ao voltar (Compras, Contas a pagar e a receber, Vendas, Imobilizado e Reprodução).
 - Registro já excluído: o aviso diz isso, em vez do erro em inglês.
 - Banco: `V306-banco.sql`.
+
+## V307 · Consulta de contas pelo fornecedor, por nota e parcelas
+- O nome do fornecedor aparece uma vez só, no cabeçalho. Abaixo, cada nota: nº da compra, nº da NF, data e valor da NF e as parcelas com vencimento, valor e, se paga, a data do pagamento.
+- Vale na busca pelo nome, em "Contas em aberto › Por fornecedor" (que agora mostra também as parcelas já pagas da nota) e na impressão, em folha deitada. Igual no Contas a receber, por cliente.
+- Título lançado sem compra aparece como "Sem compra", com o documento e o valor. Compra paga no cartão mostra de quem foi comprada.
+- Sem mudança no banco.

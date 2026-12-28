@@ -7,6 +7,7 @@ import { doBanco, hojeBanco } from './datas';
 import { formatarMoeda } from './formatos';
 import { origemTitulo, saldoTitulo, um, type TipoTitulo, type Titulo } from './titulos';
 import { comSigla } from './numeroCompra';
+import { linhasImpressao, type GrupoNotas } from './notasTitulos';
 
 const esc = (s: unknown) =>
   String(s ?? '')
@@ -18,16 +19,17 @@ const esc = (s: unknown) =>
 export type Coluna = { titulo: string; direita?: boolean };
 
 /** Imprime uma tabela simples: título, subtítulo, colunas, linhas e quadro de totais. */
-export function imprimirTabela(p: { titulo: string; subtitulo?: string; colunas: Coluna[]; linhas: (string | number | null)[][]; totais?: [string, string][]; rodape?: string }) {
+export function imprimirTabela(p: { titulo: string; subtitulo?: string; colunas: Coluna[]; linhas: (string | number | null)[][]; /** V307: relação dividida: o título da seção uma vez e as linhas dela */ secoes?: { titulo: string; linhas: (string | number | null)[][] }[]; paisagem?: boolean; totais?: [string, string][]; rodape?: string }) {
   const w = globalThis as any; // sem os tipos do navegador no projeto (igual a lib/web.ts)
   if (Platform.OS !== 'web' || !w.document) {
     Alert.alert('Imprimir', 'A impressão é feita pelo computador: abra o sistema no navegador do PC e toque em Imprimir.');
     return;
   }
   const agora = new Date();
+  const corpo = (ls: (string | number | null)[][]) => ls.map((l) => `<tr>${l.map((v, i: number) => `<td${p.colunas[i]?.direita ? ' class="d"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('');
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(p.titulo)}</title>
 <style>
-  @page { size: A4; margin: 12mm; }
+  @page { size: A4${p.paisagem ? ' landscape' : ''}; margin: 12mm; }
   body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; color: #222; margin: 0; }
   h1 { font-size: 14pt; margin: 0 0 2px; }
   .sub { color: #555; margin-bottom: 8px; }
@@ -36,6 +38,7 @@ export function imprimirTabela(p: { titulo: string; subtitulo?: string; colunas:
   td { border-bottom: 1px solid #ddd; padding: 3px 5px; vertical-align: top; }
   .d { text-align: right; white-space: nowrap; }
   tr { page-break-inside: avoid; }
+  .sec td { font-weight: bold; font-size: 11.5pt; border-bottom: 1.5px solid #333; padding-top: 12px; }
   thead { display: table-header-group; }
   .tot { margin-top: 10px; display: flex; gap: 24px; justify-content: flex-end; font-weight: bold; }
   .tot span { color: #555; font-weight: normal; margin-right: 6px; }
@@ -44,7 +47,7 @@ export function imprimirTabela(p: { titulo: string; subtitulo?: string; colunas:
 <h1>${esc(p.titulo)}</h1>
 <div class="sub">${esc(p.subtitulo ?? '')}${p.subtitulo ? ' · ' : ''}Impresso em ${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
 <table><thead><tr>${p.colunas.map((c) => `<th${c.direita ? ' class="d"' : ''}>${esc(c.titulo)}</th>`).join('')}</tr></thead>
-<tbody>${p.linhas.map((l) => `<tr>${l.map((v, i: number) => `<td${p.colunas[i]?.direita ? ' class="d"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+<tbody>${corpo(p.linhas)}${(p.secoes ?? []).map((s) => `<tr class="sec"><td colspan="${p.colunas.length}">${esc(s.titulo)}</td></tr>${corpo(s.linhas)}`).join('')}</tbody></table>
 ${p.totais?.length ? `<div class="tot">${p.totais.map(([r, v]) => `<div><span>${esc(r)}</span>${esc(v)}</div>`).join('')}</div>` : ''}
 ${p.rodape ? `<div class="rod">${esc(p.rodape)}</div>` : ''}
 </body></html>`;
@@ -105,6 +108,36 @@ export function imprimirTitulos(titulo: string, titulos: Titulo[], tipo: TipoTit
       ['Vencidos:', formatarMoeda(vencido)],
       ['A vencer:', formatarMoeda(total - vencido)],
       [`Total em aberto (${abertos.length}):`, formatarMoeda(total)],
+    ],
+  });
+}
+
+/** V307: contas pelo fornecedor (ou cliente): o nome uma vez no cabeçalho; por nota: compra, NF, data, valor e as parcelas. */
+export function imprimirNotas(grupos: GrupoNotas[], tipo: TipoTitulo, subtitulo?: string) {
+  const r = tipo === 'receber';
+  const um1 = grupos.length === 1 ? grupos[0] : null;
+  const soma = (c: 'aberto' | 'vencido' | 'pago') => grupos.reduce((s, g) => s + g[c], 0);
+  imprimirTabela({
+    titulo: um1 ? um1.nome : `${r ? 'Contas a receber por cliente' : 'Contas a pagar por fornecedor'}`,
+    subtitulo: subtitulo ?? (r ? 'Contas a receber' : 'Contas a pagar'),
+    paisagem: true,
+    colunas: [
+      { titulo: r ? 'Nº da venda' : 'Nº da compra' },
+      { titulo: 'Nº da NF' },
+      { titulo: 'Data da NF' },
+      { titulo: 'Valor da NF', direita: true },
+      { titulo: 'Parcela' },
+      { titulo: 'Vencimento' },
+      { titulo: 'Valor da parcela', direita: true },
+      { titulo: r ? 'Recebimento' : 'Pagamento' },
+    ],
+    linhas: um1 ? linhasImpressao(um1) : [],
+    secoes: um1 ? undefined : grupos.map((g) => ({ titulo: `${g.nome} · em aberto ${formatarMoeda(g.aberto)}`, linhas: linhasImpressao(g) })),
+    totais: [
+      [r ? 'Recebido:' : 'Pago:', formatarMoeda(soma('pago'))],
+      ['Vencidos:', formatarMoeda(soma('vencido'))],
+      ['A vencer:', formatarMoeda(soma('aberto') - soma('vencido'))],
+      ['Total em aberto:', formatarMoeda(soma('aberto'))],
     ],
   });
 }

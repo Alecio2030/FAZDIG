@@ -117,6 +117,8 @@ export default function Assistente() {
     const p = {
       ...(op.params ?? {}),
       ...(op.rota === 'EstoqueInsumos' && unidade.id !== ADM ? { fazendaId: unidade.id } : {}),
+      // V312: a fazenda marcada aqui vale também no filtro das telas do Grupo (Pagar, Receber, Aprovar...)
+      ...(op.semFazenda ? {} : { unidade: unidade.id }),
       ...(op.passos.length ? { guia: op.id } : {}),
       ...(consulta ? { aba: 'consultar', soConsulta: true } : {}),
     };

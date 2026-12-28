@@ -22,6 +22,7 @@ import { arquivoEmBase64, lerExtratoIA, lerOfx, sugerirTipo, textoDeBase64, type
 import { cores, tam } from '../../tema';
 import { comSigla } from '../../lib/numeroCompra';
 import { centrosAtivos } from '../../lib/planoTodo';
+import { useUnidadeInicial } from '../../lib/useUnidadeInicial';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -388,7 +389,7 @@ function LinhaPendente({ l, aberta, aoAbrir, sistema, fazendas, rodar }: { l: Li
   const [modo, setModo] = useState<string[]>(['lancar']);
   const [tituloId, setTituloId] = useState<string | null>(null);
   const [baixaId, setBaixaId] = useState<string | null>(null);
-  const [unidade, setUnidade] = useState<string>(ADM);
+  const [unidade, setUnidade] = useState<string>(useUnidadeInicial(ADM));
   const [contaId, setContaId] = useState<string | null>(null);
   const [centroId, setCentroId] = useState<string | null>(null);
   const [pessoaId, setPessoaId] = useState<string | null>(null);

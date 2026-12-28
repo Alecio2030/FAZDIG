@@ -17,6 +17,7 @@ import { TODAS, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade } from '../../l
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { comSigla } from '../../lib/numeroCompra';
+import { useUnidadeInicial } from '../../lib/useUnidadeInicial';
 
 /** V294 · Aba Aprovar: o que já foi pago (ou recebido) e espera a aprovação do Produtor; marca vários e aprova de uma vez. */
 export default function AprovarBaixas({ tipo, aoMudar }: { tipo: TipoTitulo; aoMudar?: () => void }) {
@@ -24,7 +25,7 @@ export default function AprovarBaixas({ tipo, aoMudar }: { tipo: TipoTitulo; aoM
   const navegacao = useNavigation<NavPilha>();
   const { fazendaAtiva, fazendas } = useSessao();
   const dono = eDono(fazendaAtiva?.perfil);
-  const [unidade, setUnidade] = useState<string[]>([TODAS]);
+  const [unidade, setUnidade] = useState<string[]>([useUnidadeInicial()]);
   const und = unidade[0];
   const [lista, setLista] = useState<any[] | null>(null);
   const [marcados, setMarcados] = useState<string[]>([]);

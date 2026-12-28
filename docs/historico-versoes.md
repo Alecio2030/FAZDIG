@@ -4371,3 +4371,8 @@ Banco: nada a rodar nesta versão.
 - O valor da despesa continua o original. Multa e juros vão para Despesas Financeiras › Juros, na data do pagamento, e o total sai do banco nessa data.
 - Ao alterar a despesa, esses dados voltam preenchidos.
 - Banco: `V311-banco.sql`.
+
+## V312 · "O que você quer lançar?" abre na fazenda marcada
+- Pagar uma conta, Receber e as outras telas do Grupo abriam em "Todas (Grupo)" mesmo com a fazenda marcada. Agora abrem já filtradas nela; dá para trocar no filtro da própria tela.
+- Entrando pelo menu Financeiro, continuam abrindo em Todas.
+- Sem mudança no banco.

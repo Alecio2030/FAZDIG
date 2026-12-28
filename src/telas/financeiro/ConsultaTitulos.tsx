@@ -23,6 +23,7 @@ import { lerTitulosAbertos } from '../../lib/titulosDados';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { comSigla, lerNumeroCompra } from '../../lib/numeroCompra';
+import { useUnidadeInicial } from '../../lib/useUnidadeInicial';
 
 type Relacao = 'abertos' | 'pagos' | 'continuas' | 'saldos';
 
@@ -39,7 +40,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   const { fazendaAtiva, fazendas } = useSessao();
   const fid = fazendaAtiva?.id;
   // Contas a pagar e a receber são do Grupo: aparecem todas, com filtro opcional por unidade.
-  const [unidade, setUnidade] = useState<string[]>([TODAS]);
+  const [unidade, setUnidade] = useState<string[]>([useUnidadeInicial()]);
   const und = unidade[0];
   const [busca, setBusca] = useState('');
   const [achados, setAchados] = useState<Titulo[] | null>(null);

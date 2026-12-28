@@ -18,6 +18,7 @@ import { limparBusca } from '../../lib/useBusca';
 import { ROTULO_CAT_IMOB, carregarCategoriasImob, ROTULO_METODO, calcular, quotaDoMes, somarMes, textoMes } from '../../lib/imobilizado';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { useUnidadeInicial } from '../../lib/useUnidadeInicial';
 
 const CAMPOS = '*, rateio:imobilizado_rateios ( percentual, centro:centros_custo ( codigo, nome ) ), alocacoes:imobilizado_alocacoes ( data, de_fazenda_id, para_fazenda_id )';
 
@@ -45,7 +46,7 @@ export default function ConsultaImobilizado() {
   const fid = fazendaAtiva?.id;
   // V169: dentro de uma fazenda só aparecem os bens alocados nela; no Administrativo, todos, com o filtro de onde está alocado.
   const naFazenda = !modoAdm && fazendaAtiva?.tipo === 'fazenda';
-  const [unidade, setUnidade] = useState<string[]>([TODAS]);
+  const [unidade, setUnidade] = useState<string[]>([useUnidadeInicial()]);
   const und = naFazenda && fid ? fid : unidade[0];
   const [busca, setBusca] = useState('');
   const [achados, setAchados] = useState<any[] | null>(null);

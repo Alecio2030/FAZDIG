@@ -21,6 +21,7 @@ import { lerTitulosAbertos } from '../../lib/titulosDados';
 import { TODAS, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade } from '../../lib/unidades';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { useUnidadeInicial } from '../../lib/useUnidadeInicial';
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -29,7 +30,7 @@ export default function AutorizarTitulos({ aoMudar }: { aoMudar?: () => void }) 
   const navegacao = useNavigation<NavPilha>();
   const { fazendaAtiva, fazendas } = useSessao();
   const dono = eDono(fazendaAtiva?.perfil);
-  const [unidade, setUnidade] = useState<string[]>([TODAS]);
+  const [unidade, setUnidade] = useState<string[]>([useUnidadeInicial()]);
   const und = unidade[0];
   const [aut, setAut] = useState<Autorizacao | null>(null);
   const [abertos, setAbertos] = useState<Titulo[] | null>(null);

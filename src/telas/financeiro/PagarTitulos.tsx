@@ -23,6 +23,7 @@ import { lerTitulosAbertos } from '../../lib/titulosDados';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { lerNumeroCompra } from '../../lib/numeroCompra';
+import { useUnidadeInicial } from '../../lib/useUnidadeInicial';
 
 /** Aba Pagar: o que vence hoje e nos próximos 7 dias (V293; o resto por vencimento ou credor), e a busca. O que espera aprovação fica na aba Aprovar (V294). Tocando, abre a baixa. */
 export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) {
@@ -31,7 +32,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   const { fazendaAtiva, fazendas } = useSessao();
   const fid = fazendaAtiva?.id;
   // As contas são do Grupo: todas aparecem; o filtro por unidade é opcional.
-  const [unidade, setUnidade] = useState<string[]>([TODAS]);
+  const [unidade, setUnidade] = useState<string[]>([useUnidadeInicial()]);
   const und = unidade[0];
   const [busca, setBusca] = useState('');
   const [achados, setAchados] = useState<Titulo[] | null>(null);

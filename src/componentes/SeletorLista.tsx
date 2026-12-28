@@ -25,12 +25,14 @@ type Props = {
   dicaBusca?: string;
   /** mostra a opção "Nenhum" para deixar em branco */
   permitirLimpar?: boolean;
+  /** quantos itens mostrar de uma vez (padrão 200) */
+  maximo?: number;
 };
 
 const MAXIMO = 200;
 
 /** Campo que abre uma lista com busca para escolher um item. */
-export default function SeletorLista({ rotulo, valorId, aoMudar, carregar, erro, vazio = 'Nada cadastrado ainda.', dicaBusca = 'Buscar', permitirLimpar = false }: Props) {
+export default function SeletorLista({ rotulo, valorId, aoMudar, carregar, erro, vazio = 'Nada cadastrado ainda.', dicaBusca = 'Buscar', permitirLimpar = false, maximo = MAXIMO }: Props) {
   const [aberto, setAberto] = useState(false);
   const [itens, setItens] = useState<ItemLista[] | null>(null);
   const [busca, setBusca] = useState('');
@@ -98,13 +100,17 @@ export default function SeletorLista({ rotulo, valorId, aoMudar, carregar, erro,
               <ActivityIndicator color={cores.primaria} style={{ marginTop: 24 }} />
             ) : (
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 24 }}>
+                {/* V308: o aviso vai no alto: no fim da lista ninguém via, e o item parecia não existir */}
+                {filtrados.length > maximo && (
+                  <Text style={[estilos.vazio, { marginTop: 0 }]}>Mostrando {maximo} de {filtrados.length}. Use a busca para achar os outros.</Text>
+                )}
                 {permitirLimpar && (
                   <Pressable onPress={() => escolher(null)} style={({ pressed }) => [estilos.opcao, pressed && { opacity: 0.8 }]}>
                     <Text style={[estilos.opcaoTitulo, { color: cores.textoSuave }]}>Nenhum</Text>
                   </Pressable>
                 )}
                 {filtrados.length === 0 && <Text style={estilos.vazio}>{termo ? 'Nada encontrado com essa busca.' : vazio}</Text>}
-                {filtrados.slice(0, MAXIMO).map((i) => {
+                {filtrados.slice(0, maximo).map((i) => {
                   const marcado = i.id === valorId;
                   return (
                     <Pressable
@@ -120,9 +126,6 @@ export default function SeletorLista({ rotulo, valorId, aoMudar, carregar, erro,
                     </Pressable>
                   );
                 })}
-                {filtrados.length > MAXIMO && (
-                  <Text style={estilos.vazio}>Mostrando {MAXIMO} de {filtrados.length}. Use a busca para achar os outros.</Text>
-                )}
               </ScrollView>
             )}
           </View>

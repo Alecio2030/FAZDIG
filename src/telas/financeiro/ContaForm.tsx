@@ -115,22 +115,42 @@ export default function ContaForm() {
       .map((c) => ({ id: c.id, titulo: `${c.codigo}  ${c.nome}`, detalhe: ROTULO_TIPO_CONTA[c.tipo], oculto: !c.ativa }));
   }, []);
 
+  // V308: digitando o código inteiro (ex.: 4.14.02.023), a conta de cima é achada sozinha
+  async function acharPai(): Promise<Pai | null> {
+    const partes = codigo.trim().split('.');
+    if (id || partes.length < 2) return pai;
+    const cima = partes.slice(0, -1).join('.');
+    if (pai?.codigo === cima) return pai;
+    const { data } = await supabase.from('plano_contas').select('id, codigo, nome, tipo').eq('codigo', cima).eq('analitica', false).maybeSingle();
+    if (!data) return pai;
+    const p = data as Pai;
+    setPai(p);
+    setTipo([p.tipo]);
+    setAnalitica(partes.length === NIVEL_MAXIMO);
+    setErros({});
+    return p;
+  }
+
   // ---- salvar ----
   async function salvar() {
     setErro(null);
+    const cima = await acharPai();
     const e: Record<string, string> = {};
     const cod = codigo.trim();
     if (!nome.trim()) e.nome = 'Informe o nome da conta.';
-    const ec = cod ? erroCodigo(cod, pai?.codigo ?? null) : 'Informe o código.';
+    // o grau 2 das Receitas e dos Custos é a fazenda: nasce com o cadastro dela
+    if (!id && cima && /^[34]$/.test(cima.codigo))
+      return setErro('Este grau é o da fazenda e é criado sozinho, com todas as contas, quando você cadastra a fazenda. Para uma conta nova, escolha em "Dentro da conta" o grupo dentro da fazenda (ex.: 4.14.02 Pecuária).');
+    const ec = cod ? erroCodigo(cod, cima?.codigo ?? null) : 'Informe o código.';
     if (ec) e.codigo = ec;
-    if (!pai && tipo.length === 0) e.tipo = 'Escolha o tipo do grupo.';
+    if (!cima && tipo.length === 0) e.tipo = 'Escolha o tipo do grupo.';
     setErros(e);
     if (Object.keys(e).length) return setErro('Confira os campos marcados em vermelho.');
 
     setSalvando(true);
     if (id) {
       const { error } = await supabase.rpc('alterar_conta', {
-        p: { id, codigo: cod, nome: nome.trim(), conta_pai_id: pai?.id ?? null, tipo: pai ? pai.tipo : tipo[0], analitica, ativa },
+        p: { id, codigo: cod, nome: nome.trim(), conta_pai_id: cima?.id ?? null, tipo: cima ? cima.tipo : tipo[0], analitica, ativa },
       });
       setSalvando(false);
       if (error) return setErro(traduzirErro(error));
@@ -141,19 +161,19 @@ export default function ContaForm() {
     const { data: igual } = await supabase.from('plano_contas').select('nome').eq('codigo', cod).limit(1);
     if (igual && igual.length) {
       setSalvando(false);
-      setErros({ codigo: `Este código já é da conta ${igual[0].nome}.` });
-      return setErro('Código repetido.');
+      setErros({ codigo: `O código ${cod} já é da conta ${igual[0].nome}.` });
+      return setErro(`A conta ${cod} já existe (${igual[0].nome}). Escolha de novo em "Dentro da conta" o grupo onde a nova vai entrar: o sistema dá o próximo número livre.`);
     }
     const { error } = await supabase.from('plano_contas').insert({
       codigo: cod,
       nome: nome.trim(),
-      tipo: pai ? pai.tipo : tipo[0],
-      conta_pai_id: pai?.id ?? null,
-      analitica,
+      tipo: cima ? cima.tipo : tipo[0],
+      conta_pai_id: cima?.id ?? null,
+      analitica: cod.split('.').length === NIVEL_MAXIMO || analitica,
     });
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
-    navegacao.replace('ContaForm', { aviso: `Conta ${cod}  ${nome.trim()} cadastrada. Pode cadastrar a próxima.` });
+    navegacao.replace('ContaForm', { aviso: `Conta ${cod}  ${nome.trim()} cadastrada${/^[34]\./.test(cod) ? ' em todas as fazendas, com o mesmo número' : ''}. Pode cadastrar a próxima.` });
   }
 
   function excluir() {
@@ -245,18 +265,23 @@ export default function ContaForm() {
         valorId={pai?.id ?? null}
         aoMudar={escolherPai}
         carregar={carregarPais}
+        maximo={2000}
         permitirLimpar={!id}
         dicaBusca="Código ou nome"
         vazio="Nenhuma conta sintética cadastrada."
       />
       {!pai && !id && <Escolha rotulo="Tipo do grupo *" opcoes={TIPOS_CONTA} valor={tipo} aoMudar={setTipo} erro={erros.tipo} />}
+      {!id && pai && /^[34]\.\d{2}(\.\d{2})?$/.test(pai.codigo) && (
+        <Aviso tipo="info" texto={`Conta de resultado: ao cadastrar aqui, ela é criada sozinha em todas as fazendas, com o mesmo número${/^[34]\.\d{2}\.0[12]$/.test(pai.codigo) ? ' (menos no Administrativo)' : ' (e no Administrativo)'}.`} />
+      )}
       {pai && <Text style={estilos.nota}>Tipo: {ROTULO_TIPO_CONTA[pai.tipo]} (vem da conta de cima).</Text>}
       <Campo
         rotulo="Código *"
         value={codigo}
         onChangeText={(t) => setCodigo(t.replace(/[^\d.]/g, ''))}
+        onBlur={acharPai}
         keyboardType="numbers-and-punctuation"
-        ajuda={id ? (filhas > 0 ? 'Mudando o código ou a conta de cima, as contas de baixo acompanham.' : 'Máscara 9.99.99.999 (4 graus).') : 'Sugerido o próximo número livre. Máscara 9.9.99.99.9999.'}
+        ajuda={id ? (filhas > 0 ? 'Mudando o código ou a conta de cima, as contas de baixo acompanham.' : 'Máscara 9.99.99.999 (4 graus).') : 'O sistema dá o próximo número livre. Máscara 9.99.99.999 (4 graus).'}
         erro={erros.codigo}
       />
 

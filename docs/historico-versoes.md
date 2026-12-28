@@ -4349,3 +4349,9 @@ Banco: nada a rodar nesta versão.
 - Vale na busca pelo nome, em "Contas em aberto › Por fornecedor" (que agora mostra também as parcelas já pagas da nota) e na impressão, em folha deitada. Igual no Contas a receber, por cliente.
 - Título lançado sem compra aparece como "Sem compra", com o documento e o valor. Compra paga no cartão mostra de quem foi comprada.
 - Sem mudança no banco.
+
+## V308 · Plano de contas: consulta inteira e cadastro mais fácil
+- Consultar: "Ver o plano completo" mostra todas as fazendas; toque num grupo para abrir as contas dele. Antes cortava nas primeiras 1.000 contas e as fazendas novas (ex.: 4.14) não apareciam.
+- Cadastrar: "Dentro da conta" lista todos os grupos (antes só 200). Digitando o código inteiro, o grupo é achado sozinho.
+- A tela avisa que a conta de resultado é criada em todas as fazendas com o mesmo número, e que as contas de uma fazenda nova nascem com o cadastro dela.
+- Sem mudança no banco. Conta nova: PIS e COFINS (4.NN.02.023), em todas as fazendas.

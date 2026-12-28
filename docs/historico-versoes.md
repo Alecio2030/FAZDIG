@@ -4386,3 +4386,9 @@ Banco: nada a rodar nesta versão.
 - Contas a pagar › Pagar (e Contas a receber › Receber): a busca trazia também os títulos já pagos. Agora mostra só os que estão em aberto; os pagos aparecem tocando em "Mostrar também os já pagos", para consultar ou estornar.
 - Depois do pagamento, botão "Pagar outro título": volta para a lista com a mesma busca e a mesma fazenda.
 - Não mudou o banco.
+
+## V315 · Consulta com ou sem os títulos em aberto
+
+- Contas a pagar › Consultar (e Contas a receber): pergunta "Com ou sem os títulos em aberto?": Com (em aberto e pagos), Sem (só os pagos) ou Só os em aberto.
+- Vale para os totais, por vencimento, por fornecedor, por tipo, a busca e as impressões. Numa nota com parte das parcelas de fora, avisa quantas ficaram.
+- Não mudou o banco.

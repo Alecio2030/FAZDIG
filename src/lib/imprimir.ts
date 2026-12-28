@@ -79,6 +79,7 @@ export function imprimirTitulos(titulo: string, titulos: Titulo[], tipo: TipoTit
   const abertos = titulos.filter((t) => t.situacao === 'aberto' || t.situacao === 'parcial');
   const vencido = abertos.filter((t) => t.data_vencimento < hoje).reduce((s, t) => s + saldoTitulo(t), 0);
   const total = abertos.reduce((s, t) => s + saldoTitulo(t), 0);
+  const pagos = titulos.filter((t) => t.situacao === 'pago');
   const situacao = (t: Titulo) =>
     t.situacao === 'pago' ? (r ? 'Recebido' : 'Pago') : t.situacao === 'parcial' ? (r ? 'Recebido em parte' : 'Pago em parte') : t.situacao === 'cancelado' ? 'Cancelado' : t.data_vencimento < hoje ? 'Vencido' : 'Em aberto';
   imprimirTabela({
@@ -108,6 +109,7 @@ export function imprimirTitulos(titulo: string, titulos: Titulo[], tipo: TipoTit
       ['Vencidos:', formatarMoeda(vencido)],
       ['A vencer:', formatarMoeda(total - vencido)],
       [`Total em aberto (${abertos.length}):`, formatarMoeda(total)],
+      ...(pagos.length ? ([[`${r ? 'Já recebidos' : 'Já pagos'} (${pagos.length}):`, formatarMoeda(pagos.reduce((s, t) => s + Number(t.valor), 0))]] as [string, string][]) : []),
     ],
   });
 }

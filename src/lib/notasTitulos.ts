@@ -3,7 +3,7 @@
 import { doBanco } from './datas';
 import { formatarMoeda } from './formatos';
 import { comSigla, numeroCompra } from './numeroCompra';
-import { r2, saldoTitulo, textoPrazo, um, type TipoTitulo, type Titulo } from './titulos';
+import { filtrarAbertos, r2, saldoTitulo, textoPrazo, um, type FiltroAbertos, type TipoTitulo, type Titulo } from './titulos';
 
 export type TituloNota = Titulo & { created_at?: string; data_pagamento?: string | null; compra?: any; venda?: any; /** baixas do título ainda sem data de pagamento ou pago em parte */ baixas?: { data: string; situacao: string }[] };
 
@@ -24,6 +24,8 @@ export type Nota = {
   parcelas: ParcelaNota[];
   /** parcelas da mesma nota fora do período pedido */
   fora: number;
+  /** V315: "2 parcelas já pagas" ou "1 parcela em aberto", quando a consulta pediu sem elas */
+  outras: string | null;
 };
 export type GrupoNotas = { chave: string; nome: string; notas: Nota[]; aberto: number; vencido: number; pago: number };
 
@@ -50,7 +52,7 @@ export function situacaoParcela(t: TituloNota, tipo: TipoTitulo): string {
  * Junta os títulos por fornecedor/cliente e por nota. `todos` traz todas as parcelas dos fornecedores; entram só as notas
  * que têm ao menos um dos títulos `escolhidos`. Com período, lista as parcelas que vencem nele e conta as de fora.
  */
-export function montarNotas(todos: TituloNota[], escolhidos: Set<string>, tipo: TipoTitulo, hoje: string, de?: string | null, ate?: string | null): GrupoNotas[] {
+export function montarNotas(todos: TituloNota[], escolhidos: Set<string>, tipo: TipoTitulo, hoje: string, de?: string | null, ate?: string | null, sit: FiltroAbertos = 'com'): GrupoNotas[] {
   const pessoas = new Map<string, { nome: string; notas: Map<string, TituloNota[]> }>();
   for (const t of todos) {
     if (t.situacao === 'cancelado') continue;
@@ -66,7 +68,9 @@ export function montarNotas(todos: TituloNota[], escolhidos: Set<string>, tipo: 
     for (const [nk, ts] of p.notas) {
       if (!ts.some((t) => escolhidos.has(t.id))) continue;
       const ordem = ts.sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento) || a.numero - b.numero);
-      const dentro = ordem.filter((t) => !(de && t.data_vencimento < de) && !(ate && t.data_vencimento > ate));
+      const noPeriodo = ordem.filter((t) => !(de && t.data_vencimento < de) && !(ate && t.data_vencimento > ate));
+      const dentro = filtrarAbertos(noPeriodo, sit);
+      const no = noPeriodo.length - dentro.length;
       if (!dentro.length) continue;
       const t0 = ordem[0];
       const compra = um(t0.compra);
@@ -89,7 +93,8 @@ export function montarNotas(todos: TituloNota[], escolhidos: Set<string>, tipo: 
           pago: t.situacao === 'pago',
           vencida: t.situacao !== 'pago' && t.data_vencimento < hoje,
         })),
-        fora: ordem.length - dentro.length,
+        fora: ordem.length - noPeriodo.length,
+        outras: no ? `${no} ${no === 1 ? 'parcela' : 'parcelas'} ${sit === 'sem' ? 'em aberto' : `já ${tipo === 'receber' ? 'recebida' : 'paga'}${no === 1 ? '' : 's'}`}` : null,
       };
       if (t0.compra_id) {
         nota.origem = 'compra';
@@ -136,7 +141,7 @@ export function linhasImpressao(g: GrupoNotas): (string | null)[][] {
       p.rotulo,
       doBanco(p.vencimento),
       formatarMoeda(p.valor),
-      `${p.situacao}${k === n.parcelas.length - 1 && n.fora ? ` · mais ${n.fora} fora do período` : ''}`,
+      `${p.situacao}${k === n.parcelas.length - 1 ? `${n.outras ? ` · mais ${n.outras}` : ''}${n.fora ? ` · mais ${n.fora} fora do período` : ''}` : ''}`,
     ]),
   );
 }

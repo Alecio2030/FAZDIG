@@ -4,11 +4,11 @@ import { filtrarUnidade } from './unidades';
 import { CAMPOS_TITULO, type TipoTitulo, type Titulo } from './titulos';
 import type { TituloNota } from './notasTitulos';
 
-export async function lerTitulosAbertos(tipo: TipoTitulo, unidade: string): Promise<Titulo[]> {
+export async function lerTitulosAbertos(tipo: TipoTitulo, unidade: string, /** V315 */ comPagos = false): Promise<Titulo[]> {
   const todos: Titulo[] = [];
   for (let de = 0; ; de += 1000) {
     const l = await consulta<Titulo[]>(
-      filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).in('situacao', ['aberto', 'parcial']), unidade)
+      filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).in('situacao', comPagos ? ['aberto', 'parcial', 'pago'] : ['aberto', 'parcial']), unidade)
         .order('data_vencimento').order('numero').order('id').range(de, de + 999),
     );
     todos.push(...l);

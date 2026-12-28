@@ -18,7 +18,7 @@ import { doBanco, hojeBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { limparBusca } from '../../lib/useBusca';
 import { imprimirTitulos } from '../../lib/imprimir';
-import { CAMPOS_TITULO, ROTULO_BAIXA, filtrarBancos, type FiltroBancos, limitesMes, cabecalhoTitulo, nomeMes, saldoTitulo, somarMeses, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
+import { CAMPOS_TITULO, ROTULO_BAIXA, filtrarAbertos, filtrarBancos, type FiltroAbertos, type FiltroBancos, limitesMes, cabecalhoTitulo, nomeMes, saldoTitulo, somarMeses, textosTitulo, um, type TipoTitulo, type Titulo } from '../../lib/titulos';
 import { lerTitulosAbertos } from '../../lib/titulosDados';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
@@ -53,9 +53,13 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   // V298: contas a pagar com os bancos, sem eles ou só eles (a busca por nome ou nº não filtra)
   const [bancos, setBancos] = useState<string[]>(['com']);
   const fb = (tipo === 'pagar' ? bancos[0] : 'com') as FiltroBancos;
-  const abertos = useMemo(() => (todosAbertos ? filtrarBancos(todosAbertos, fb) : null), [todosAbertos, fb]);
   const sufixo = fb === 'com' ? '' : fb === 'sem' ? ' · sem os bancos' : ' · só os bancos';
   const termo = limparBusca(busca);
+  // V315: com os títulos em aberto, sem eles ou só eles. Antes de escolher: na entrada, só os em aberto; na busca, todos
+  const [sitSel, setSit] = useState<FiltroAbertos | null>(null);
+  const sit: FiltroAbertos = sitSel ?? (termo ? 'com' : 'so');
+  const comPagos = (sitSel ?? 'so') !== 'so';
+  const abertos = useMemo(() => (todosAbertos ? filtrarAbertos(filtrarBancos(todosAbertos, fb), sitSel ?? 'so') : null), [todosAbertos, fb, sitSel]);
   const focado = useIsFocused(); // V306: refaz a busca ao voltar para a tela
   // V272: a partir de 2 letras aparecem os fornecedores (ou clientes) com títulos; escolhido um, só os títulos dele.
   const [pessoaSel, setPessoaSel] = useState<{ id: string; nome: string } | null>(null);
@@ -64,14 +68,19 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   useFocusEffect(
     useCallback(() => {
       if (!fid) return;
+      let vivo = true;
       (async () => {
         try {
-          setAbertos(await lerTitulosAbertos(tipo, und));
+          const l = await lerTitulosAbertos(tipo, und, comPagos);
+          if (vivo) setAbertos(l);
         } catch (e) {
-          setErro(traduzirErro(e));
+          if (vivo) setErro(traduzirErro(e));
         }
       })();
-    }, [fid, tipo, und]),
+      return () => {
+        vivo = false;
+      };
+    }, [fid, tipo, und, comPagos]),
   );
 
   useEffect(() => {
@@ -178,14 +187,18 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   function quadroTotais() {
     if (abertos === null) return <ActivityIndicator color={cores.primaria} style={{ marginTop: 8 }} />;
     const hoje = hojeBanco();
-    const vencido = abertos.filter((t) => t.data_vencimento < hoje).reduce((s, t) => s + saldoTitulo(t), 0);
-    const aVencer = abertos.filter((t) => t.data_vencimento >= hoje).reduce((s, t) => s + saldoTitulo(t), 0);
+    const falta = abertos.filter((t) => t.situacao !== 'pago');
+    const pago = abertos.filter((t) => t.situacao === 'pago').reduce((s, t) => s + Number(t.valor), 0);
+    if (sit === 'sem') return <TotaisTitulos linhas={[{ rotulo: `Total já ${tx.pago}`, valor: pago, forte: true }]} />;
+    const vencido = falta.filter((t) => t.data_vencimento < hoje).reduce((s, t) => s + saldoTitulo(t), 0);
+    const aVencer = falta.filter((t) => t.data_vencimento >= hoje).reduce((s, t) => s + saldoTitulo(t), 0);
     return (
       <TotaisTitulos
         linhas={[
           { rotulo: 'Vencido', valor: vencido, alerta: true },
           { rotulo: 'A vencer', valor: aVencer },
           { rotulo: 'Total em aberto', valor: vencido + aVencer, forte: true },
+          ...(sit === 'com' ? [{ rotulo: `Já ${tx.pago}`, valor: pago }] : []),
         ]}
       />
     );
@@ -311,6 +324,23 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       {tipo === 'pagar' && !termo && relacao !== 'continuas' && relacao !== 'saldos' && (
         <Escolha rotulo="Bancos" opcoes={[{ valor: 'com', rotulo: 'Com os bancos' }, { valor: 'sem', rotulo: 'Sem os bancos' }, { valor: 'so', rotulo: 'Só os bancos' }]} valor={bancos} aoMudar={setBancos} />
       )}
+      {!relacao && (
+        <Escolha
+          rotulo="Com ou sem os títulos em aberto?"
+          opcoes={[
+            { valor: 'com', rotulo: `Com (em aberto e ${tx.pago}s)` },
+            { valor: 'sem', rotulo: `Sem (só os ${tx.pago}s)` },
+            { valor: 'so', rotulo: 'Só os em aberto' },
+          ]}
+          valor={[sit]}
+          aoMudar={(v) => {
+            const novo = v[0] as FiltroAbertos;
+            // ao passar a incluir os pagos, espera a leitura (senão os totais piscam errados)
+            if ((novo !== 'so') !== comPagos) setAbertos(null);
+            setSit(novo);
+          }}
+        />
+      )}
       <Busca valor={busca} aoMudar={(t) => { setBusca(t); setPessoaSel(null); if (t) setRelacao(null); }} dica={tipo === 'receber' ? 'Cliente, nº do título, descrição ou documento' : 'Fornecedor, nº do título, descrição ou documento'} />
       {erro && <Aviso tipo="erro" texto={erro} />}
       {pessoaSel ? (
@@ -333,7 +363,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
         ) : achados.length === 0 ? (
           <Text style={estilos.dica}>Nenhum título com "{termo}".</Text>
         ) : (
-          <ResultadoBusca achados={achados} tipo={tipo} linha={linhaTitulo} rotulo={busca.trim()} porNota />
+          <ResultadoBusca achados={achados} tipo={tipo} linha={linhaTitulo} rotulo={busca.trim()} porNota sit={sit} />
         )
       ) : relacao ? (
         <>
@@ -344,7 +374,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       ) : (
         <View style={{ gap: 10 }}>
           {quadroTotais()}
-          <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linhaTitulo} sufixo={sufixo} porNota />
+          <TitulosAgrupados abertos={abertos} tipo={tipo} linha={linhaTitulo} sufixo={sufixo} porNota sit={sit} />
           <Secao titulo="Outras relações" />
           {RELACOES.map((r) => (
             <Botao key={r.valor} titulo={r.rotulo} tipo="secundario" onPress={() => setRelacao(r.valor)} />

@@ -57,6 +57,11 @@ export const tituloDeBanco = (t: { financiamento_id?: string | null; pessoa?: an
 export type FiltroBancos = 'com' | 'sem' | 'so';
 export const filtrarBancos = <T extends { financiamento_id?: string | null; pessoa?: any }>(l: T[], f: FiltroBancos) => (f === 'com' ? l : l.filter((t) => tituloDeBanco(t) === (f === 'so')));
 
+/** V315: a consulta com os títulos em aberto (abertos e pagos), sem eles (só os pagos) ou só eles. */
+export type FiltroAbertos = 'com' | 'sem' | 'so';
+export const filtrarAbertos = <T extends { situacao: string }>(l: T[], f: FiltroAbertos) =>
+  l.filter((t) => t.situacao !== 'cancelado' && (f === 'com' || (t.situacao === 'pago') === (f === 'sem')));
+
 /** O que falta pagar do título. */
 export const saldoTitulo = (t: { valor: any; valor_pago: any }) => r2(Number(t.valor) - Number(t.valor_pago ?? 0));
 

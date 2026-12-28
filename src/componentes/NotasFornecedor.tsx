@@ -9,7 +9,7 @@ import { formatarMoeda } from '../lib/formatos';
 import { imprimirNotas } from '../lib/imprimir';
 import { montarNotas, type Nota, type TituloNota } from '../lib/notasTitulos';
 import { lerTitulosDasNotas } from '../lib/titulosDados';
-import type { TipoTitulo, Titulo } from '../lib/titulos';
+import type { FiltroAbertos, TipoTitulo, Titulo } from '../lib/titulos';
 import type { NavPilha } from '../navegacao/rotas';
 import { cores, tam } from '../tema';
 
@@ -22,13 +22,15 @@ type Props = {
   /** o nome do fornecedor já está no cabeçalho da tela */
   semNome?: boolean;
   subtitulo?: string;
+  /** V315: com os títulos em aberto, sem eles ou só eles */
+  sit?: FiltroAbertos;
 };
 
 /**
  * V307: contas pelo fornecedor (ou cliente): o nome uma vez só e, abaixo, cada nota com nº da compra, nº, data e valor
  * da NF e as parcelas, com a data do pagamento das pagas. Tocar na nota abre a compra; na parcela, o título.
  */
-export default function NotasFornecedor({ titulos, tipo, de, ate, semNome, subtitulo }: Props) {
+export default function NotasFornecedor({ titulos, tipo, de, ate, semNome, subtitulo, sit = 'com' }: Props) {
   const navegacao = useNavigation<NavPilha>();
   const [todos, setTodos] = useState<TituloNota[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -48,9 +50,9 @@ export default function NotasFornecedor({ titulos, tipo, de, ate, semNome, subti
   }, [chave, tipo]);
 
   const grupos = useMemo(
-    () => (todos ? montarNotas(todos, new Set(titulos.map((t) => t.id)), tipo, hojeBanco(), de, ate) : null),
+    () => (todos ? montarNotas(todos, new Set(titulos.map((t) => t.id)), tipo, hojeBanco(), de, ate, sit) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [todos, tipo, de, ate],
+    [todos, tipo, de, ate, sit],
   );
 
   if (erro) return <Aviso tipo="erro" texto={erro} />;
@@ -95,6 +97,7 @@ export default function NotasFornecedor({ titulos, tipo, de, ate, semNome, subti
                   <Text style={estilos.valor}>{formatarMoeda(p.valor)}</Text>
                 </Pressable>
               ))}
+              {n.outras && <Text style={[estilos.pequeno, { padding: 10 }]}>Mais {n.outras}.</Text>}
               {n.fora > 0 && <Text style={[estilos.pequeno, { padding: 10 }]}>Mais {n.fora} {n.fora === 1 ? 'parcela' : 'parcelas'} fora do período.</Text>}
             </View>
           ))}

@@ -4355,3 +4355,9 @@ Banco: nada a rodar nesta versão.
 - Cadastrar: "Dentro da conta" lista todos os grupos (antes só 200). Digitando o código inteiro, o grupo é achado sozinho.
 - A tela avisa que a conta de resultado é criada em todas as fazendas com o mesmo número, e que as contas de uma fazenda nova nascem com o cadastro dela.
 - Sem mudança no banco. Conta nova: PIS e COFINS (4.NN.02.023), em todas as fazendas.
+
+## V309 · Centro de custo vazio nas últimas fazendas
+- Corrigido: "Nenhum centro de custo" na V R D, na Cassani 3 e no Administrativo. O sistema lia só os 1.000 primeiros centros. Vale para Contas a pagar e a receber, Compras, Despesas, Vendas, Imobilizado, Financiamentos, Conciliação, Frota, Transferências, Talhões e Parâmetros.
+- Tipos de despesa: a lista de contas também aparece inteira.
+- Novo tipo "PIS e COFINS" em "O que é esta conta" (conta 4.NN.02.023, a da fazenda do lançamento).
+- Sem mudança no banco.

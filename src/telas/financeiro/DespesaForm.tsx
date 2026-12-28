@@ -36,6 +36,7 @@ import { eDono } from '../../lib/acessos';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { numeroCompra } from '../../lib/numeroCompra';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 type Rateio = { chave: string; centroId: string | null; perc: string };
 type Parcela = { chave: string; venc: string; valor: string };
@@ -146,7 +147,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
 
   // ---- listas ----
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id, imobilizado_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id, imobilizado_id');
     return d.filter((c) => centroDaUnidade(c, idUnidade(unidade), particular)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim(), detalhe: c.imobilizado_id ? 'Ativo: bem em formação' : null }));
   }, [unidade, particular]);
   const carregarBancos = useCallback(async (): Promise<ItemLista[]> => {

@@ -14,3 +14,18 @@ export async function planoCompleto<T = any>(colunas: string, filtro?: (q: any) 
   }
   return todas;
 }
+
+/**
+ * V309: os centros de custo também passaram de 1.000 (uns 78 por fazenda): lê em páginas, senão as últimas fazendas ficam sem
+ * nenhum. Toda lista de centros sai daqui (nunca `from('centros_custo').select(...)` sem filtro pela fazenda).
+ */
+export async function centrosAtivos<T = any>(colunas: string, filtro: (q: any) => any = (q) => q.eq('ativo', true)): Promise<T[]> {
+  const todos: T[] = [];
+  for (let de = 0; de < 20000; de += 1000) {
+    const { data, error } = await filtro(supabase.from('centros_custo').select(colunas)).order('codigo').order('id').range(de, de + 999);
+    if (error) throw error;
+    todos.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
+  return todos;
+}

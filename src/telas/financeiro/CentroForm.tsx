@@ -19,6 +19,7 @@ import { useSigla } from '../../lib/useSigla';
 import ConsultaCentros from './ConsultaCentros';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 type Vinculo = 'nada' | 'talhao' | 'manga' | 'lote';
 
@@ -145,7 +146,7 @@ export default function CentroForm() {
 
   // ---- listas ----
   const carregarCentrosPlano = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id, ativo').not('conta_plano_id', 'is', null).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id, ativo', (q) => q.not('conta_plano_id', 'is', null));
     // V168: só os centros de grau 3 recebem divisões (talhões, lotes...); os de grau 4 (AGRÍCOLA › Defensivos) não
     return d.filter((c) => ehCodigoCentroPlano(c.codigo)).map((c) => ({ id: c.id, titulo: `${c.codigo}  ${c.nome}`, detalhe: nomeUnidade(c.fazenda_id, fazendas), oculto: !c.ativo }));
   }, [fazendas]);

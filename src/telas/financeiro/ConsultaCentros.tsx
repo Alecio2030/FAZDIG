@@ -10,6 +10,7 @@ import { semAcento } from '../../lib/codigos';
 import { caminhoCentro, type Centro } from '../../lib/centrosCusto';
 import { nomeUnidade } from '../../lib/unidades';
 import type { NavPilha } from '../../navegacao/rotas';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 const MAXIMO = 80;
 
@@ -27,7 +28,7 @@ export default function ConsultaCentros() {
   const [busca, setBusca] = useState('');
 
   const carregar = useCallback(() => {
-    consulta<Centro[]>(supabase.from('centros_custo').select('id, codigo, nome, centro_pai_id, fazenda_id, area_id, lote_id, conta_plano_id, ativo').order('codigo'))
+    centrosAtivos<Centro>('id, codigo, nome, centro_pai_id, fazenda_id, area_id, lote_id, conta_plano_id, ativo', (q) => q)
       .then(setCentros)
       .catch((e) => setErro(traduzirErro(e)));
   }, []);

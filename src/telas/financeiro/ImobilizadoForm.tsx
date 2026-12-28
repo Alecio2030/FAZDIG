@@ -37,6 +37,7 @@ import { COMBUSTIVEIS, MEDIDORES, PLANOS_PADRAO, TIPOS_VEICULO, USOS, unidadeMed
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { numeroCompra } from '../../lib/numeroCompra';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 type Rateio = { chave: string; centroId: string | null; perc: string };
 /** Item da nota do bem, como veio da foto (IA) ou do XML. */
@@ -197,7 +198,7 @@ export default function ImobilizadoForm() {
       : null;
 
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, idUnidade(alocado))).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [alocado]);
   const carregarAreas = useCallback(async (): Promise<ItemLista[]> => {
@@ -1129,7 +1130,7 @@ function TransferirBem({ id, atual, aoTransferir }: { id: string; atual: string 
 
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
     if (destino === undefined) return [];
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, destino)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [destino]);
 

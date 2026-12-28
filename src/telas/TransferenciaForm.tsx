@@ -29,6 +29,7 @@ import ItensTransferenciaGado from '../componentes/ItensTransferenciaGado';
 import { acharPelaDescricao, erroItemGado, fazendasFiscais, itemGadoTransfVazio, lerNotaTransferencia, type FazendaFiscal, type GtaTransf, type ItemGadoTransf } from '../lib/transferencias';
 import type { NavPilha, PilhaParams } from '../navegacao/rotas';
 import { cores, tam } from '../tema';
+import { centrosAtivos } from '../lib/planoTodo';
 
 type Tipo = 'estoque' | 'bem' | 'gado';
 type ItemTransf = { chave: string; insumoId: string | null; qtd: string };
@@ -119,7 +120,7 @@ export default function TransferenciaForm() {
   );
   const carregarCentrosDestino = useCallback(async (): Promise<ItemLista[]> => {
     if (paraId === undefined) return [];
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id, imobilizado_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id, imobilizado_id');
     return d
       .filter((c) => centroDaUnidade(c, paraId))
       .map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim(), detalhe: c.imobilizado_id ? 'Bem em formação' : null }));

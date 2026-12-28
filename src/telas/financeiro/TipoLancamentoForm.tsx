@@ -17,6 +17,7 @@ import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { tiposLancamento, type UsoTipo } from '../../lib/classificacao';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { planoCompleto } from '../../lib/planoTodo';
 
 type Tipo = { chave: string; nome: string; uso: UsoTipo; conta_id: string; ordem: number; ativo: boolean; padrao: boolean; conta?: any };
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -105,9 +106,7 @@ function Cadastro({ editar, aoSair }: { editar: string | null; aoSair: () => voi
 
   const carregarContas = useCallback(async (): Promise<ItemLista[]> => {
     const tipos = CONTAS_DO_USO[uso[0]];
-    let q = supabase.from('plano_contas').select('id, codigo, nome, tipo').eq('analitica', true).eq('ativa', true).order('codigo');
-    if (tipos) q = q.in('tipo', tipos);
-    const d = await consulta<any[]>(q);
+    const d = await planoCompleto<any>('id, codigo, nome, tipo', (q) => (tipos ? q.in('tipo', tipos) : q).eq('analitica', true).eq('ativa', true));
     return d.map((c) => {
       const dono = todos.find((t) => t.conta_id === c.id && t.ativo && t.chave !== chave && mesmaLista(uso[0], t.uso));
       return { id: c.id, titulo: `${c.codigo} ${c.nome}`, detalhe: dono ? `Já é do tipo "${dono.nome}"` : null };

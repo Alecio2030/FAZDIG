@@ -21,6 +21,7 @@ import { listaTiposTitulo, tiposLancamento } from '../../lib/classificacao';
 import { arquivoEmBase64, lerExtratoIA, lerOfx, sugerirTipo, textoDeBase64, type ExtratoLido } from '../../lib/conciliacao';
 import { cores, tam } from '../../tema';
 import { comSigla } from '../../lib/numeroCompra';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -427,7 +428,7 @@ function LinhaPendente({ l, aberta, aoAbrir, sistema, fazendas, rodar }: { l: Li
   );
   const carregarTipos = useCallback(() => listaTiposTitulo(entrada ? 'receber' : 'pagar'), [entrada]);
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id, centro_pai_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id, centro_pai_id');
     return d.filter((c) => centroDaUnidade(c, idUnidade(unidade)) && (!particular || c.centro_pai_id)).map((c) => ({ id: c.id, titulo: particular ? c.nome : `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [unidade, particular]);
 

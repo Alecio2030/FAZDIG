@@ -28,6 +28,7 @@ import {
 } from '../../lib/frota';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 type LinhaPlano = { chave: string; id: string | null; item: string; intervalo: string; meses: string; baseLeitura: string; baseData: string };
 
@@ -187,7 +188,7 @@ export default function VeiculoForm() {
     return d.map((v) => ({ id: v.id, titulo: `${codigoBem(v) ?? `Nº ${v.numero}`} · ${v.nome}`, detalhe: [ROTULO_TIPO_VEICULO[v.tipo], v.placa, v.ativo ? null : 'fora de uso'].filter(Boolean).join(' · ') }));
   }, [fid]);
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, (fazendaDoVeiculo ?? fid))).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [fid, fazendaDoVeiculo]);
 

@@ -15,6 +15,7 @@ import { CATEGORIAS_IMOB } from '../../lib/imobilizado';
 import { PARTES_FORMACAO, custoFormacao, type CustoFormacao } from '../../lib/formacao';
 import { centroDaUnidade } from '../../lib/unidades';
 import { cores, tam } from '../../tema';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 const n = (t: string) => lerNumero(t);
 
@@ -74,7 +75,7 @@ export default function PainelFormacao({ bem, aoMudar, aoErro }: { bem: any; aoM
   }, [bem.id, emFormacao, dataIso]);
 
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id, imobilizado_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id, imobilizado_id');
     return d.filter((c) => centroDaUnidade(c, bem.fazenda_id) && c.id !== bem.formacao_centro_id).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [bem.fazenda_id, bem.formacao_centro_id]);
 

@@ -38,6 +38,7 @@ import { eDono } from '../../lib/acessos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { numeroCompra } from '../../lib/numeroCompra';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 const n = (t: string) => lerNumero(t);
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -142,7 +143,7 @@ export default function AbastecimentoForm() {
     return d.filter((c) => !c.fazenda_id || c.fazenda_id === fid).map((c) => ({ id: c.id, titulo: c.nome, detalhe: c.banco }));
   }, [fid]);
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, fid)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [fid]);
 

@@ -45,6 +45,7 @@ import { aCompensar, lerContratos, rotuloContrato, saldoSacas, textoPreco, type 
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { numeroCompra } from '../../lib/numeroCompra';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 type Item = { chave: string; tipo: 'outro' | 'insumo'; insumoId: string | null; unidade: string; descricao: string; qtd: string; unit: string; total: string; /** V198: custo médio do estoque (por unidade de estoque) */ custo?: number | null };
 type Rateio = { chave: string; centroId: string | null; perc: string };
@@ -410,7 +411,7 @@ export default function VendaForm() {
 
   // ---- listas ----
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, fid)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [fid]);
   const carregarBancos = useCallback(async (): Promise<ItemLista[]> => {

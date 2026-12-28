@@ -16,6 +16,7 @@ import { ADM, NOME_ADM, centroDaUnidade, idUnidade, nomeUnidade, opcoesUnidade }
 import { consulta, supabase, traduzirErro } from '../../lib/supabase';
 import { formatarNumero, lerNumero, numeroParaCampo } from '../../lib/formatos';
 import { cores, tam } from '../../tema';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 type Edicao = Record<string, string>;
 type Bloco = { chave: string; titulo: string; linhas: LinhaRateio[]; guardado: boolean };
@@ -115,7 +116,7 @@ export default function Parametros() {
   }, [carregarRateios]);
 
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, idUnidade(unidade))).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [unidade]);
 

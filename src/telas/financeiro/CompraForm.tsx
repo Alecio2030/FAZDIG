@@ -45,6 +45,7 @@ import { eDono } from '../../lib/acessos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 import { numeroCompra } from '../../lib/numeroCompra';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 type Item = {
   chave: string;
@@ -345,7 +346,7 @@ export default function CompraForm() {
   );
   const lerProduto = useCallback(async (iid: string) => (await supabase.from('insumos').select('nome').eq('id', iid).maybeSingle()).data?.nome ?? null, []);
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id, imobilizado_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id, imobilizado_id');
     return d.filter((c) => centroDaUnidade(c, fid)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim(), detalhe: c.imobilizado_id ? 'Ativo: bem em formação' : null }));
   }, [fid]);
   const carregarBancos = useCallback(async (): Promise<ItemLista[]> => {

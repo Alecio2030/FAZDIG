@@ -14,6 +14,7 @@ import { formatarMoeda, formatarNumero, lerNumero, moedaParaCampo } from '../lib
 import { somarDias } from '../lib/reproducao';
 import { calcularVendaAnimais, r2v, textoFormaPreco, type FormaPreco } from '../lib/vendas';
 import { cores, tam } from '../tema';
+import { centrosAtivos } from '../lib/planoTodo';
 
 /** O que a tela de Movimentações lê deste quadro na hora de lançar: nada (sem preço), um erro, ou os dados da compra. */
 export type ValorCompraRef = { obter: () => { erro?: string; dados?: Record<string, unknown> } };
@@ -131,7 +132,7 @@ const ValorCompraAnimais = forwardRef<ValorCompraRef, Props>(function ValorCompr
   );
 
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, fazendaId)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [fazendaId]);
   const carregarBancos = useCallback(async (): Promise<ItemLista[]> => {

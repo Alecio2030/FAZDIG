@@ -46,6 +46,7 @@ import { INDICES, OPCOES_ORDEM, ROTULO_INDICE } from '../../lib/indices';
 import AtualizacaoContrato from './AtualizacaoContrato';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { centrosAtivos } from '../../lib/planoTodo';
 
 const n = (t: string) => lerNumero(t);
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -347,7 +348,7 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
     return maisUsados((data ?? []).map((x: any) => x.objeto));
   }, []);
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
-    const d = await consulta<any[]>(supabase.from('centros_custo').select('id, codigo, nome, fazenda_id').eq('ativo', true).order('codigo'));
+    const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, fazDespesa || null)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
   }, [fazDespesa]);
 

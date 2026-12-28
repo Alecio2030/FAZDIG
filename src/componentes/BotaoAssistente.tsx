@@ -4,13 +4,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { cores, tam } from '../tema';
 
 /** V302: abre o "O que você quer lançar?". Grande na página de rosto; compacto no alto das abas. */
-export default function BotaoAssistente({ aoTocar, compacto }: { aoTocar: () => void; compacto?: boolean }) {
+export default function BotaoAssistente({ aoTocar, compacto, detalhe = 'Escreva ou fale, e o sistema abre a tela certa' }: { aoTocar: () => void; compacto?: boolean; detalhe?: string }) {
   return (
     <Pressable onPress={aoTocar} accessibilityRole="button" accessibilityLabel="O que você quer lançar?" style={({ pressed }) => [estilos.botao, compacto && estilos.compacto, pressed && { opacity: 0.8 }]}>
       <Ionicons name="search" size={compacto ? 22 : 28} color="#FFFFFF" />
       <View style={{ flex: 1 }}>
         <Text style={[estilos.titulo, compacto && { fontSize: tam.texto }]}>O que você quer lançar?</Text>
-        {!compacto && <Text style={estilos.detalhe}>Escreva ou fale, e o sistema abre a tela certa</Text>}
+        {!compacto && <Text style={estilos.detalhe}>{detalhe}</Text>}
       </View>
       <Ionicons name="chevron-forward" size={20} color="#FFFFFF" />
     </Pressable>

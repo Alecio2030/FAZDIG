@@ -11,9 +11,11 @@ import Secao from '../../componentes/Secao';
 import Lista from '../../componentes/Lista';
 import Linha from '../../componentes/Linha';
 import ContarFoto from '../../componentes/ContarFoto';
-import AssistenteCampo, { ComoFazerCampo } from './AssistenteCampo';
+import { ComoFazerCampo } from './AssistenteCampo';
+import GuiaCampo, { quantasFalta } from './GuiaCampo';
+import BotaoAssistente from '../../componentes/BotaoAssistente';
 import { ChuvaCampo, PesagemCampo, TransferenciaCampo, TratoCampo } from './CampoManejo';
-import { CioCampo, FotosCampo, MorteCampo, NascimentoCampo, SanidadeCampo, SumidoCampo } from './CampoAnimais';
+import { CioCampo, FotosCampo, MorteCampo, NascimentoCampo, SanidadeCampo, SumidoCampo, type InicialSanidade } from './CampoAnimais';
 import { confirmarSaida } from '../../componentes/Cabecalho';
 import { useSessao } from '../../contexto/SessaoContext';
 import { doBanco } from '../../lib/datas';
@@ -31,6 +33,7 @@ import { nivelOperacao } from '../../lib/acessos';
 type NomeIcone = React.ComponentProps<typeof Ionicons>['name'];
 type Pagina =
   | { p: 'inicio' }
+  | { p: 'guia' }
   | { p: 'lotes' }
   | { p: 'lote'; id: string }
   | { p: 'animais' }
@@ -40,7 +43,7 @@ type Pagina =
   | { p: 'vistoria'; mangaId?: string }
   | { p: 'tarefas' }
   | { p: 'fila' }
-  | { p: 'sanidade' }
+  | { p: 'sanidade'; inicial?: InicialSanidade }
   | { p: 'nascimento' }
   | { p: 'morte' }
   | { p: 'sumido' }
@@ -140,14 +143,15 @@ export default function ModoVaqueiro() {
   /** Lançou: guarda, tenta enviar e volta ao início com o aviso. */
   async function aposLancar(texto: string, enviado: boolean) {
     await lerLocal();
-    setPg({ p: 'inicio' });
+    // V305: ainda há o que terminar do que foi falado no guia: volta para ele
+    setPg({ p: quantasFalta(fid) ? 'guia' : 'inicio' });
     setErro(null);
     setAviso(enviado ? `${texto} Enviado ao sistema: fica pendente até o gerente conferir.` : `${texto} Guardado no celular: vai sozinho quando houver sinal.`);
     if (enviado) setOnline(true);
   }
 
   const titulo: Record<Pagina['p'], string> = {
-    inicio: 'App de Campo', lotes: 'Lotes', lote: 'Lote', animais: 'Animais', animal: 'Animal', mangas: 'Mangas',
+    inicio: 'App de Campo', guia: 'O que lançar?', lotes: 'Lotes', lote: 'Lote', animais: 'Animais', animal: 'Animal', mangas: 'Mangas',
     contagem: 'Contagem', vistoria: 'Vistoria da manga', tarefas: 'Tarefas', fila: 'Lançamentos',
     sanidade: 'Sanidade', nascimento: 'Nascimento', morte: 'Morte', sumido: 'Sumido ou achado', cio: 'Cio', pesagem: 'Pesagem', transferencia: 'Transferência', trato: 'Trato do dia', chuva: 'Chuva',
   };
@@ -193,6 +197,15 @@ export default function ModoVaqueiro() {
           sair={() => confirmarSaida(sair)}
           pode={(chave) => nivelOperacao(fazendaAtiva, 'campo', chave) !== null}
         />
+      ) : pg.p === 'guia' ? (
+        <GuiaCampo
+          key={fid}
+          pacote={pacote!}
+          pode={(chave) => nivelOperacao(fazendaAtiva, 'campo', chave) !== null}
+          abrir={(p, inicial) => ir({ p, ...(inicial ? { inicial } : {}) } as Pagina)}
+          aoLancar={aposLancar}
+          aoErro={setErro}
+        />
       ) : pg.p === 'lotes' ? (
         <Lotes pacote={pacote!} abrir={(id) => ir({ p: 'lote', id })} />
       ) : pg.p === 'lote' ? (
@@ -208,7 +221,7 @@ export default function ModoVaqueiro() {
       ) : pg.p === 'vistoria' ? (
         <Vistoria pacote={pacote!} mangaInicial={pg.mangaId} aoLancar={aposLancar} aoErro={setErro} />
       ) : pg.p === 'sanidade' ? (
-        <SanidadeCampo pacote={pacote!} aoLancar={aposLancar} aoErro={setErro} />
+        <SanidadeCampo pacote={pacote!} inicial={pg.inicial} aoLancar={aposLancar} aoErro={setErro} />
       ) : pg.p === 'nascimento' ? (
         <NascimentoCampo pacote={pacote!} aoLancar={aposLancar} aoErro={setErro} />
       ) : pg.p === 'morte' ? (
@@ -259,8 +272,10 @@ function Inicio(props: {
         <Botao titulo="Atualizar agora" tipo="secundario" onPress={props.atualizar} carregando={props.atualizando} />
       </View>
 
-      {/* V302: escreve ou fala, e abre a tela certa (sem sinal também) */}
-      {pacote && pacote.fazenda.id === props.fid && <AssistenteCampo pode={props.pode} abrir={(p) => props.ir({ p } as Pagina)} fazenda={props.fazendas.find((f) => f.valor === props.fid)?.rotulo ?? ''} />}
+      {/* V305: conta o que viu ou fez; o guia pergunta o que faltou e lança (sem sinal também) */}
+      {pacote && pacote.fazenda.id === props.fid && (
+        <BotaoAssistente detalhe={quantasFalta(props.fid) ? `Continuar: ${quantasFalta(props.fid)} para terminar` : 'Conte o que viu ou fez, ou pergunte como fazer'} aoTocar={() => props.ir({ p: 'guia' })} />
+      )}
 
       <Secao titulo="Lançar" />
       <View style={estilos.grade}>

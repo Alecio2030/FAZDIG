@@ -4326,3 +4326,13 @@ Banco: nada a rodar nesta versão.
 - Falou outra fazenda dentro da tela: não preenche e avisa (na Despesa, marca a fazenda falada).
 - Em teste: só Produtor e Administrador. Limite de 80 usos por pessoa e 300 no total a cada 24 horas. O Produtor vê o uso e o custo aproximado do mês em "O que você quer lançar?".
 - Função `interpretar-voz` atualizada. Banco: `V304-banco.sql`.
+
+## V305 · App de Campo guiado: "O que você quer lançar?" por voz
+- Quem sabe, conta o que viu ou fez, tudo de uma vez ("contei 30 bois na manga 4, falta sal no cocho, a água está boa, tem uma vaca mancando"): o sistema separa em contagem, vistoria e animal doente.
+- Pergunta uma coisa de cada vez só o que faltou; responde falando ou tocando. No fim mostra tudo para conferir, corrigir na linha e lançar junto.
+- Quem não sabe, pergunta ("como eu lanço um nascimento?") ou toca na operação, e o guia vai levando.
+- Vale para contagem, vistoria, animal doente, nascimento, morte (com foto), mudança de manga ou de lote, chuva, cio e animal sumido ou achado. Remédio e vacina abrem a Sanidade já com o animal ou o lote. Pesagem, trato e tarefas mostram o passo a passo e abrem a tela.
+- Botão de microfone na tela onde o navegador deixa; nos outros, o microfone do teclado. Opção de ler as perguntas em voz alta.
+- Sem IA e sem custo. Sem sinal o guia funciona e guarda no celular; a voz depende do aparelho.
+- Aviso de animal doente pode ir só com a manga, sem brinco e sem lote.
+- Banco: `V305-banco.sql`.

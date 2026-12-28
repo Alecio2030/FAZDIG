@@ -107,9 +107,10 @@ export function BuscaAnimal({ pacote, sexo, valor, aoMudar, rotulo = 'Brinco ou 
 }
 
 function EscolherAlvo({ pacote, valor, aoMudar, permiteLote = true }: { pacote: PacoteCampo; valor: Alvo; aoMudar: (a: Alvo) => void; permiteLote?: boolean }) {
-  const [modo, setModo] = useState<string[]>(['animal']);
-  const [num, setNum] = useState('');
-  const [qtd, setQtd] = useState('1');
+  // V305: pode já vir com o lote falado no guia
+  const [modo, setModo] = useState<string[]>([valor.lote && !valor.animal ? 'lote' : 'animal']);
+  const [num, setNum] = useState(valor.lote && !valor.animal ? String(valor.lote.numero) : '');
+  const [qtd, setQtd] = useState(String(valor.quantidade || 1));
   const usarLote = permiteLote && modo[0] === 'lote';
   function mudarLote(n: string, q: string) {
     setNum(n);
@@ -175,12 +176,19 @@ const doseCalc = (m: MedicamentoCampo, peso: number | null): number | null => {
 /** quanto da dose sai do estoque (ex.: mL → frasco de 50 mL) */
 const paraEstoque = (m: MedicamentoCampo, qtdDose: number) => (m.unidade_dose && m.unidade_dose !== m.unidade && m.conteudo ? qtdDose / Number(m.conteudo) : qtdDose);
 
-export function SanidadeCampo({ pacote, aoLancar, aoErro }: PropsLancar) {
-  const [alvo, setAlvo] = useState<Alvo>(alvoVazio);
-  const [tipo, setTipo] = useState<string[]>(['tratamento']);
-  const [diag, setDiag] = useState('');
+/** V305: o que já foi falado no guia, para só escolher o remédio e conferir a dose */
+export type InicialSanidade = { animalId?: string | null; loteId?: string | null; quantidade?: number; diag?: string; tipo?: string };
+
+export function SanidadeCampo({ pacote, aoLancar, aoErro, inicial }: PropsLancar & { inicial?: InicialSanidade }) {
+  const [alvo, setAlvo] = useState<Alvo>(() => {
+    const animal = pacote.animais.find((a) => a.id === inicial?.animalId) ?? null;
+    const lote = pacote.lotes.find((l) => l.id === (animal ? animal.lote_id : inicial?.loteId)) ?? null;
+    return animal || lote ? { animal, lote, quantidade: animal ? 1 : inicial?.quantidade ?? 1 } : alvoVazio;
+  });
+  const [tipo, setTipo] = useState<string[]>([inicial?.tipo ?? 'tratamento']);
+  const [diag, setDiag] = useState(inicial?.diag ?? '');
   const [peso, setPeso] = useState('');
-  const [aplicou, setAplicou] = useState<string[]>([]);
+  const [aplicou, setAplicou] = useState<string[]>(inicial ? ['sim'] : []);
   const [meds, setMeds] = useState<MedLinha[]>([{ id: null, dose: '', editada: false }]);
   const [obs, setObs] = useState('');
   const [fotos, setFotos] = useState<FotoLocal[]>([]);

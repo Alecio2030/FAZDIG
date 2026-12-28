@@ -52,6 +52,7 @@ import TituloDetalhe from '../telas/financeiro/TituloDetalhe';
 import VendaForm from '../telas/financeiro/VendaForm';
 import VendaDetalhe from '../telas/financeiro/VendaDetalhe';
 import ImobilizadoForm from '../telas/financeiro/ImobilizadoForm';
+import DespesaRapida from '../telas/financeiro/DespesaRapida';
 import FinanciamentosMenu from '../telas/financeiro/FinanciamentosMenu';
 import FinanciamentoForm from '../telas/financeiro/FinanciamentoForm';
 import RelatorioCaixa from '../telas/financeiro/RelatorioCaixa';
@@ -333,6 +334,7 @@ export default function Navegacao() {
             <Pilha.Screen name="PagamentoBanco" component={P(PagamentoBanco)} options={{ title: 'Pagar pelo banco' }} />
             <Pilha.Screen name="TituloDetalhe" component={P(TituloDetalhe)} options={{ title: 'Título' }} />
             <Pilha.Screen name="ImobilizadoForm" component={P(ImobilizadoForm)} options={{ title: 'Imobilizado' }} />
+            <Pilha.Screen name="DespesaRapida" component={P(DespesaRapida)} options={{ title: 'Pagar despesa à vista' }} />
             <Pilha.Screen name="FinanciamentosMenu" component={P(FinanciamentosMenu)} options={{ title: 'Financiamentos e Empréstimos' }} />
             <Pilha.Screen name="FinanciamentoForm" component={P(FinanciamentoForm)} options={{ title: 'Financiamentos' }} />
             <Pilha.Screen name="RelatorioCaixa" component={P(RelatorioCaixa)} options={{ title: 'Extrato e fluxo de caixa' }} />

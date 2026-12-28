@@ -4421,3 +4421,10 @@ Banco: nada a rodar nesta versão.
 - O que correu antes de 07/10/2026 fica no Patrimônio Líquido.
 - Conta nova 2.01.04.060 Juros a Pagar de Financiamentos e Empréstimos: sobe com a competência e baixa no pagamento da parcela.
 - Banco: V319-banco.sql (já rodado). Não apaga nem altera lançamentos.
+
+## V320 · Contas a pagar: pagar despesa à vista
+
+- Contas a pagar › Pagar: botão "Pagar despesa à vista (sem título)"; também em Lançar.
+- Numa tela só: fazenda, foto do documento (opcional), a quem pagou, o que é, centro de custo, com que pagou (caixa, banco ou cartão), principal, juros e multa.
+- Grava a despesa e o pagamento de uma vez. Para lançar várias, a fazenda, a data e a conta ficam.
+- Não mudou o banco.

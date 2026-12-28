@@ -71,6 +71,8 @@ export type PilhaParams = {
   TituloDetalhe: { id: string };
   /** V276: daCompra = nº da compra de Imobilizado que acabou de ser gravada (puxa os dados e volta ao gravar) */
   ImobilizadoForm: (Abertura & { daCompra?: number; nomeBem?: string; qtdBens?: number }) | undefined;
+  /** V320: Contas a pagar › Pagar despesa à vista (sem estoque), por fazenda */
+  DespesaRapida: { unidade?: string } | undefined;
   /** V317: Financeiro › Financiamentos e empréstimos: um ícone para cada */
   FinanciamentosMenu: { soConsulta?: boolean } | undefined;
   /** tipo (V317): financiamento (padrão) ou empréstimo particular; com abrirId, vale o do contrato */

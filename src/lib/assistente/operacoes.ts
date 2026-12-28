@@ -467,6 +467,12 @@ const OPERACOES_1: OperacaoGuia[] = [
     passos: ['Informe o nº do contrato, o titular, o banco e o valor.', 'Escolha o sistema de cálculo, os juros e a quantidade de parcelas.', 'Confira o vencimento e o valor da primeira parcela com o contrato e grave.'],
   },
   {
+    id: 'despesa_rapida', titulo: 'Pagar despesa à vista (sem estoque)', resultado: 'Lança a despesa da fazenda e já dá a baixa no caixa ou no banco, numa tela só.',
+    aba: 'financeiro', chave: 'pagar', rota: 'DespesaRapida', onde: TODAS, semFazenda: true, escolheNaTela: true,
+    regras: ['PAGAR DESPESA'], nao: ['VENDER', 'RECEBER', 'NOVO', 'CADASTRAR', 'TAREFA'],
+    passos: ['Escolha a fazenda. Se quiser, tire a foto do documento: ela preenche quase tudo.', 'Informe “A quem pagou”, “O que é” e o “Centro de custo”.', 'Em “Com que pagou”, escolha dinheiro, banco ou cartão.', 'Digite o “Principal” e, se houve atraso, os juros e a multa. Toque em “Gravar o pagamento”.'],
+  },
+  {
     id: 'emprestimo', titulo: 'Empréstimo particular', resultado: 'Cria as parcelas do empréstimo no contas a pagar.',
     aba: 'financeiro', chave: 'financiamentos', rota: 'FinanciamentoForm', params: { tipo: 'emprestimo' }, onde: ['fazenda', 'adm'],
     regras: ['EMPRESTIMO', 'LANCAR EMPRESTIMO'], nao: ['PAGAR', 'BANCO'],

@@ -114,6 +114,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   return (
     <>
       <Escolha rotulo="De qual unidade" opcoes={opcoesFiltroUnidade(fazendas)} valor={unidade} aoMudar={setUnidade} />
+      {tipo === 'pagar' && <Botao titulo="Pagar despesa à vista (sem título)" tipo="secundario" onPress={() => navegacao.navigate('DespesaRapida', { unidade: und })} />}
       <Busca valor={busca} aoMudar={setBusca} dica={tipo === 'receber' ? 'Cliente, nº do título, descrição ou documento' : 'Fornecedor, nº do título, descrição ou documento'} />
       {erro && <Aviso tipo="erro" texto={erro} />}
       {termo ? (

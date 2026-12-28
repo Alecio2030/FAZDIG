@@ -629,6 +629,7 @@ export default function TituloForm() {
       {abas}
       {aviso && <Aviso tipo="sucesso" texto={aviso} />}
       {erro && <Aviso tipo="erro" texto={erro} />}
+      {tipo === 'pagar' && !id && <Botao titulo="Já paguei: despesa à vista (mais rápido)" tipo="secundario" onPress={() => navegacao.navigate('DespesaRapida', {})} />}
 
       <View style={estilos.linha}>
         <View style={estilos.numero}>

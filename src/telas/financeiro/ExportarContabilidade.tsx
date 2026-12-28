@@ -148,7 +148,7 @@ export default function ExportarContabilidade() {
         <Text style={estilos.nota}>• "Lançado": cada título emitido no período (compra, despesa, venda, parcela de financiamento), pela data do lançamento, com o vencimento ao lado.</Text>
         <Text style={estilos.nota}>• "Pago" e "Recebido": o dinheiro que saiu ou entrou no período, com o caixa ou banco.</Text>
         <Text style={estilos.nota}>• Em cada linha: valor, código e nome da conta do plano, pessoa e CPF/CNPJ, documento, histórico, origem, fazenda e centro de custo.</Text>
-        <Text style={estilos.nota}>• Parcela de financiamento sai em duas linhas: o principal e os juros. Juros, multa e desconto da baixa também saem em linhas próprias (o desconto vem negativo).</Text>
+        <Text style={estilos.nota}>• Financiamentos e empréstimos: o principal sai na data do contrato e os juros no fim de cada mês de competência; no pagamento, a parcela sai em duas linhas, principal e juros. Juros por atraso, multa e desconto da baixa também saem em linhas próprias (o desconto vem negativo).</Text>
       </View>
     </Tela>
   );

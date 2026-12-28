@@ -211,7 +211,7 @@ export default function Balancete() {
             {visiveis.map(linha)}
           </View>
           <Text style={estilos.nota}>
-            Regime de competência: compras e títulos pela data de emissão; Atividades, abastecimentos e sanidade pela data do consumo; juros, multas e descontos pela data do pagamento. O Particular dos sócios fica fora (é Patrimônio Líquido). Para o que entrou e saiu do caixa, veja o Resultado da atividade.
+            Regime de competência: compras e títulos pela data de emissão; Atividades, abastecimentos e sanidade pela data do consumo; juros de financiamentos e empréstimos no mês de competência (lançados no fim do mês); juros por atraso, multas e descontos pela data do pagamento. O Particular dos sócios fica fora (é Patrimônio Líquido). Para o que entrou e saiu do caixa, veja o Resultado da atividade.
           </Text>
         </>
       )}

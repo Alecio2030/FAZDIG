@@ -1,7 +1,7 @@
 // V173: Balancete (contas de grau 3 e 4). A soma dos centros de custo no alto das abas saiu na V285.
 // Regime de competência, pelo banco (balancete_resultado e movimentos_resultado):
 // títulos pela data de emissão, Atividades, abastecimentos e sanidade pela data do consumo,
-// juros, multas e descontos pela data da baixa. Só Receitas (3) e Custos e despesas (4).
+// juros de financiamentos e empréstimos no fim de cada mês (V319), juros por atraso, multas e descontos pela data da baixa. Só Receitas (3) e Custos e despesas (4).
 import { supabase, traduzirErro } from './supabase';
 import { hojeBanco } from './datas';
 import { somarMeses } from './financiamentos';

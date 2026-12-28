@@ -4413,3 +4413,10 @@ Banco: nada a rodar nesta versão.
 
 - Financeiro › Financiamentos e Empréstimos › Empréstimos já abre em "Principal no final" com os juros vencendo todo mês, o mais comum entre particulares. As outras formas continuam.
 - Não mudou o banco.
+
+## V319 · Juros de financiamentos e empréstimos no mês de competência
+
+- Os juros das parcelas entram na despesa no fim de cada mês, pelos dias corridos no mês, e não na data do contrato. Vale para os contratos atuais (que não tinham juros no resultado) e os novos.
+- O que correu antes de 07/10/2026 fica no Patrimônio Líquido.
+- Conta nova 2.01.04.060 Juros a Pagar de Financiamentos e Empréstimos: sobe com a competência e baixa no pagamento da parcela.
+- Banco: V319-banco.sql (já rodado). Não apaga nem altera lançamentos.

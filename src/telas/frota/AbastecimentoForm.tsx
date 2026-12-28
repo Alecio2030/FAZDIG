@@ -29,6 +29,12 @@ import {
   COMBUSTIVEIS, ROTULO_USO, USOS, calcularConsumo, carregarProdutosEstoque, carregarVeiculos, itemVeiculo, lerLeiturasAtuais,
   nomeMedidor, textoConsumo, textoLeitura, unidadeMedidor, type LeituraAtual, type Veiculo,
 } from '../../lib/frota';
+import EntradaVoz from '../../componentes/EntradaVoz';
+import { interpretarVoz, numerar, pegar } from '../../lib/voz';
+import { avisoVoz, combina, dataFalada, parecidos, positivo, resolverPagamento, valoresAbastecimento, type VozAbastecimento } from '../../lib/vozFinanceiro';
+import { listarCartoes } from '../../lib/cartaoFornecedor';
+import { outraUnidade } from '../../lib/assistente';
+import { eDono } from '../../lib/acessos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -44,7 +50,7 @@ const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 export default function AbastecimentoForm() {
   const navegacao = useNavigation<NavPilha>();
   const { params } = useRoute<RouteProp<PilhaParams, 'AbastecimentoForm'>>();
-  const { fazendaAtiva } = useSessao();
+  const { fazendaAtiva, fazendas } = useSessao();
   // quem não vê o Financeiro não escolhe caixa nem banco: a despesa vai para o Contas a pagar e o escritório dá a baixa
   const padraoPagto = fazendaAtiva?.financeiro === false ? 'prazo' : 'pago';
   const fid = fazendaAtiva?.id;
@@ -75,6 +81,7 @@ export default function AbastecimentoForm() {
   const [uso, setUso] = useState<string[]>([]);
   const [motoristaId, setMotoristaId] = useState<string | null>(null);
   const [obs, setObs] = useState('');
+  const [avisoFala, setAvisoFala] = useState<string | null>(null);
   const [alterarNum, setAlterarNum] = useState('');
   // V152: centro de custo (opcional) e rateio em vários centros
   const [rateio, setRateio] = useState<LinhaRateio[]>(rateioInicial());
@@ -159,7 +166,112 @@ export default function AbastecimentoForm() {
     setMotoristaId(null);
     setObs('');
     setRateio(rateioInicial());
+    setAvisoFala(null);
     setErros({});
+  }
+
+  /** V304 – abastecimento falado: a IA entende, a tela se preenche e a pessoa confere. Nada é gravado aqui. */
+  async function interpretarFala(texto: string, doAssistente?: boolean): Promise<string | null> {
+    if (!fid) return 'Escolha a fazenda.';
+    const outra = doAssistente ? null : outraUnidade(texto, fazendas, fid);
+    if (outra) return `Você falou “${outra}”, mas a fazenda em uso é ${fazendaAtiva?.nome}. Troque a fazenda, ou tire o nome da fazenda do texto.`;
+    let vs: Veiculo[];
+    let ls: Record<string, LeituraAtual>;
+    let pes: any[];
+    let comb: ItemLista[];
+    let cartoes: Awaited<ReturnType<typeof listarCartoes>>;
+    let contas: ItemLista[];
+    try {
+      [vs, ls, pes, comb, cartoes, contas] = await Promise.all([
+        carregarVeiculos(fid),
+        lerLeiturasAtuais(),
+        consulta<any[]>(supabase.from('pessoas').select('id, nome, nome_fantasia').eq('ativo', true).order('nome')),
+        carregarCombustiveis(),
+        listarCartoes(),
+        carregarBancos(),
+      ]);
+    } catch (e) {
+      return traduzirErro(e);
+    }
+    if (!vs.length) return 'Nenhum veículo cadastrado nesta fazenda. Cadastre em Frota › Veículos e máquinas.';
+    pes = parecidos(pes, `${texto} posto`, (x) => `${x.nome} ${x.nome_fantasia ?? ''}`, 40);
+    cartoes = cartoes.filter((c) => c.ativo);
+    const r = await interpretarVoz<VozAbastecimento>('abastecimento', texto, {
+      veiculos: numerar(vs, (v) => v.nome, (v) => [v.tipo, v.placa, unidadeMedidor(v.medidor)].filter(Boolean).join(', ')),
+      pessoas: numerar<any>(pes, (x) => x.nome, (x) => (x.nome_fantasia && x.nome_fantasia !== x.nome ? x.nome_fantasia : undefined)),
+      produtos: numerar(comb, (c) => c.titulo),
+      cartoes: numerar(cartoes, (c) => c.nome),
+      contas: numerar(contas, (c) => c.titulo),
+    });
+    if ('erro' in r) return r.erro;
+    const d = r.dados;
+    if (d.entendido === false) return 'Não entendi o abastecimento. Diga o veículo, o hodômetro, os litros e se foi no tanque da fazenda ou no posto.';
+
+    const conferir: string[] = [];
+    const naoAchado: string[] = [...(d.nao_achado ?? [])];
+    const quando = dataFalada(d.data, paraBanco(hojeBR())!);
+    if (quando.aviso) conferir.push(quando.aviso);
+    const vei = pegar(vs, d.veiculo?.n);
+    if (!vei) {
+      if (d.veiculo?.falado) naoAchado.push(`veículo: ${d.veiculo.falado}`);
+      conferir.push('escolha o veículo');
+    } else if (!combina(d.veiculo?.falado, `${vei.nome} ${vei.placa ?? ''} ${vei.tipo}`)) conferir.push(`o veículo ficou ${vei.nome} (foi falado “${d.veiculo!.falado}”)`);
+    const lei = positivo(d.leitura);
+    const m = vei?.medidor ?? 'km';
+    const ult = vei ? ls[vei.id]?.leitura : null;
+    if (m !== 'nenhum') {
+      if (!lei) conferir.push(`informe o ${nomeMedidor(m)}`);
+      else if (ult != null && lei < Number(ult)) conferir.push(`o ${nomeMedidor(m)} falado é menor que o último (${textoLeitura(ult, m)})`);
+    }
+    const val = valoresAbastecimento(d);
+    conferir.push(...val.avisos);
+    if (!val.litros) conferir.push('informe os litros');
+    const noPosto = d.origem === 'posto' || (d.origem !== 'tanque' && (val.total != null || !!d.posto?.n || (doAssistente && params?.inicio === 'posto')));
+    if (d.origem !== 'posto' && d.origem !== 'tanque') conferir.push(noPosto ? 'ficou no posto' : 'ficou no tanque da fazenda');
+    const pe = noPosto ? pegar<any>(pes, d.posto?.n) : null;
+    const combSel = noPosto ? null : pegar(comb, d.combustivel);
+    const pg = resolverPagamento(d.pagamento, quando.data);
+    let cartao: { id: string } | null = null;
+    if (noPosto) {
+      if (!pe) {
+        if (d.posto?.falado) naoAchado.push(`posto: ${d.posto.falado}`);
+        conferir.push('escolha o posto');
+      } else if (!combina(d.posto?.falado, `${pe.nome} ${pe.nome_fantasia ?? ''}`)) conferir.push(`o posto ficou ${pe.nome} (foi falado “${d.posto!.falado}”)`);
+      if (!val.total) conferir.push('informe o valor pago');
+      conferir.push(...pg.avisos);
+      if (pg.forma === 'prazo' && pg.vencimentos.length > 1) conferir.push('aqui vale um vencimento só: ficou o primeiro');
+      if (pg.forma === 'cartao') {
+        cartao = pegar(cartoes, d.pagamento?.cartao) ?? (cartoes.length === 1 ? cartoes[0] : null);
+        conferir.push(cartao ? 'o cartão e o vencimento da fatura' : 'escolha qual cartão');
+      }
+    } else if (!combSel) conferir.push('escolha o combustível do estoque');
+    if (d.completou == null) conferir.push('se completou o tanque');
+
+    limpar();
+    setErro(null);
+    setAviso(null);
+    setData(doBanco(quando.data));
+    setVeiculoId(vei?.id ?? null);
+    setLeitura(lei && m !== 'nenhum' ? numeroParaCampo(lei) : '');
+    setLitros(val.litros ? numeroParaCampo(val.litros) : '');
+    setCheio(d.completou !== false);
+    setOrigem([noPosto ? 'posto' : 'tanque']);
+    setInsumoId(combSel?.id ?? null);
+    setPostoId(pe?.id ?? null);
+    if (noPosto) {
+      setValorTotal(val.total ? moedaParaCampo(val.total) : '');
+      setValorLitro(val.litro ? formatarNumero(val.litro, 3) : '');
+      setArlaLitros(positivo(d.arla_litros) ? numeroParaCampo(d.arla_litros) : '');
+      setArlaValor(positivo(d.arla_valor) ? moedaParaCampo(d.arla_valor) : '');
+      setDocumento((d.documento ?? '').trim());
+      setPagto([pg.forma === 'avista' ? 'pago' : pg.forma]);
+      setVencimento(pg.forma === 'prazo' ? doBanco(pg.vencimentos[0]) : '');
+      setCartaoId(cartao?.id ?? null);
+      setBancoId(pg.forma === 'avista' ? pegar(contas, d.pagamento?.conta)?.id ?? null : null);
+    }
+    setObs((d.observacoes ?? '').trim());
+    setAvisoFala(avisoVoz(texto, 'Lançar abastecimento', conferir, naoAchado));
+    return null;
   }
 
   async function abrir(aid: string) {
@@ -368,6 +480,16 @@ export default function AbastecimentoForm() {
           </View>
         </View>
       )}
+
+      {!id && eDono(fazendaAtiva?.perfil) && (
+        <EntradaVoz
+          exemplo="Abasteci a Hilux no posto Ipiranga, 60 litros, deu 380 reais, hodômetro 85.200, completei o tanque e paguei no cartão"
+          dica="Qual veículo, o hodômetro, os litros, onde abasteceu, o valor e como pagou"
+          recebe={fid ? { tela: 'abastecimento', unidade: fid } : undefined}
+          aoInterpretar={interpretarFala}
+        />
+      )}
+      {avisoFala && <Aviso tipo="info" texto={avisoFala} />}
 
       <SeletorLista rotulo="Veículo ou máquina *" valorId={veiculoId} aoMudar={setVeiculoId} carregar={carregarVeiculosLista} dicaBusca="Nome ou placa" erro={erros.veiculo} vazio="Nenhum veículo cadastrado. Cadastre em Frota › Veículos e máquinas." />
       {veiculo && med !== 'nenhum' && (

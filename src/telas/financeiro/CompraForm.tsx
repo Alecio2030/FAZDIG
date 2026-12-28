@@ -36,6 +36,12 @@ import { perguntar } from '../../lib/perguntar';
 import { fornecedorPeloDocumento, lerFotoDocumento, listaCompradores, type DocComprador } from '../../lib/documentos';
 import { CATEGORIAS_INSUMO, MEDIDAS, ROTULO_CATEGORIA_INSUMO, UNIDADES, ehEmbalagem, embalagemDe, medidaSugerida, nomeUnidade, saldoDe, textoSaldo, unidadesParaBanco } from '../../lib/insumos';
 import { somarDias } from '../../lib/reproducao';
+import EntradaVoz from '../../componentes/EntradaVoz';
+import { interpretarVoz, numerar, pegar } from '../../lib/voz';
+import { avisoVoz, combina, converterItem, dataFalada, dividir, parecidos, positivo, resolverPagamento, type VozCompra } from '../../lib/vozFinanceiro';
+import { listarCartoes } from '../../lib/cartaoFornecedor';
+import { outraUnidade } from '../../lib/assistente';
+import { eDono } from '../../lib/acessos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -122,7 +128,7 @@ const itemVazio = (): Item => ({ chave: chave(), tipo: 'insumo', insumoId: null,
 export default function CompraForm() {
   const navegacao = useNavigation<NavPilha>();
   const { params } = useRoute<RouteProp<PilhaParams, 'CompraForm'>>();
-  const { fazendaAtiva, modoAdm } = useSessao();
+  const { fazendaAtiva, fazendas, modoAdm } = useSessao();
   const fid = fazendaAtiva?.id;
   // V137: no Administrativo e no Particular não há estoque: só a despesa (sem estoque)
   const soDespesa = modoAdm || fazendaAtiva?.tipo === 'particular';
@@ -698,6 +704,113 @@ export default function CompraForm() {
     setAvisoNota(partes.join(' '));
   }
 
+  /** V304 – compra falada: a IA entende, a tela se preenche e a pessoa confere. Nada é gravado aqui. */
+  async function interpretarFala(texto: string, doAssistente?: boolean): Promise<string | null> {
+    if (!fid) return 'Escolha a fazenda.';
+    const outra = doAssistente ? null : outraUnidade(texto, fazendas, fid);
+    if (outra) return `Você falou “${outra}”, mas a fazenda em uso é ${fazendaAtiva?.nome}. Troque a fazenda, ou tire o nome da fazenda do texto.`;
+    let prods: any[];
+    let pes: any[];
+    let cartoes: Awaited<ReturnType<typeof listarCartoes>>;
+    let contas: ItemLista[];
+    try {
+      [prods, pes, cartoes, contas] = await Promise.all([
+        consulta<any[]>(supabase.from('insumos').select(`nome, principio_ativo, ${CAMPOS_PRODUTO}`).eq('ativo', true).order('nome')),
+        consulta<any[]>(supabase.from('pessoas').select('id, nome, nome_fantasia').eq('ativo', true).order('nome')),
+        listarCartoes(),
+        carregarBancos(),
+      ]);
+    } catch (e) {
+      return traduzirErro(e);
+    }
+    prods = parecidos(prods, texto, (i) => `${i.nome} ${i.principio_ativo ?? ''} ${ROTULO_CATEGORIA_INSUMO[i.categoria] ?? ''}`, 60, true);
+    pes = parecidos(pes, texto, (x) => `${x.nome} ${x.nome_fantasia ?? ''}`, 40);
+    cartoes = cartoes.filter((c) => c.ativo);
+    const r = await interpretarVoz<VozCompra>('compra', texto, {
+      produtos: numerar<any>(prods, (i) => i.nome, (i) => {
+        const e = embalagemDe(i);
+        return `${nomeUnidade(i.unidade)}${e ? ` de ${numeroParaCampo(e.qtd)} ${e.medida}` : ''}`;
+      }),
+      pessoas: numerar<any>(pes, (x) => x.nome, (x) => (x.nome_fantasia && x.nome_fantasia !== x.nome ? x.nome_fantasia : undefined)),
+      cartoes: numerar(cartoes, (c) => c.nome),
+      contas: numerar(contas, (c) => c.titulo),
+    });
+    if ('erro' in r) return r.erro;
+    const d = r.dados;
+    const falados = (d.itens ?? []).slice(0, 30);
+    if (d.entendido === false || !falados.length) return 'Não entendi a compra. Diga o produto, a quantidade, o valor, de quem comprou e como pagou.';
+
+    const conferir: string[] = [];
+    const naoAchado: string[] = [...(d.nao_achado ?? [])];
+    const quando = dataFalada(d.data, paraBanco(hojeBR())!);
+    if (quando.aviso) conferir.push(quando.aviso);
+    const forn = pegar<any>(pes, d.fornecedor?.n);
+    if (!forn) {
+      if (d.fornecedor?.falado) naoAchado.push(`fornecedor: ${d.fornecedor.falado}`);
+      conferir.push('escolha o fornecedor');
+    } else if (!combina(d.fornecedor?.falado, `${forn.nome} ${forn.nome_fantasia ?? ''}`)) conferir.push(`o fornecedor ficou ${forn.nome} (foi falado “${d.fornecedor!.falado}”)`);
+
+    const frete = positivo(d.frete);
+    const descGeral = positivo(d.desconto_geral);
+    const novos: Item[] = falados.map((x) => {
+      const p = pegar<any>(prods, x.n);
+      const falado = String(x.falado ?? '').trim() || 'produto';
+      // um item só: o total falado da compra é o dele
+      const y = falados.length === 1 && x.total == null && x.preco == null && positivo(d.total) ? { ...x, total: r2(d.total! - (frete ?? 0) + (descGeral ?? 0)) } : x;
+      if (!p) naoAchado.push(`produto: ${falado}`);
+      else if (!combina(x.falado, `${p.nome} ${p.principio_ativo ?? ''} ${ROTULO_CATEGORIA_INSUMO[p.categoria] ?? ''}`)) conferir.push(`o produto ficou ${p.nome} (foi falado “${falado}”)`);
+      const c = converterItem(y, { nome: p?.nome ?? falado, unidade: p?.unidade ?? x.unidade ?? 'un', emb: p ? embalagemDe(p) : null });
+      if (p) c.avisos.forEach((a) => conferir.push(`${p.nome}: ${a}`));
+      else conferir.push(`${falado}: escolha o produto e confira a quantidade e a unidade`);
+      return {
+        ...itemVazio(),
+        insumoId: p?.id ?? null,
+        categoria: p?.categoria ?? 'outro',
+        unidade: p?.unidade ?? 'un',
+        temMinimo: p ? p.estoque_minimo != null : true,
+        ...embalagemItem(p),
+        ...(p && c.conteudo != null ? { conteudo: numeroParaCampo(c.conteudo) } : {}),
+        descricao: p ? '' : falado,
+        qtd: c.qtd != null ? numeroParaCampo(c.qtd) : '',
+        unit: c.unit != null ? unitarioParaCampo(c.unit) : '',
+        desc: c.desc ? moedaParaCampo(c.desc) : '',
+        total: c.total != null ? moedaParaCampo(c.total) : '',
+      };
+    });
+    const soma = r2(novos.reduce((t, i) => t + (n(i.total) ?? 0), 0) + (frete ?? 0) - (descGeral ?? 0));
+    if (positivo(d.total) && novos.every((i) => i.total) && Math.abs(soma - d.total!) > 0.05) conferir.push(`o total falado é ${formatarMoeda(d.total!)} e a soma deu ${formatarMoeda(soma)}`);
+    const pg = resolverPagamento(d.pagamento, quando.data);
+    conferir.push(...pg.avisos);
+    const conta = pegar(contas, d.pagamento?.conta);
+    const cartao = pg.forma === 'cartao' ? pegar(cartoes, d.pagamento?.cartao) ?? (cartoes.length === 1 ? cartoes[0] : null) : null;
+    if (pg.forma === 'cartao') conferir.push(cartao ? 'o cartão e o vencimento da fatura' : 'escolha qual cartão');
+    const doc = (d.documento ?? '').trim();
+    if (!doc && !d.sem_nota) conferir.push('informe o nº da nota (ou marque que não tem nota)');
+
+    limpar();
+    setAviso(null);
+    setErro(null);
+    setData(doBanco(quando.data));
+    setPessoaId(forn?.id ?? null);
+    setDocumento(doc || (d.sem_nota ? 'SEM NOTA' : ''));
+    setItens(novos);
+    setFrete(frete ? moedaParaCampo(frete) : '');
+    setDesconto(descGeral ? moedaParaCampo(descGeral) : '');
+    setForma([pg.forma]);
+    setNParc(String(pg.forma === 'avista' ? 1 : pg.parcelas));
+    setCartaoId(cartao?.id ?? null);
+    setBancoId(pg.forma === 'avista' ? conta?.id ?? null : null);
+    if (pg.forma === 'prazo') {
+      const partes = dividir(Math.max(0, soma), pg.vencimentos.length);
+      manterParcelas.current = true;
+      setPrimeiro(doBanco(pg.vencimentos[0]));
+      setParcelas(pg.vencimentos.map((v, i) => ({ chave: chave(), venc: doBanco(v), valor: moedaParaCampo(partes[i]) })));
+    }
+    setObs((d.observacoes ?? '').trim());
+    setAvisoNota(avisoVoz(texto, 'Gravar compra', conferir, naoAchado));
+    return null;
+  }
+
   // ---- abrir compra existente (completar entrada rápida ou alterar) ----
   async function abrir(cid: string) {
     setErro(null);
@@ -1223,6 +1336,14 @@ export default function CompraForm() {
             </>
           )}
         </View>
+      )}
+      {!id && !ehImob && eDono(fazendaAtiva?.perfil) && (
+        <EntradaVoz
+          exemplo="Comprei ontem 20 sacos de ureia a 180 reais cada na Cooabriel, nota 4512, para pagar em 30 e 60 dias"
+          dica="O que comprou, quanto, o preço, de quem, o nº da nota e como pagou"
+          recebe={fid ? { tela: 'compra', unidade: fid } : undefined}
+          aoInterpretar={interpretarFala}
+        />
       )}
       {avisoNota && <Aviso tipo="info" texto={avisoNota} />}
 

@@ -27,6 +27,12 @@ import { listaTiposDespesa, tiposLancamento } from '../../lib/classificacao';
 import { perguntar } from '../../lib/perguntar';
 import { somarDias } from '../../lib/reproducao';
 import { aprenderRateio, linhasDoPadrao, mesmoRateio, rateioPadrao, type ItemRateio } from '../../lib/rateioPadrao';
+import EntradaVoz from '../../componentes/EntradaVoz';
+import { interpretarVoz, numerar, pegar } from '../../lib/voz';
+import { avisoVoz, combina, dataFalada, dividir, parecidos, positivo, resolverPagamento, type VozDespesa } from '../../lib/vozFinanceiro';
+import { listarCartoes } from '../../lib/cartaoFornecedor';
+import { acharUnidade, unidadesDe } from '../../lib/assistente';
+import { eDono } from '../../lib/acessos';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
 
@@ -305,6 +311,88 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     setAvisoDoc(partes.join(' '));
   }
 
+  /** V304 – despesa falada: a IA entende, a tela se preenche e a pessoa confere. Nada é gravado aqui. */
+  async function interpretarFala(texto: string, doAssistente?: boolean): Promise<string | null> {
+    let pes: any[];
+    let cartoes: Awaited<ReturnType<typeof listarCartoes>>;
+    let contas: ItemLista[];
+    let tipos: ItemLista[];
+    try {
+      [pes, cartoes, contas, tipos] = await Promise.all([
+        consulta<any[]>(supabase.from('pessoas').select('id, nome, nome_fantasia').eq('ativo', true).order('nome')),
+        listarCartoes(),
+        carregarBancos(),
+        listaTiposDespesa(),
+      ]);
+    } catch (e) {
+      return traduzirErro(e);
+    }
+    pes = parecidos(pes, texto, (x) => `${x.nome} ${x.nome_fantasia ?? ''}`, 40);
+    cartoes = cartoes.filter((c) => c.ativo);
+    const r = await interpretarVoz<VozDespesa>('despesa', texto, {
+      tipos_despesa: numerar(tipos, (t) => t.titulo),
+      pessoas: numerar<any>(pes, (x) => x.nome, (x) => (x.nome_fantasia && x.nome_fantasia !== x.nome ? x.nome_fantasia : undefined)),
+      cartoes: numerar(cartoes, (c) => c.nome),
+      contas: numerar(contas, (c) => c.titulo),
+    });
+    if ('erro' in r) return r.erro;
+    const d = r.dados;
+    if (d.entendido === false) return 'Não entendi a despesa. Diga o que foi, o valor, de quem é e como pagou.';
+
+    const conferir: string[] = [];
+    const naoAchado: string[] = [...(d.nao_achado ?? [])];
+    const quando = dataFalada(d.data, paraBanco(hojeBR())!);
+    if (quando.aviso) conferir.push(quando.aviso);
+    const forn = pegar<any>(pes, d.fornecedor?.n);
+    if (!forn) {
+      if (d.fornecedor?.falado) naoAchado.push(`fornecedor: ${d.fornecedor.falado}`);
+      conferir.push('escolha de quem é (fornecedor)');
+    } else if (!combina(d.fornecedor?.falado, `${forn.nome} ${forn.nome_fantasia ?? ''}`)) conferir.push(`o fornecedor ficou ${forn.nome} (foi falado “${d.fornecedor!.falado}”)`);
+    const tipo = pegar(tipos, d.tipo);
+    conferir.push(tipo ? `o tipo ficou “${tipo.titulo}”` : 'escolha “O que é” (o tipo da despesa)');
+    const v = positivo(d.valor);
+    if (!v) conferir.push('informe o valor');
+    const pg = resolverPagamento(d.pagamento, quando.data);
+    conferir.push(...pg.avisos);
+    const conta = pegar(contas, d.pagamento?.conta);
+    const cartao = pg.forma === 'cartao' ? pegar(cartoes, d.pagamento?.cartao) ?? (cartoes.length === 1 ? cartoes[0] : null) : null;
+    if (pg.forma === 'cartao') conferir.push(cartao ? 'o cartão e o vencimento da fatura' : 'escolha qual cartão');
+
+    // fazenda dita na própria tela: marca em "De quem é esta despesa" (e avisa)
+    const emUso = modoAdm ? ADM : fid ?? ADM;
+    const dita = doAssistente ? null : acharUnidade(texto, unidadesDe(fazendas));
+    const novaUnidade = dita?.certa?.id ?? emUso;
+    if (dita?.certa && novaUnidade !== emUso) conferir.push(`a despesa ficou em ${dita.certa.nome}, como foi falado`);
+    if (dita && !dita.certa && dita.provaveis.length) conferir.push('de qual fazenda é a despesa');
+
+    const descr = (d.descricao ?? '').trim().slice(0, 120);
+    limpar();
+    setErro(null);
+    setAviso(null);
+    if (novaUnidade !== emUso) setUnidade(novaUnidade);
+    setData(doBanco(quando.data));
+    setTipoDesp(tipo?.id ?? null);
+    setDescricao(descr);
+    setDocumento((d.documento ?? '').trim());
+    setValor(v ? moedaParaCampo(v) : '');
+    setPagto([pg.forma === 'avista' ? 'pago' : pg.forma]);
+    setNParc(String(pg.parcelas));
+    setCartaoId(cartao?.id ?? null);
+    setBancoId(pg.forma === 'avista' ? conta?.id ?? null : null);
+    if (pg.forma === 'prazo') {
+      const partes = dividir(v ?? 0, pg.vencimentos.length);
+      manterParcelas.current = true;
+      setPrimeiro(doBanco(pg.vencimentos[0]));
+      setParcelas(pg.vencimentos.map((x, i) => ({ chave: chave(), venc: doBanco(x), valor: v ? moedaParaCampo(partes[i]) : '' })));
+    }
+    setObs((d.observacoes ?? '').trim());
+    // a memória do fornecedor completa o que não foi falado; noutra fazenda não vale (o centro de custo é de cada uma)
+    if (forn && novaUnidade === emUso) await escolherFornecedor(forn.id, { tipo: tipo?.id ?? null, descricao: descr, temRateio: false, banco: conta?.id ?? null, pagtoDefinido: pg.falada });
+    else setPessoaId(forn?.id ?? null);
+    setAvisoDoc(avisoVoz(texto, 'Gravar despesa', conferir, naoAchado));
+    return null;
+  }
+
   // ---- abrir despesa para alterar ----
   async function abrir(cid: string) {
     setErro(null);
@@ -548,6 +636,14 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
           dica="A leitura traz fornecedor, valor, data e vencimento, e o sistema sugere o tipo pela última despesa do fornecedor. Nada é gravado sem o seu Gravar."
           aoLer={(d, arq) => aplicarDocumento(d, arq)}
           aoErro={setErro}
+        />
+      )}
+      {!id && eDono(fazendaAtiva?.perfil) && (
+        <EntradaVoz
+          exemplo="Paguei hoje 350 reais ao João pelo conserto da bomba do poço, no Pix"
+          dica="O que foi, o valor, de quem é e como pagou (ou quando vence)"
+          recebe={{ tela: 'despesa', unidade: modoAdm ? ADM : fid ?? ADM }}
+          aoInterpretar={interpretarFala}
         />
       )}
       {avisoDoc && <Aviso tipo="info" texto={avisoDoc} />}

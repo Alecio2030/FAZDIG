@@ -4318,3 +4318,11 @@ Banco: nada a rodar nesta versão.
 - Passo a passo de todas as funções do sistema: mais 57 operações (cadastros, café, reprodução, confinamento, relatórios, agenda, acessos, cópia de segurança e nota fiscal). No total, 114 do sistema e 14 do App de Campo.
 - Cadastros e relatórios do Grupo abrem sem perguntar a fazenda.
 - Não tem mudança no banco.
+
+## V304 · Compra, despesa e abastecimento falados (etapa 3, em teste)
+- Botão "Lançar por voz" em Compras (produtos), Despesa e Abastecimento: a pessoa fala tudo de uma vez, a tela se preenche e ela só confere e grava. Nada é gravado sozinho.
+- Em "O que você quer lançar?", a frase completa mostra "Abrir já preenchido".
+- Passa a quantidade para a unidade do cadastro (500 kg = 10 sacos de 50 kg), monta os vencimentos e avisa o que falta ou ficou em dúvida. Não achou o fornecedor ou o produto: deixa em branco.
+- Falou outra fazenda dentro da tela: não preenche e avisa (na Despesa, marca a fazenda falada).
+- Em teste: só Produtor e Administrador. Limite de 80 usos por pessoa e 300 no total a cada 24 horas. O Produtor vê o uso e o custo aproximado do mês em "O que você quer lançar?".
+- Função `interpretar-voz` atualizada. Banco: `V304-banco.sql`.

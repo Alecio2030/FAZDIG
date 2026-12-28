@@ -183,6 +183,17 @@ export function acharUnidade(frase: string, unidades: Unidade[]): FazendaNaFrase
   return { certa: null, provaveis: melhores.map((x) => x.u), resto, destino };
 }
 
+/** V304: a frase falada dentro de uma tela cita outra fazenda? Devolve o nome dela (para não lançar na fazenda errada). */
+export function outraUnidade(frase: string, fazendas: Acesso[], emUso: string): string | null {
+  const { certa } = acharUnidade(frase, unidadesDe(fazendas));
+  return certa && certa.id !== emUso ? certa.nome : null;
+}
+
+/** V304: operações que a tela sabe preencher pela fala (com IA). */
+export const COM_VOZ: Record<string, 'compra' | 'despesa' | 'abastecimento'> = { 'comprar-produto': 'compra', despesa: 'despesa', 'abastecer-posto': 'abastecimento', 'abastecer-tanque': 'abastecimento' };
+/** A frase tem o que preencher? (um número ou valor e mais do que o nome da operação) */
+export const fraseCompleta = (t: string) => normalizar(t).split(' ').length >= 5 && (/\d/.test(t) || /\b(dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent|trezent|quinhent|mil)/.test(normalizar(t)));
+
 /** Passo a passo da tela aberta: o da operação escolhida; senão, os da tela. */
 export function guiasDaTela(rota: string, params: Record<string, unknown> | undefined): OperacaoGuia[] {
   if (['Principal', 'ModoVaqueiro'].includes(rota)) return []; // nas abas de baixo e no App de Campo a faixa não entra

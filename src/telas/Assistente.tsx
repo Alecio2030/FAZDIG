@@ -10,10 +10,12 @@ import Escolha from '../componentes/Escolha';
 import Secao from '../componentes/Secao';
 import PassoAPasso from '../componentes/PassoAPasso';
 import { useSessao } from '../contexto/SessaoContext';
-import { ADM, OPERACOES, acharOperacao, acharUnidade, nivelOp, unidadesDe, type OperacaoGuia, type Unidade } from '../lib/assistente';
+import { ADM, COM_VOZ, OPERACOES, acharOperacao, acharUnidade, fraseCompleta, nivelOp, unidadesDe, type OperacaoGuia, type Unidade } from '../lib/assistente';
 import { anotarNaoAchou, contarUso, lerNaoAchadas, maisUsadas, type NaoAchada } from '../lib/assistente/uso';
 import { eDono } from '../lib/acessos';
+import { deixarFala, usoDaVoz } from '../lib/voz';
 import type { NavPilha, PilhaParams } from '../navegacao/rotas';
+import { formatarNumero } from '../lib/formatos';
 import { cores, tam } from '../tema';
 
 const ABAS: { aba: OperacaoGuia['aba']; titulo: string }[] = [
@@ -41,6 +43,7 @@ export default function Assistente() {
   const [indice, setIndice] = useState(false);
   const [usadas, setUsadas] = useState<string[]>([]);
   const [naoAchadas, setNaoAchadas] = useState<NaoAchada[] | null>(null);
+  const [usoVoz, setUsoVoz] = useState<string | null>(null);
   const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dono = fazendas.some((f) => eDono(f.perfil));
 
@@ -100,8 +103,13 @@ export default function Assistente() {
   const opcoesOnde = provaveis.length && !verTodasUnid ? provaveis : servem;
   const mostrarOnde = servem.length > 1 && !op?.semFazenda && (!unidade || verTodasUnid);
 
-  function abrir() {
+  // V304: compra, despesa e abastecimento abrem já preenchidos pela frase (em teste: Produtor e Administrador)
+  const tela = op ? COM_VOZ[op.id] : undefined;
+  const preenche = !!tela && !!unidade && nivelOp(op!, unidade) === 'abre' && eDono(unidade.acesso.perfil) && fraseCompleta(frase);
+
+  function abrir(comFala = false) {
     if (!op || !unidade) return;
+    if (comFala && tela) deixarFala(tela, unidade.id, frase.trim());
     contarUso(op.id);
     if (unidade.id === ADM) entrarAdm();
     else trocarFazenda(unidade.id);
@@ -177,7 +185,8 @@ export default function Assistente() {
                   {provaveis.length > 0 && !verTodasUnid && <Text style={estilos.link} onPress={() => setVerTodasUnid(true)} accessibilityRole="button">Outra fazenda</Text>}
                 </>
               )}
-              <Botao titulo={!unidade ? transfere ? 'Escolha de onde vai sair' : 'Escolha onde vai lançar' : nivelOp(op, unidade) === 'consulta' ? 'Abrir (só consulta)' : 'Abrir'} onPress={abrir} desabilitado={!unidade} />
+              {preenche && <Botao titulo="Abrir já preenchido" onPress={() => abrir(true)} />}
+              <Botao tipo={preenche ? 'secundario' : 'primario'} titulo={preenche ? 'Abrir em branco' : !unidade ? transfere ? 'Escolha de onde vai sair' : 'Escolha onde vai lançar' : nivelOp(op, unidade) === 'consulta' ? 'Abrir (só consulta)' : 'Abrir'} onPress={() => abrir()} desabilitado={!unidade} />
             </>
           )}
           {op.passos.length > 0 && (
@@ -229,6 +238,20 @@ export default function Assistente() {
           >
             {naoAchadas ? 'Fechar o que não foi achado' : 'O que as pessoas procuraram e não acharam'}
           </Text>
+          <Text
+            style={estilos.link}
+            accessibilityRole="button"
+            onPress={() =>
+              usoVoz
+                ? setUsoVoz(null)
+                : usoDaVoz()
+                    .then((u) => setUsoVoz(u.vezes ? `Neste mês: ${u.vezes} ${u.vezes === 1 ? 'vez' : 'vezes'}, cerca de US$ ${formatarNumero((u.entrada + 5 * u.saida) / 1e6, 3)} de IA. A conta certa é a da Anthropic.` : 'Neste mês a voz com IA ainda não foi usada.'))
+                    .catch(() => setUsoVoz('Não foi possível ler o uso agora.'))
+            }
+          >
+            {usoVoz ? 'Fechar o uso da voz' : 'Uso e custo da voz com IA neste mês'}
+          </Text>
+          {usoVoz && <Text style={estilos.nota}>{usoVoz}</Text>}
           {naoAchadas && (
             <View style={estilos.cartao}>
               {naoAchadas.length === 0 ? (

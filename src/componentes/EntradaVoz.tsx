@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 import Botao from './Botao';
+import { pegarFala, type TelaVoz } from '../lib/voz';
 import { cores, tam } from '../tema';
 
 type Props = {
@@ -12,27 +13,31 @@ type Props = {
    * Recebe o texto ditado; a tela interpreta e se preenche para conferência.
    * Devolve a mensagem de erro, ou null se deu certo (aí o quadro fecha).
    */
-  aoInterpretar: (texto: string) => Promise<string | null>;
+  aoInterpretar: (texto: string, doAssistente?: boolean) => Promise<string | null>;
+  /** o que escrever no campo em branco */
+  dica?: string;
+  /** V304: qual tela e unidade são estas: se a frase já foi dita em "O que você quer lançar?", preenche sozinho ao abrir */
+  recebe?: { tela: TelaVoz; unidade: string };
 };
 
 /**
  * Quadro "lançar por voz": a pessoa toca no microfone do teclado do celular e fala; a IA entende e a tela abre preenchida.
  * Nunca grava nada: quem grava é o botão da própria tela, depois de conferido.
  */
-export default function EntradaVoz({ titulo = 'Lançar por voz', exemplo, aoInterpretar }: Props) {
+export default function EntradaVoz({ titulo = 'Lançar por voz', exemplo, aoInterpretar, dica, recebe }: Props) {
   const [aberto, setAberto] = useState(false);
   const [texto, setTexto] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  async function interpretar() {
-    const t = texto.trim();
+  async function interpretar(fala?: string) {
+    const t = (fala ?? texto).trim();
     if (t.length < 5) return setErro('Toque no microfone do teclado e fale o que foi feito.');
     setErro(null);
     setOcupado(true);
     let msg: string | null;
     try {
-      msg = await aoInterpretar(t);
+      msg = await aoInterpretar(t, fala != null);
     } catch (e: any) {
       msg = String(e?.message ?? e);
     }
@@ -41,6 +46,15 @@ export default function EntradaVoz({ titulo = 'Lançar por voz', exemplo, aoInte
     setTexto('');
     setAberto(false);
   }
+
+  useEffect(() => {
+    const f = recebe ? pegarFala(recebe.tela, recebe.unidade) : null;
+    if (!f) return;
+    setAberto(true);
+    setTexto(f);
+    interpretar(f);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recebe?.tela, recebe?.unidade]);
 
   if (!aberto) {
     return (
@@ -65,7 +79,7 @@ export default function EntradaVoz({ titulo = 'Lançar por voz', exemplo, aoInte
         autoFocus
         editable={!ocupado}
         autoCapitalize="sentences"
-        placeholder="O que foi feito, onde, com qual produto e dose, a que horas, com que máquina e quem fez"
+        placeholder={dica ?? 'O que foi feito, onde, com qual produto e dose, a que horas, com que máquina e quem fez'}
         placeholderTextColor={cores.textoSuave}
         style={[estilos.entrada, !!erro && { borderColor: cores.erro }]}
         accessibilityLabel="Texto falado"
@@ -89,7 +103,7 @@ export default function EntradaVoz({ titulo = 'Lançar por voz', exemplo, aoInte
             />
           </View>
           <View style={{ flex: 2 }}>
-            <Botao titulo="Preencher a tela" onPress={interpretar} />
+            <Botao titulo="Preencher a tela" onPress={() => interpretar()} />
           </View>
         </View>
       )}

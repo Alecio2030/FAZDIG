@@ -52,8 +52,29 @@ export function pegar<T>(lista: T[], n: unknown): T | null {
   return Number.isInteger(i) && i >= 1 && i <= lista.length ? lista[i - 1] : null;
 }
 
-/** Manda a fala para a função interpretar-voz. `tela` diz qual lançamento é (por enquanto, 'atividade'). */
-export async function interpretarVoz<T>(tela: 'atividade', texto: string, contexto: unknown): Promise<{ dados: T } | { erro: string }> {
+export type TelaVoz = 'atividade' | 'compra' | 'despesa' | 'abastecimento';
+
+// V304: a frase dita em "O que você quer lançar?" vai para a tela que abre (vale uma vez só e por 15 segundos)
+let deixada: { tela: TelaVoz; unidade: string; texto: string; quando: number } | null = null;
+export function deixarFala(tela: TelaVoz, unidade: string, texto: string) {
+  deixada = { tela, unidade, texto, quando: Date.now() };
+}
+export function pegarFala(tela: TelaVoz, unidade: string): string | null {
+  if (!deixada || deixada.tela !== tela || deixada.unidade !== unidade) return null;
+  const f = deixada;
+  deixada = null;
+  return Date.now() - f.quando < 15000 ? f.texto : null;
+}
+
+/** Uso da IA na voz neste mês (só o Produtor e o Administrador veem). */
+export async function usoDaVoz(): Promise<{ vezes: number; entrada: number; saida: number }> {
+  const { data, error } = await supabase.rpc('voz_resumo');
+  if (error) throw error;
+  return data as { vezes: number; entrada: number; saida: number };
+}
+
+/** Manda a fala para a função interpretar-voz. `tela` diz qual lançamento é. */
+export async function interpretarVoz<T>(tela: TelaVoz, texto: string, contexto: unknown): Promise<{ dados: T } | { erro: string }> {
   const { data: d, error } = await supabase.functions.invoke('interpretar-voz', {
     body: { tela, texto, hoje: hojeBanco(), dia_semana: DIAS[new Date().getDay()], contexto },
   });

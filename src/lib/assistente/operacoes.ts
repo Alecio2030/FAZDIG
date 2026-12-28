@@ -524,6 +524,10 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
+    se: ['PAGAR CONSERTAR'], nao: ['VEICULO', 'PECA', 'COMPRAR', 'VENDER', 'RECEBER', 'LAVOURA'], pergunta: 'O conserto foi de quê?',
+    opcoes: [{ texto: 'Veículo ou máquina da Frota', op: 'manutencao' }, { texto: 'Outra coisa (bomba, cerca, casa, energia...)', op: 'despesa' }],
+  },
+  {
     se: ['SALARIO', 'VALE', 'PAGAR SALARIO'], nao: ['COLHER', 'VEICULO', 'RECEBER', 'NOVO', 'CADASTRAR', 'TAREFA', 'ACESSO'], pergunta: 'Esse pagamento já estava lançado no contas a pagar?',
     opcoes: [
       { texto: 'Sim, é só dar a baixa', op: 'pagar' },

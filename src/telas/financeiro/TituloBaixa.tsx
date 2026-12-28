@@ -22,6 +22,7 @@ import { abrirFotoDocumento } from '../../lib/documentos';
 import { ROTULO_BAIXA, encargosAtraso, r2, saldoTitulo, textoParcela, textoPrazo, textosTitulo, um } from '../../lib/titulos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { comSigla, numeroCompra } from '../../lib/numeroCompra';
 
 const n = (t: string) => lerNumero(t) ?? 0;
 
@@ -63,7 +64,7 @@ export default function TituloBaixa() {
     async (preencher: boolean) => {
       try {
         const [tit, bs] = await Promise.all([
-          consulta<any>(supabase.from('lancamentos').select('*, pessoa:pessoas ( nome ), compra:compras ( numero ), venda:vendas ( id, numero )').eq('id', params.id).single()),
+          consulta<any>(supabase.from('lancamentos').select('*, pessoa:pessoas ( nome ), compra:compras ( numero, fazenda_id ), venda:vendas ( id, numero )').eq('id', params.id).single()),
           consulta<any[]>(supabase.from('baixas').select('*, banco:contas_bancarias ( nome )').eq('lancamento_id', params.id).order('created_at')),
         ]);
         setT(tit);
@@ -250,9 +251,9 @@ export default function TituloBaixa() {
       {erro && <Aviso tipo="erro" texto={erro} />}
 
       <View style={estilos.cartao}>
-        <Text style={estilos.descricao}>{t.descricao ?? 'Título'}</Text>
+        <Text style={estilos.descricao}>{comSigla(t.descricao, { id: t.fazenda_id }) ?? 'Título'}</Text>
         <Text style={estilos.nota}>
-          {[um(t.pessoa)?.nome, t.documento ? `Doc. ${t.documento}` : null, textoParcela(t) || null, um(t.compra) ? `compra nº ${um(t.compra).numero}` : null, um(t.venda) ? `venda nº ${um(t.venda).numero}` : null].filter(Boolean).join(' · ')}
+          {[um(t.pessoa)?.nome, t.documento ? `Doc. ${t.documento}` : null, textoParcela(t) || null, um(t.compra) ? `compra nº ${numeroCompra(um(t.compra).numero, um(t.compra).fazenda_id)}` : null, um(t.venda) ? `venda nº ${um(t.venda).numero}` : null].filter(Boolean).join(' · ')}
         </Text>
         <View style={estilos.entre}>
           <View>

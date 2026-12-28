@@ -42,6 +42,7 @@ import SeletorLoteParceria, { type LoteDaParceria } from './SeletorLoteParceria'
 import { chaveFaixa, faixaDaIdade } from '../../lib/faixas';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 type InfoLote = { id: string; numero: number; descricao: string | null; sexo: string | null; manga_id: string | null; cabecas: number };
 
@@ -675,7 +676,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
         const e2 = await aplicarCartaoCompra((cp as any)?.id, cartao);
         noCartao = e2 ? ` Atenção: o cartão não foi aplicado (${e2}).` : ' (no nome do cartão, no vencimento da fatura)';
       }
-      aviso += ` Compra nº ${res.compra}, de ${formatarMoeda(Number(res.valor))}, lançada no contas a pagar${noCartao.startsWith(' (') ? noCartao + '.' : '.' + noCartao}`;
+      aviso += ` Compra nº ${numeroCompra(res.compra, fid)}, de ${formatarMoeda(Number(res.valor))}, lançada no contas a pagar${noCartao.startsWith(' (') ? noCartao + '.' : '.' + noCartao}`;
     }
     // V182: parceria
     if (tipo === 'entrada_parceria' && res.parceria) {
@@ -693,7 +694,7 @@ export default function MovimentacaoForm({ modoTela }: { modoTela?: 'parceria' }
       aviso += res.restam ? ` Restam ${formatarNumero(res.restam)} cab. na parceria.` : ` Parceria nº ${res.parceria} encerrada.`;
     } else if (tipo === 'saida_parceria' && res.parceria) {
       if (res.forma === 'cabecas' && res.cab_fazenda) {
-        aviso = `Lançado: saída de ${cab} da parceria nº ${res.parceria}; ${res.cab_fazenda} ${res.cab_fazenda === 1 ? 'cabeça ficou' : 'cabeças ficaram'} para a fazenda pelo rendimento (${formatarMoeda(Number(res.valor))}), no estoque pela compra nº ${res.compra}.`;
+        aviso = `Lançado: saída de ${cab} da parceria nº ${res.parceria}; ${res.cab_fazenda} ${res.cab_fazenda === 1 ? 'cabeça ficou' : 'cabeças ficaram'} para a fazenda pelo rendimento (${formatarMoeda(Number(res.valor))}), no estoque pela compra nº ${numeroCompra(res.compra, fid)}.`;
         if (Math.abs(Number(res.diferenca)) > 0.009) aviso += ` Diferença de ${formatarMoeda(Math.abs(Number(res.diferenca)))} lançada no contas a ${Number(res.diferenca) > 0 ? 'receber' : 'pagar'}.`;
       } else if (Number(res.valor) > 0) aviso += ` Rendimento da parceria nº ${res.parceria}: ${formatarMoeda(Number(res.valor))} lançado no contas a receber.`;
       else if (res.forma && parceria?.modalidade === 'rendimento') aviso += ' Sem ganho de peso: nenhum valor de rendimento.';

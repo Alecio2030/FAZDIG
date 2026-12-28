@@ -4,6 +4,9 @@ import { supabase } from './supabase';
 // Sigla de 2 letras da fazenda, usada no código dos lotes (ex.: FC 001).
 const cache: Record<string, string | null> = {};
 const ouvintes = new Set<() => void>();
+/** nome da fazenda (sem espaços repetidos) -> sigla, para os relatórios em que o banco devolve só o nome */
+const porNome: Record<string, string> = {};
+const limpo = (n: string) => n.replace(/\s+/g, ' ').trim().toLowerCase();
 const avisar = () => ouvintes.forEach((o) => o());
 
 export function useSigla(fazendaId?: string | null) {
@@ -61,3 +64,15 @@ export function lembrarSigla(fazendaId: string, sigla: string | null) {
   cache[fazendaId] = sigla;
   avisar();
 }
+
+/** V306: as siglas de todas as fazendas da pessoa, guardadas ao entrar (valem na hora, sem nova leitura). */
+export function guardarSiglas(fazendas: { id: string; nome: string; sigla?: string | null }[]) {
+  for (const f of fazendas) {
+    if (f.sigla === undefined) continue;
+    cache[f.id] = f.sigla;
+    if (f.sigla && f.nome) porNome[limpo(f.nome)] = f.sigla;
+  }
+  avisar();
+}
+export const siglaDe = (fazendaId: string | null | undefined): string | null => (fazendaId ? cache[fazendaId] ?? null : null);
+export const siglaPeloNome = (nome: string | null | undefined): string | null => (nome ? porNome[limpo(nome)] ?? null : null);

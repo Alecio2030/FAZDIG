@@ -34,6 +34,7 @@ import {
 import UsoParticular from './UsoParticular';
 import type { PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 const n = (t: string) => lerNumero(t);
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -706,7 +707,7 @@ export default function UsoForm() {
       );
     if (res.lancado === 'pagar')
       partes.push(
-        `Despesa de ${formatarMoeda(res.valor)} (compra nº ${res.compra_numero})${res.diesel ? `, menos ${formatarMoeda(res.diesel)} de diesel da fazenda` : ''}: ${res.a_pagar ? `${formatarMoeda(res.a_pagar)} ${res.recebido ? 'pagos' : 'no Contas a pagar'}` : 'nada a pagar'}.`,
+        `Despesa de ${formatarMoeda(res.valor)} (compra nº ${numeroCompra(res.compra_numero, fid)})${res.diesel ? `, menos ${formatarMoeda(res.diesel)} de diesel da fazenda` : ''}: ${res.a_pagar ? `${formatarMoeda(res.a_pagar)} ${res.recebido ? 'pagos' : 'no Contas a pagar'}` : 'nada a pagar'}.`,
       );
     const kp = (r as { km_particular?: number }).km_particular;
     if (tp === 'proprio' && res.fechado && kp) partes.push(`Descontados ${formatarQtd(Number(kp), 1)} km das saídas particulares feitas no meio: uso da fazenda ${formatarQtd(Math.max((rodado ?? 0) - Number(kp), 0), 1)} km.`);

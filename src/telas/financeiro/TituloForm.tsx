@@ -37,6 +37,7 @@ import { aprenderRateio, linhasDoPadrao, mesmoRateio, rateioPadrao, type ItemRat
 import { r2, textoCompetencia, textosTitulo, type TipoTitulo } from '../../lib/titulos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 export type AbaTitulo = 'lancar' | 'autorizar' | 'pagar' | 'aprovar' | 'consultar';
 type Rateio = { chave: string; centroId: string | null; perc: string };
@@ -238,10 +239,10 @@ export default function TituloForm() {
     if (cb) {
       const [{ data: jaT }, { data: jaC }] = await Promise.all([
         supabase.from('lancamentos').select('numero').eq('codigo_barras', cb).limit(1),
-        supabase.from('compras').select('numero').eq('codigo_barras', cb).limit(1),
+        supabase.from('compras').select('numero, fazenda_id').eq('codigo_barras', cb).limit(1),
       ]);
       if (jaT?.length) return setErro(`Este boleto/documento (mesmo código de barras) já está no título nº ${jaT[0].numero}.`);
-      if (jaC?.length) return setErro(`Este documento já foi lançado na compra nº ${jaC[0].numero}: o título dele já está no contas a pagar.`);
+      if (jaC?.length) return setErro(`Este documento já foi lançado na compra nº ${numeroCompra(jaC[0].numero, jaC[0].fazenda_id)}: o título dele já está no contas a pagar.`);
     }
     if (d.tipo_documento === 'cte' || (chaveNfeValida(d.chave) && (d.itens ?? []).length > 0 && d.tipo_documento !== 'conta_consumo')) {
       const seguir = await perguntar(
@@ -311,7 +312,7 @@ export default function TituloForm() {
     try {
       const ler = () =>
         consulta<any>(
-          supabase.from('lancamentos').select('*, rateio:lancamento_rateios ( centro_custo_id, percentual ), compra:compras ( numero ), venda:vendas ( numero )').eq('tipo', tipo).eq('numero', num).maybeSingle(),
+          supabase.from('lancamentos').select('*, rateio:lancamento_rateios ( centro_custo_id, percentual ), compra:compras ( numero, fazenda_id ), venda:vendas ( numero )').eq('tipo', tipo).eq('numero', num).maybeSingle(),
         );
       let t = await ler();
       if (!t) {
@@ -654,7 +655,7 @@ export default function TituloForm() {
         </Text>
       )}
 
-      {id && tit.compra_id && <Aviso tipo="info" texto={`Título da compra nº ${(Array.isArray(tit.compra) ? tit.compra[0] : tit.compra)?.numero ?? ''}: fornecedor, valor e classificação se alteram na compra. Aqui mudam o vencimento, o boleto, os encargos, o agendamento e as observações.`} />}
+      {id && tit.compra_id && <Aviso tipo="info" texto={`Título da compra nº ${numeroCompra((Array.isArray(tit.compra) ? tit.compra[0] : tit.compra)?.numero, tit.fazenda_id)}: fornecedor, valor e classificação se alteram na compra. Aqui mudam o vencimento, o boleto, os encargos, o agendamento e as observações.`} />}
       {id && tit.venda_id && <Aviso tipo="info" texto={`Título da venda nº ${(Array.isArray(tit.venda) ? tit.venda[0] : tit.venda)?.numero ?? ''}: comprador, valor e classificação vêm da venda (para mudar, exclua a venda e lance de novo). Aqui mudam o vencimento, os encargos e as observações.`} />}
       {id && tit.financiamento_id && <Aviso tipo="info" texto="Título de financiamento: valor, juros e variação monetária se ajustam em Financeiro › Financiamentos › Consultar › toque na parcela. Aqui mudam o boleto, os encargos por atraso, o agendamento e as observações." />}
       {id && daColheita && <Aviso tipo="info" texto={`Título do café (${tit.fech_colheita_id ? 'fechamento do pagamento dos colhedores' : tit.vale_colheita_id ? 'vale da colheita' : tit.cafe_secagem_id ? 'serviço de secagem' : tit.cafe_pilagem_id ? 'serviço de pilagem' : tit.cafe_movimento_id ? 'taxa de armazenagem' : 'serviço de máquina da colheita'}): pessoa, valor e classificação vêm de ${tit.cafe_movimento_id ? 'Agrícola › Armazém de café' : tit.cafe_secagem_id || tit.cafe_pilagem_id ? 'Agrícola › Secagem e pilagem' : 'Agrícola › Colheitas'}. Aqui mudam o vencimento, os encargos, o agendamento e as observações.`} />}

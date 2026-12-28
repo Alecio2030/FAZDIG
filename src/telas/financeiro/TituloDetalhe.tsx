@@ -18,6 +18,7 @@ import { ROTULO_BAIXA, saldoTitulo, textoCompetencia, textoPrazo, textosTitulo, 
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { contaDoTitulo, textoConta, type Conta } from '../../lib/contasFato';
 import { cores, tam } from '../../tema';
+import { comSigla, numeroCompra } from '../../lib/numeroCompra';
 
 const VAZIO = '–';
 
@@ -46,7 +47,7 @@ export default function TituloDetalhe() {
             consulta<any>(
               supabase
                 .from('lancamentos')
-                .select('*, pessoa:pessoas ( nome ), compra:compras ( id, numero, conta:plano_contas ( codigo, nome ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), venda:vendas ( id, numero, rateio:venda_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), centro_unico:centros_custo!centro_custo_id ( codigo, nome ), conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ), banco:contas_bancarias ( nome ), rateio:lancamento_rateios ( percentual, centro:centros_custo ( codigo, nome ) )')
+                .select('*, pessoa:pessoas ( nome ), compra:compras ( id, numero, fazenda_id, conta:plano_contas ( codigo, nome ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), venda:vendas ( id, numero, rateio:venda_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), centro_unico:centros_custo!centro_custo_id ( codigo, nome ), conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ), banco:contas_bancarias ( nome ), rateio:lancamento_rateios ( percentual, centro:centros_custo ( codigo, nome ) )')
                 .eq('id', params.id)
                 .single(),
             ),
@@ -160,7 +161,7 @@ export default function TituloDetalhe() {
         </Text>
       </View>
 
-      <Dado rotulo="Descrição" valor={t.descricao} />
+      <Dado rotulo="Descrição" valor={comSigla(t.descricao, { id: t.fazenda_id })} />
       <Dado rotulo="De qual unidade" valor={t.financiamento_id && !t.fazenda_id ? 'Fazenda da despesa a informar no financiamento' : nomeUnidade(t.fazenda_id, fazendas)} />
       <Dado rotulo={tx.pessoa} valor={um(t.pessoa)?.nome} />
       <Dado rotulo="Nº do documento" valor={t.documento} />
@@ -169,7 +170,7 @@ export default function TituloDetalhe() {
       {t.vencimento_original && t.vencimento_original !== t.data_vencimento ? <Dado rotulo="Vencimento original" valor={doBanco(t.vencimento_original)} /> : null}
       {t.recorrencia_id ? <Dado rotulo="Conta contínua" valor={`Mês ${textoCompetencia(t.competencia)}${t.previsto ? ' · valor previsto' : ''}`} /> : null}
       {um(t.compra) ? (
-        <Botao titulo={`Ver a compra nº ${um(t.compra).numero}`} tipo="secundario" onPress={() => navegacao.navigate('CompraDetalhe', { id: um(t.compra).id })} />
+        <Botao titulo={`Ver a compra nº ${numeroCompra(um(t.compra).numero, um(t.compra).fazenda_id)}`} tipo="secundario" onPress={() => navegacao.navigate('CompraDetalhe', { id: um(t.compra).id })} />
       ) : null}
       {um(t.venda) ? <Botao titulo={`Ver a venda nº ${um(t.venda).numero}`} tipo="secundario" onPress={() => navegacao.navigate('VendaDetalhe', { id: um(t.venda).id })} /> : null}
       {t.colheita_id ? <Botao titulo="Ver a colheita" tipo="secundario" onPress={() => navegacao.navigate('ColheitaDetalhe', { id: t.colheita_id })} /> : null}
@@ -246,7 +247,7 @@ export default function TituloDetalhe() {
       {avulso && <Botao titulo={grupo > 1 ? 'Excluir só esta parcela' : 'Excluir este título'} tipo="perigo" onPress={excluir} carregando={excluindo} />}
       {avulso && grupo > 1 && <Botao titulo={`Excluir as ${grupo} parcelas deste lançamento`} tipo="perigo" onPress={excluirGrupo} carregando={excluindo} />}
       {um(t.venda) ? <Botao titulo={`✏️  Ver a venda nº ${um(t.venda).numero} (excluir para lançar de novo)`} tipo="secundario" onPress={() => navegacao.push('VendaDetalhe', { id: um(t.venda).id })} /> : null}
-      {um(t.compra) ? <Botao titulo={`✏️  Alterar ou excluir pela compra nº ${um(t.compra).numero}`} tipo="secundario" onPress={() => navegacao.push('CompraForm', { abrirId: um(t.compra).id })} /> : null}
+      {um(t.compra) ? <Botao titulo={`✏️  Alterar ou excluir pela compra nº ${numeroCompra(um(t.compra).numero, um(t.compra).fazenda_id)}`} tipo="secundario" onPress={() => navegacao.push('CompraForm', { abrirId: um(t.compra).id })} /> : null}
       {t.financiamento_id ? <Botao titulo="✏️  Ver o financiamento (alterar ou excluir)" tipo="secundario" onPress={() => navegacao.push('FinanciamentoForm', { abrirId: t.financiamento_id })} /> : null}
       {t.frete_id ? <Text style={estilos.nota}>Título de frete: altere ou exclua em Frota › Fretes.</Text> : null}
     </Tela>

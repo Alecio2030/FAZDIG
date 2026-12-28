@@ -22,6 +22,7 @@ import { encargosAtraso, r2, saldoTitulo, textoPrazo, um } from '../../lib/titul
 import { abrirBanco, bancoDaConta, copiarTexto, plataforma } from '../../lib/bancosApp';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { comSigla } from '../../lib/numeroCompra';
 
 const digitos = (t: string) => t.replace(/\D/g, '');
 /** Pix copia e cola começa com 000201 (padrão EMV do Banco Central). */
@@ -261,7 +262,7 @@ export default function PagamentoBanco() {
     setAviso(null);
     if (!cartaoSel[0]) return setErro('Escolha o cartão.');
     if (!dataValida(dataCartao)) return setErro('Informe a data em que passou no cartão.');
-    if (!(await perguntar('Passar no cartão: está certo?', `${t.descricao ?? 'Título'} · nº ${t.numero}\nValor: ${formatarMoeda(aPagar)}\nData: ${dataCartao}`, 'Está certo', 'Corrigir'))) return;
+    if (!(await perguntar('Passar no cartão: está certo?', `${comSigla(t.descricao, { id: t.fazenda_id }) ?? 'Título'} · nº ${t.numero}\nValor: ${formatarMoeda(aPagar)}\nData: ${dataCartao}`, 'Está certo', 'Corrigir'))) return;
     setTrabalhando(true);
     const { data, error } = await supabase.rpc('titulo_no_cartao', { p: { lancamento_id: t.id, cartao_id: cartaoSel[0], data: paraBanco(dataCartao) } });
     setTrabalhando(false);
@@ -306,7 +307,7 @@ export default function PagamentoBanco() {
       {aviso && <Aviso tipo="info" texto={aviso} />}
 
       <View style={estilos.cartao}>
-        <Text style={estilos.titulo}>Nº {t.numero} · {t.descricao ?? 'Título'}</Text>
+        <Text style={estilos.titulo}>Nº {t.numero} · {comSigla(t.descricao, { id: t.fazenda_id }) ?? 'Título'}</Text>
         {fornecedor?.nome && <Text style={estilos.linhaInfo}>{fornecedor.nome}</Text>}
         <Text style={estilos.linhaInfo}>
           Vencimento {doBanco(t.data_vencimento)} · {textoPrazo(t)}
@@ -342,7 +343,7 @@ export default function PagamentoBanco() {
             {fatura.map((x) => (
               <View key={x.id} style={estilos.faturaLinha}>
                 <Text style={[estilos.linhaInfo, { flex: 1 }]}>
-                  Nº {x.numero} · {x.descricao ?? 'Título'}
+                  Nº {x.numero} · {comSigla(x.descricao, { id: x.fazenda_id }) ?? 'Título'}
                   {um(x.pessoa)?.nome ? ` · ${um(x.pessoa).nome}` : ''}
                 </Text>
                 <Text style={estilos.linhaInfo}>{formatarMoeda(r2(Number(x.valor) - Number(x.valor_pago ?? 0)))}</Text>

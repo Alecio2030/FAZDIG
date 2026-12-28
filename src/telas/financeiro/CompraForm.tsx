@@ -44,6 +44,7 @@ import { outraUnidade } from '../../lib/assistente';
 import { eDono } from '../../lib/acessos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 type Item = {
   chave: string;
@@ -84,7 +85,7 @@ type Rateio = { chave: string; centroId: string | null; perc: string };
 type Transportada = { id: string; numero: number; data: string; fornecedor: string | null; documento: string | null; soma: number };
 /** V299: compra sem nota: vai escrito no campo do número. */
 const SEM_NOTA = /sem\s*nota/i;
-const CAMPOS_TRANSP = 'id, numero, data, numero_documento, situacao, chave_nfe, pessoa:pessoas ( nome, cpf_cnpj ), itens:compra_itens ( valor_total )';
+const CAMPOS_TRANSP = 'id, numero, fazenda_id, data, numero_documento, situacao, chave_nfe, pessoa:pessoas ( nome, cpf_cnpj ), itens:compra_itens ( valor_total )';
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const paraTransportada = (c: any): Transportada => ({
   id: c.id,
@@ -94,7 +95,7 @@ const paraTransportada = (c: any): Transportada => ({
   documento: c.numero_documento ?? null,
   soma: ((c.itens as any[]) ?? []).reduce((t, i) => t + Number(i.valor_total ?? 0), 0),
 });
-const listaNumeros = (l: number[]) => (l.length <= 1 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`);
+const listaNumeros = (fazendaId: string | null | undefined, nums: number[], l = nums.map((x) => numeroCompra(x, fazendaId))) => (l.length <= 1 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`);
 type Parcela = { chave: string; venc: string; valor: string };
 
 let cont = 0;
@@ -218,7 +219,7 @@ export default function CompraForm() {
   }, [fid]);
 
   useLayoutEffect(() => {
-    navegacao.setOptions({ title: id ? `Compra nº ${numero}` : 'Compras' });
+    navegacao.setOptions({ title: id ? `Compra nº ${numeroCompra(numero, fazCompra ?? fid)}` : 'Compras' });
   }, [navegacao, id, numero]);
 
   const recarregarTopo = useCallback(async () => {
@@ -403,13 +404,13 @@ export default function CompraForm() {
   /** Por que a compra não pode receber este frete (null = pode). */
   async function recusaTransportada(c: any): Promise<string | null> {
     if (c.id === id) return 'Esta é a própria nota de frete.';
-    if (c.situacao !== 'confirmada') return `A compra nº ${c.numero} ainda está a completar: complete a compra antes de lançar o frete dela.`;
+    if (c.situacao !== 'confirmada') return `A compra nº ${numeroCompra(c.numero, c.fazenda_id)} ainda está a completar: complete a compra antes de lançar o frete dela.`;
     const { data: f } = await supabase.from('compra_fretes').select('compra_id').eq('frete_compra_id', c.id).limit(1);
-    if (f?.length) return `A compra nº ${c.numero} é uma nota de frete: frete não se rateia em outro frete.`;
+    if (f?.length) return `A compra nº ${numeroCompra(c.numero, c.fazenda_id)} é uma nota de frete: frete não se rateia em outro frete.`;
     return null;
   }
   async function incluirTransportada(c: any) {
-    if (transportadas.some((x) => x.id === c.id)) return setTranspErro(`A compra nº ${c.numero} já está na lista.`);
+    if (transportadas.some((x) => x.id === c.id)) return setTranspErro(`A compra nº ${numeroCompra(c.numero, c.fazenda_id)} já está na lista.`);
     const motivo = await recusaTransportada(c);
     if (motivo) return setTranspErro(motivo);
     setTransportadas((l) => [...l, paraTransportada(c)].sort((a, b) => a.numero - b.numero));
@@ -441,7 +442,7 @@ export default function CompraForm() {
       .filter((c) => c.id !== id && !fretes.has(c.id) && !transportadas.some((x) => x.id === c.id))
       .map((c) => {
         const t = paraTransportada(c);
-        return { id: c.id, titulo: `Compra nº ${t.numero} · ${doBanco(t.data)}`, detalhe: [t.fornecedor, t.documento ? `Nota ${t.documento}` : null, formatarMoeda(t.soma)].filter(Boolean).join(' · ') };
+        return { id: c.id, titulo: `Compra nº ${numeroCompra(t.numero, fid)} · ${doBanco(t.data)}`, detalhe: [t.fornecedor, t.documento ? `Nota ${t.documento}` : null, formatarMoeda(t.soma)].filter(Boolean).join(' · ') };
       });
   }, [fid, id, transportadas]);
   /** CT-e lido: acha as compras das notas transportadas, pela chave da NF-e ou pelo nº da nota (e o CNPJ do fornecedor, quando a chave diz). */
@@ -533,8 +534,8 @@ export default function CompraForm() {
     const faltou: string[] = [...(l.nao_lido ?? [])];
     const chaveNfe = chaveNfeValida(l.chave) ? somenteDigitos(l.chave!) : null;
     if (chaveNfe) {
-      const { data: ja } = await supabase.from('compras').select('numero').eq('chave_nfe', chaveNfe).maybeSingle();
-      if (ja) return setErro(`Esta nota fiscal já foi lançada na compra nº ${ja.numero}.`);
+      const { data: ja } = await supabase.from('compras').select('numero, fazenda_id').eq('chave_nfe', chaveNfe).maybeSingle();
+      if (ja) return setErro(`Esta nota fiscal já foi lançada na compra nº ${numeroCompra(ja.numero, ja.fazenda_id)}.`);
     }
     // em nome de quem é a nota? (destinatário) — define os créditos
     let compradorNota: DocComprador | null = null;
@@ -556,8 +557,8 @@ export default function CompraForm() {
     }
     const cb = codigoBarras(l.codigo_barras);
     if (cb) {
-      const { data: ja } = await supabase.from('compras').select('numero').eq('codigo_barras', cb).maybeSingle();
-      if (ja) return setErro(`Este documento (mesmo código de barras) já foi lançado na compra nº ${ja.numero}.`);
+      const { data: ja } = await supabase.from('compras').select('numero, fazenda_id').eq('codigo_barras', cb).maybeSingle();
+      if (ja) return setErro(`Este documento (mesmo código de barras) já foi lançado na compra nº ${numeroCompra(ja.numero, ja.fazenda_id)}.`);
     }
     // fornecedor pelo CNPJ/CPF (só cadastra se o número estiver certo; senão tenta pelo nome)
     const forn = await fornecedorPeloDocumento(l.emitente?.nome, l.emitente?.cnpj_cpf);
@@ -568,16 +569,16 @@ export default function CompraForm() {
     // mesma nota já gravada? pelo fornecedor + nº; ou, sem depender do fornecedor, pelo nº + valor total
     {
       const docs = l.numero ? [...new Set([l.numero, [l.numero, l.serie ? `série ${l.serie}` : null].filter(Boolean).join(' ')])] : [];
-      const porForn = fornecedor && docs.length ? ((await supabase.from('compras').select('numero').eq('pessoa_id', fornecedor).in('numero_documento', docs).limit(1)).data as any[]) : [];
-      const porValor = !porForn?.length && docs.length && l.valor_total ? ((await supabase.from('compras').select('numero').in('numero_documento', docs).eq('valor_total', l.valor_total).limit(1)).data as any[]) : [];
+      const porForn = fornecedor && docs.length ? ((await supabase.from('compras').select('numero, fazenda_id').eq('pessoa_id', fornecedor).in('numero_documento', docs).limit(1)).data as any[]) : [];
+      const porValor = !porForn?.length && docs.length && l.valor_total ? ((await supabase.from('compras').select('numero, fazenda_id').in('numero_documento', docs).eq('valor_total', l.valor_total).limit(1)).data as any[]) : [];
       // o nº da nota pode ter saído diferente na leitura: mesmo fornecedor e mesmo valor total também levantam a dúvida
-      const porFornValor = !porForn?.length && !porValor?.length && fornecedor && l.valor_total ? ((await supabase.from('compras').select('numero, data').eq('pessoa_id', fornecedor).eq('valor_total', l.valor_total).order('data', { ascending: false }).limit(1)).data as any[]) : [];
+      const porFornValor = !porForn?.length && !porValor?.length && fornecedor && l.valor_total ? ((await supabase.from('compras').select('numero, fazenda_id, data').eq('pessoa_id', fornecedor).eq('valor_total', l.valor_total).order('data', { ascending: false }).limit(1)).data as any[]) : [];
       const igual = porForn?.[0] ?? porValor?.[0] ?? porFornValor?.[0];
       if (igual) {
         const motivo = porForn?.length ? `com a nota ${l.numero} deste fornecedor` : porValor?.length ? `com a nota ${l.numero} e o mesmo valor` : `deste fornecedor com o mesmo valor (${formatarMoeda(l.valor_total!)}), de ${doBanco(igual.data)}`;
-        const seguir = await perguntar('Nota já lançada?', `Já existe a compra nº ${igual.numero} ${motivo}. Abrir a leitura mesmo assim?`, 'Abrir mesmo assim', 'Voltar');
+        const seguir = await perguntar('Nota já lançada?', `Já existe a compra nº ${numeroCompra(igual.numero, igual.fazenda_id)} ${motivo}. Abrir a leitura mesmo assim?`, 'Abrir mesmo assim', 'Voltar');
         if (!seguir) return;
-        atencao.push(`já existe a compra nº ${igual.numero} ${motivo}`);
+        atencao.push(`já existe a compra nº ${numeroCompra(igual.numero, igual.fazenda_id)} ${motivo}`);
       }
     }
     // itens: o que já foi aprendido deste fornecedor vem com o produto do estoque
@@ -691,7 +692,7 @@ export default function CompraForm() {
     if (eCte) partes.push(tipo === 'xml' ? 'XML do CT-e lido (frete à parte).' : 'Conhecimento de transporte lido (frete à parte).');
     else partes.push(tipo === 'xml' ? `XML lido: ${novos.length} ${novos.length === 1 ? 'item' : 'itens'}.` : `Nota lida: ${novos.length} ${novos.length === 1 ? 'item' : 'itens'}.`);
     if (transp) {
-      if (transp.achadas.length) partes.push(`O frete será rateado no custo dos itens da${transp.achadas.length > 1 ? 's compras' : ' compra'} nº ${listaNumeros(transp.achadas.map((x) => x.numero))}.`);
+      if (transp.achadas.length) partes.push(`O frete será rateado no custo dos itens da${transp.achadas.length > 1 ? 's compras' : ' compra'} nº ${listaNumeros(fazCompra ?? fid, transp.achadas.map((x) => x.numero))}.`);
       if (transp.faltam.length) partes.push(`Não achei a compra da nota transportada ${transp.faltam.join(', ')}: lance primeiro a compra da mercadoria, ou informe o nº da compra no quadro do frete.`);
       if (!transp.achadas.length && !transp.faltam.length) partes.push('As notas transportadas não foram lidas: informe o nº da compra no quadro do frete.');
     }
@@ -826,7 +827,7 @@ export default function CompraForm() {
       );
       if (c.tipo === 'animais') {
         setCarregando(false);
-        return setErro(`A compra nº ${c.numero} é de animais: não se altera aqui. Para mudar, exclua a entrada em Pecuário › Movimentações › Consultar e lance de novo.`);
+        return setErro(`A compra nº ${numeroCompra(c.numero, c.fazenda_id)} é de animais: não se altera aqui. Para mudar, exclua a entrada em Pecuário › Movimentações › Consultar e lance de novo.`);
       }
       if (c.tipo === 'despesa') {
         // despesa sem estoque: abre na tela própria
@@ -1145,8 +1146,8 @@ export default function CompraForm() {
     const pagar = parcelas.length + nInt === 1 ? '1 conta a pagar lançada' : nInt ? `${nInt} intermediária${nInt > 1 ? 's' : ''} e ${parcelas.length} parcela${parcelas.length > 1 ? 's' : ''} lançadas no contas a pagar` : `${parcelas.length} parcelas lançadas no contas a pagar`;
     setAviso(
       transportadas.length
-        ? `Compra nº ${res.numero} gravada: ${formatarMoeda(res.total)}. Frete de ${formatarMoeda(Number(res.frete_aparte ?? custoFrete))} rateado no custo dos itens da${transportadas.length > 1 ? 's compras' : ' compra'} nº ${listaNumeros(transportadas.map((x) => x.numero))} (o estoque delas já está com o custo novo) e ${pagar}.${extra}`
-        : `Compra nº ${res.numero} gravada: ${formatarMoeda(res.total)}. ${contaImob ? '' : 'Estoque atualizado e '}${pagar}.${fretesRecebidos.length ? ' O frete à parte desta compra foi rateado de novo nos itens.' : ''}${extra}`,
+        ? `Compra nº ${numeroCompra(res.numero, fazCompra ?? fid)} gravada: ${formatarMoeda(res.total)}. Frete de ${formatarMoeda(Number(res.frete_aparte ?? custoFrete))} rateado no custo dos itens da${transportadas.length > 1 ? 's compras' : ' compra'} nº ${listaNumeros(fazCompra ?? fid, transportadas.map((x) => x.numero))} (o estoque delas já está com o custo novo) e ${pagar}.${extra}`
+        : `Compra nº ${numeroCompra(res.numero, fazCompra ?? fid)} gravada: ${formatarMoeda(res.total)}. ${contaImob ? '' : 'Estoque atualizado e '}${pagar}.${fretesRecebidos.length ? ' O frete à parte desta compra foi rateado de novo nos itens.' : ''}${extra}`,
     );
     limpar();
     recarregarTopo();
@@ -1159,11 +1160,11 @@ export default function CompraForm() {
 
   function excluir() {
     const obsFrete = transportadas.length
-      ? ` O frete sai do custo da${transportadas.length > 1 ? 's compras' : ' compra'} nº ${listaNumeros(transportadas.map((x) => x.numero))}.`
+      ? ` O frete sai do custo da${transportadas.length > 1 ? 's compras' : ' compra'} nº ${listaNumeros(fazCompra ?? fid, transportadas.map((x) => x.numero))}.`
       : fretesRecebidos.length
-        ? ` O frete à parte que ela recebe (compra nº ${listaNumeros(fretesRecebidos.map((x) => x.numero))}) fica sem esta mercadoria para ratear.`
+        ? ` O frete à parte que ela recebe (compra nº ${listaNumeros(fazCompra ?? fid, fretesRecebidos.map((x) => x.numero))}) fica sem esta mercadoria para ratear.`
         : '';
-    Alert.alert('Excluir compra', `Excluir a compra nº ${numero}? Sai do estoque e do contas a pagar.${obsFrete}`, [
+    Alert.alert('Excluir compra', `Excluir a compra nº ${numeroCompra(numero, fazCompra ?? fid)}? Sai do estoque e do contas a pagar.${obsFrete}`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Excluir',
@@ -1172,7 +1173,7 @@ export default function CompraForm() {
           const { erro: error } = await excluirComEstorno(() => supabase.rpc('excluir_compra', { p_id: id }), 'compra_id', String(id));
           if (error) return setErro(traduzirErro(error));
           if (voltarDaConsulta(navegacao, params?.abrirId, true)) return;
-          setAviso(`Compra nº ${numero} excluída.`);
+          setAviso(`Compra nº ${numeroCompra(numero, fazCompra ?? fid)} excluída.`);
           limpar();
           recarregarTopo();
         },
@@ -1270,7 +1271,7 @@ export default function CompraForm() {
       <View style={estilos.linha}>
         <View style={estilos.numero}>
           <Text style={estilos.numeroRotulo}>Compra nº</Text>
-          <Text style={estilos.numeroValor}>{id ? numero : proximo ?? '…'}</Text>
+          <Text style={estilos.numeroValor}>{proximo == null && !id ? '…' : numeroCompra(id ? numero : proximo, id ? fazCompra : fid)}</Text>
         </View>
         <View style={{ flex: 1 }}>
           <CampoData rotulo="Data *" valor={data} aoMudar={setData} erro={erros.data} />
@@ -1362,7 +1363,7 @@ export default function CompraForm() {
       {/* ---------- frete à parte (CT-e / NF de frete) ---------- */}
       {fretesRecebidos.length > 0 && (
         <Text style={estilos.nota2}>
-          Esta compra recebe frete à parte: {fretesRecebidos.map((x) => `compra nº ${x.numero} (${formatarMoeda(x.valor)})`).join(', ')}. Ao salvar, o frete é rateado de novo nos itens.
+          Esta compra recebe frete à parte: {fretesRecebidos.map((x) => `compra nº ${numeroCompra(x.numero, fazCompra ?? fid)} (${formatarMoeda(x.valor)})`).join(', ')}. Ao salvar, o frete é rateado de novo nos itens.
         </Text>
       )}
       {!freteAberto ? (
@@ -1384,7 +1385,7 @@ export default function CompraForm() {
             <View key={x.id} style={estilos.freteLinha}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={estilos.freteCompra}>
-                  Compra nº {x.numero} · {doBanco(x.data)}
+                  Compra nº {numeroCompra(x.numero, fazCompra ?? fid)} · {doBanco(x.data)}
                 </Text>
                 <Text style={estilos.nota2}>{[x.fornecedor, x.documento ? `Nota ${x.documento}` : null, `itens ${formatarMoeda(x.soma)}`].filter(Boolean).join(' · ')}</Text>
                 {custoFrete > 0 && baseTransp > 0 && <Text style={estilos.freteParte}>Recebe {formatarMoeda(partesFrete[k])} do frete</Text>}

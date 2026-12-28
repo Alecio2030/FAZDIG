@@ -21,6 +21,7 @@ import { cotacaoReferencia, lerCotacoes, type Cotacao } from '../../lib/cotacoes
 import { ROTULO_SITUACAO_CONTRATO, ROTULO_TIPO_CONTRATO, aCompensar, diasParaEntrega, lerContratos, saldoSacas, textoCafe, textoPrazo, textoPreco, type ContratoCafe } from '../../lib/contratosCafe';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 /** Ficha do contrato de café: o que foi combinado, o que já foi entregue, o adiantamento (ou a compra da troca) e as ações. */
 export default function ContratoCafeDetalhe() {
@@ -150,7 +151,7 @@ export default function ContratoCafeDetalhe() {
       {c.tipo === 'troca' ? (
         <>
           <Secao titulo="Compra paga em café" />
-          <Dado rotulo="Compra" valor={c.compra_numero ? `nº ${c.compra_numero}${c.compra_valor ? ` · ${formatarMoeda(c.compra_valor)}` : ''}` : null} />
+          <Dado rotulo="Compra" valor={c.compra_numero ? `nº ${numeroCompra(c.compra_numero, fid)}${c.compra_valor ? ` · ${formatarMoeda(c.compra_valor)}` : ''}` : null} />
           <Dado rotulo="Valor da troca" valor={c.valor_troca != null ? formatarMoeda(c.valor_troca) : null} />
           <Dado rotulo="Já quitado com café" valor={formatarMoeda(c.compensado)} />
           <Dado rotulo="Ainda em aberto no contas a pagar" valor={formatarMoeda(c.aberto_compra)} />

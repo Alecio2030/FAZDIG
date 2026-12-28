@@ -5,10 +5,13 @@ import { supabase } from '../lib/supabase';
 import { SUPABASE_URL } from '../config';
 import { lerRelacaoAgendas, type AgendaInfo } from '../lib/agenda';
 import { lerRetornoDoEmail } from '../lib/web';
+import { guardarSiglas } from '../lib/useSigla';
 
 export type FazendaAcesso = {
   id: string;
   nome: string;
+  /** as 2 letras da fazenda (V306: vão na frente do nº da compra) */
+  sigla?: string | null;
   municipio: string | null;
   uf: string | null;
   perfil: 'dono' | 'admin' | 'gerente' | 'funcionario' | 'escritorio' | 'vaqueiro';
@@ -144,15 +147,15 @@ export function SessaoProvider({ children }: { children: React.ReactNode }) {
     // Acessos liberados pelo dono para este e-mail viram acesso de verdade agora.
     await supabase.rpc('aceitar_convites').then(() => undefined, () => undefined);
     const ler = (campos: string) => supabase.from('usuarios_fazenda').select(campos).eq('user_id', userId).eq('ativo', true);
-    let { data, error } = await ler('perfil, nivel, financeiro, modulos, acessos, cargo, fazendas ( id, nome, municipio, uf, ativa, tipo )');
+    let { data, error } = await ler('perfil, nivel, financeiro, modulos, acessos, cargo, fazendas ( id, nome, sigla, municipio, uf, ativa, tipo )');
     // Banco ainda sem a atualização da V250 (acessos por operação): regra antiga, por aba.
-    if (error && /acessos|cargo/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, financeiro, modulos, fazendas ( id, nome, municipio, uf, ativa, tipo )'));
+    if (error && /acessos|cargo/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, financeiro, modulos, fazendas ( id, nome, sigla, municipio, uf, ativa, tipo )'));
     // Banco ainda sem a atualização da V137 (coluna "tipo"): todas são fazendas.
-    if (error && /tipo/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, financeiro, modulos, fazendas ( id, nome, municipio, uf, ativa )'));
+    if (error && /tipo/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, financeiro, modulos, fazendas ( id, nome, sigla, municipio, uf, ativa )'));
     // Banco ainda sem a atualização da V127 (coluna "modulos"): entra como antes, com todos os módulos.
-    if (error && /modulos/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, financeiro, fazendas ( id, nome, municipio, uf, ativa )'));
+    if (error && /modulos/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, financeiro, fazendas ( id, nome, sigla, municipio, uf, ativa )'));
     // Banco ainda sem a atualização da V122 (coluna "financeiro"): entra como antes, vendo tudo.
-    if (error && /financeiro/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, fazendas ( id, nome, municipio, uf, ativa )'));
+    if (error && /financeiro/i.test(error.message ?? '')) ({ data, error } = await ler('perfil, nivel, fazendas ( id, nome, sigla, municipio, uf, ativa )'));
 
     // V184: sem sinal, entra com as fazendas guardadas no aparelho da última vez (o Modo Vaqueiro funciona assim)
     const chaveCache = `fazendasCache_${userId}`;
@@ -162,6 +165,7 @@ export function SessaoProvider({ children }: { children: React.ReactNode }) {
         try {
           const lc = JSON.parse(guardado) as FazendaAcesso[];
           const salvaC = await AsyncStorage.getItem(CHAVE_FAZENDA_ATIVA).catch(() => null);
+          guardarSiglas(lc);
           setFazendas(lc);
           setFazendaAtivaId((lc.find((f) => f.id === salvaC) ?? lc.find((f) => f.tipo === 'fazenda') ?? lc[0])?.id ?? null);
           setLidoPara(userId);
@@ -183,7 +187,7 @@ export function SessaoProvider({ children }: { children: React.ReactNode }) {
       if (!f || f.ativa === false) continue;
       const chefe = linha.perfil === 'dono' || linha.perfil === 'admin';
       // V297: nome com vários espaços seguidos esticava as caixinhas no celular
-      lista.push({ id: f.id, nome: String(f.nome ?? '').replace(/\s+/g, ' ').trim(), municipio: f.municipio, uf: f.uf, perfil: linha.perfil, nivel: linha.nivel, financeiro: chefe || linha.financeiro !== false, modulos: chefe || !Array.isArray(linha.modulos) ? null : linha.modulos, acessos: chefe || !linha.acessos || typeof linha.acessos !== 'object' ? null : linha.acessos, cargo: linha.cargo ?? null, tipo: f.tipo === 'particular' ? 'particular' : 'fazenda' });
+      lista.push({ id: f.id, nome: String(f.nome ?? '').replace(/\s+/g, ' ').trim(), sigla: f.sigla ?? null, municipio: f.municipio, uf: f.uf, perfil: linha.perfil, nivel: linha.nivel, financeiro: chefe || linha.financeiro !== false, modulos: chefe || !Array.isArray(linha.modulos) ? null : linha.modulos, acessos: chefe || !linha.acessos || typeof linha.acessos !== 'object' ? null : linha.acessos, cargo: linha.cargo ?? null, tipo: f.tipo === 'particular' ? 'particular' : 'fazenda' });
     }
     // as fazendas primeiro; o Particular no fim
     lista.sort((a, b) => (a.tipo === b.tipo ? a.nome.localeCompare(b.nome) : a.tipo === 'fazenda' ? -1 : 1));
@@ -194,6 +198,7 @@ export function SessaoProvider({ children }: { children: React.ReactNode }) {
     const adm = (await AsyncStorage.getItem(CHAVE_MODO_ADM).catch(() => null)) === '1';
     AsyncStorage.setItem(chaveCache, JSON.stringify(lista)).catch(() => {});
     setModoAdm(adm && lista.some((f) => f.perfil === 'dono' || f.perfil === 'admin' || (f.perfil === 'escritorio' && f.financeiro)));
+    guardarSiglas(lista);
     setFazendas(lista);
     setFazendaAtivaId(escolhida?.id ?? null);
     const [relacao] = await Promise.all([lista.length ? lerRelacaoAgendas().catch(() => []) : Promise.resolve([]), recarregarGrupo().catch(() => undefined)]);

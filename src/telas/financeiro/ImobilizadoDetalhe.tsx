@@ -15,6 +15,7 @@ import { ROTULO_CAT_IMOB, carregarCategoriasImob, ROTULO_METODO, calcular, tabel
 import { PARTES_FORMACAO, custoFormacao, type CustoFormacao } from '../../lib/formacao';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const VAZIO = '–';
@@ -43,7 +44,7 @@ export default function ImobilizadoDetalhe() {
       consulta<any>(
         supabase
           .from('imobilizados')
-          .select('*, pessoa:pessoas ( nome ), area:areas ( nome ), compra:compras ( numero ), rateio:imobilizado_rateios ( percentual, centro:centros_custo ( codigo, nome ) ), alocacoes:imobilizado_alocacoes ( data, de_fazenda_id, para_fazenda_id, observacoes )')
+          .select('*, pessoa:pessoas ( nome ), area:areas ( nome ), compra:compras ( numero, fazenda_id ), rateio:imobilizado_rateios ( percentual, centro:centros_custo ( codigo, nome ) ), alocacoes:imobilizado_alocacoes ( data, de_fazenda_id, para_fazenda_id, observacoes )')
           .eq('id', params.id)
           .single(),
       )
@@ -161,7 +162,7 @@ export default function ImobilizadoDetalhe() {
       <Secao titulo="Origem" />
       <Dado rotulo="Fornecedor" valor={um(b.pessoa)?.nome} />
       <Dado rotulo="Documento" valor={b.documento} />
-      <Dado rotulo="Compra" valor={um(b.compra)?.numero ? `nº ${um(b.compra).numero}` : null} />
+      <Dado rotulo="Compra" valor={um(b.compra)?.numero ? `nº ${numeroCompra(um(b.compra).numero, um(b.compra).fazenda_id)}` : null} />
       {b.chave_nfe ? <Dado rotulo="Chave da NF-e" valor={b.chave_nfe.replace(/(\d{4})(?=\d)/g, '$1 ')} /> : null}
       {b.arquivo_documento ? (
         <Botao

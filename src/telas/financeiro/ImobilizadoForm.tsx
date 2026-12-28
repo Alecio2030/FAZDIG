@@ -36,6 +36,7 @@ import { perguntar } from '../../lib/perguntar';
 import { COMBUSTIVEIS, MEDIDORES, PLANOS_PADRAO, TIPOS_VEICULO, USOS, unidadeMedidor, type Medidor, type TipoVeiculo } from '../../lib/frota';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 type Rateio = { chave: string; centroId: string | null; perc: string };
 /** Item da nota do bem, como veio da foto (IA) ou do XML. */
@@ -286,7 +287,7 @@ export default function ImobilizadoForm() {
     setErro(null);
     const m = /^0*(\d+)$/.exec((numTxt ?? compraNum).trim());
     if (!m || !fid) return setErro('Digite o número da compra.');
-    const { data: c } = await supabase.from('compras').select('id, data, valor_total, pessoa_id, numero_documento, chave_nfe, arquivo_documento').eq('numero', Number(m[1])).maybeSingle();
+    const { data: c } = await supabase.from('compras').select('id, fazenda_id, data, valor_total, pessoa_id, numero_documento, chave_nfe, arquivo_documento').eq('numero', Number(m[1])).maybeSingle();
     if (!c) return setErro(`Não há compra nº ${m[1]}.`);
     setCompraId(c.id);
     // frete cobrado à parte (CT-e) desta compra também é custo do bem
@@ -298,7 +299,7 @@ export default function ImobilizadoForm() {
     setDocumento(c.numero_documento ?? '');
     if (c.chave_nfe) setChaveNfe(c.chave_nfe);
     if (c.arquivo_documento) setArquivoDoc(c.arquivo_documento);
-    setAviso(`Dados puxados da compra nº ${m[1]}: valor${freteAparte > 0 ? ` (com ${formatarMoeda(freteAparte)} de frete à parte)` : ''}, data, fornecedor e nota. Confira o valor se a compra tinha outros itens.`);
+    setAviso(`Dados puxados da compra nº ${numeroCompra(m[1], c.fazenda_id)}: valor${freteAparte > 0 ? ` (com ${formatarMoeda(freteAparte)} de frete à parte)` : ''}, data, fornecedor e nota. Confira o valor se a compra tinha outros itens.`);
   }
 
   // ---- entrada pela nota fiscal do bem (foto lida pela IA ou XML da NF-e) ----
@@ -336,9 +337,9 @@ export default function ImobilizadoForm() {
     if (usados.length) partes.push(`Desta nota já ${usados.length === 1 ? 'foi cadastrado 1 item' : `foram cadastrados ${usados.length} itens`} (bem nº ${numerosBens.join(', ')}), marcados com ✓.`);
 
     // a nota já está nas Compras? (pela chave; sem chave, pelo fornecedor + nº da nota)
-    let compraLigada: { id: string; numero: number } | null = null;
-    if (ch) compraLigada = ((await supabase.from('compras').select('id, numero').eq('chave_nfe', ch).limit(1)).data as any[])?.[0] ?? null;
-    if (!compraLigada && fornecedor && docs.length) compraLigada = ((await supabase.from('compras').select('id, numero').eq('pessoa_id', fornecedor).in('numero_documento', docs).limit(1)).data as any[])?.[0] ?? null;
+    let compraLigada: { id: string; numero: number; fazenda_id: string | null } | null = null;
+    if (ch) compraLigada = ((await supabase.from('compras').select('id, numero, fazenda_id').eq('chave_nfe', ch).limit(1)).data as any[])?.[0] ?? null;
+    if (!compraLigada && fornecedor && docs.length) compraLigada = ((await supabase.from('compras').select('id, numero, fazenda_id').eq('pessoa_id', fornecedor).in('numero_documento', docs).limit(1)).data as any[])?.[0] ?? null;
 
     const hoje = hojeBanco();
     const dataNota = l?.data_emissao && /^\d{4}-\d{2}-\d{2}$/.test(l.data_emissao) && l.data_emissao <= hoje ? l.data_emissao : null;
@@ -353,7 +354,7 @@ export default function ImobilizadoForm() {
     if (compraLigada) {
       setCompraId(compraLigada.id);
       setCompraNum(String(compraLigada.numero));
-      partes.push(`Esta nota já está lançada na compra nº ${compraLigada.numero}: o bem ficou ligado a ela.`);
+      partes.push(`Esta nota já está lançada na compra nº ${numeroCompra(compraLigada.numero, compraLigada.fazenda_id)}: o bem ficou ligado a ela.`);
     }
 
     const extras = (l?.frete ?? 0) + (l?.outras_despesas ?? 0) - (l?.desconto ?? 0);

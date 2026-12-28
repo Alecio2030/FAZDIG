@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import Busca from '../../componentes/Busca';
 import Botao from '../../componentes/Botao';
 import Linha from '../../componentes/Linha';
@@ -17,6 +17,7 @@ import { formatarMoeda, formatarQtd } from '../../lib/formatos';
 import { limparBusca } from '../../lib/useBusca';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { lerNumeroCompra, numeroCompra } from '../../lib/numeroCompra';
 
 const CAMPOS = 'id, numero, data, fazenda_id, numero_documento, valor_total, situacao, tipo, pessoa:pessoas ( nome ), tipo_desp:tipos_lancamento ( nome )';
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -46,22 +47,32 @@ function Notas() {
   const [lista, setLista] = useState<any[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const termo = limparBusca(busca);
+  // V306: ao voltar da compra (alterada ou excluída) a busca é refeita; antes a excluída continuava na lista
+  const focado = useIsFocused();
 
   useEffect(() => {
+    if (!focado) return;
     if (!fid || !termo) return setAchados(null);
+    let vivo = true;
     const t = setTimeout(async () => {
       try {
         const pessoas = await consulta<any[]>(supabase.from('pessoas').select('id').ilike('nome', `%${termo}%`).limit(30));
         const partes = [`numero_documento.ilike.*${termo}*`];
-        if (/^\d+$/.test(termo)) partes.unshift(`numero.eq.${termo}`);
+        // V306: o nº da compra é um só no Grupo: acha em qualquer fazenda, mesmo com outra unidade escolhida
+        const nc = lerNumeroCompra(termo);
+        const peloNumero = nc ? await consulta<any[]>(supabase.from('compras').select(CAMPOS).eq('numero', nc.numero).limit(1)) : [];
         if (pessoas.length) partes.push(`pessoa_id.in.(${pessoas.map((p) => p.id).join(',')})`);
-        setAchados(await consulta<any[]>(filtrarUnidade(supabase.from('compras').select(CAMPOS).or(partes.join(',')), und).order('data', { ascending: false }).limit(30)));
+        const outras = nc?.comLetras && peloNumero.length ? [] : await consulta<any[]>(filtrarUnidade(supabase.from('compras').select(CAMPOS).or(partes.join(',')), und).order('data', { ascending: false }).limit(30));
+        if (vivo) setAchados([...peloNumero, ...outras.filter((c) => !peloNumero.some((x) => x.id === c.id))]);
       } catch (e) {
-        setErro(traduzirErro(e));
+        if (vivo) setErro(traduzirErro(e));
       }
     }, 350);
-    return () => clearTimeout(t);
-  }, [fid, termo, und]);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [fid, termo, und, focado]);
 
   useFocusEffect(
     useCallback(() => {
@@ -89,8 +100,8 @@ function Notas() {
   const linha = (c: any) => (
     <Linha
       key={c.id}
-      titulo={`Compra nº ${c.numero} · ${doBanco(c.data)}`}
-      linhas={[um(c.pessoa)?.nome ?? 'Fornecedor não informado', c.tipo === 'despesa' ? `Despesa: ${um(c.tipo_desp)?.nome ?? 'sem estoque'}` : null, c.numero_documento ? `${c.tipo === 'despesa' ? 'Doc.' : 'Nota'} ${c.numero_documento}` : null, c.situacao === 'a_completar' ? 'Entrada rápida: a completar' : null, und === TODAS ? nomeUnidade(c.fazenda_id, fazendas) : null]}
+      titulo={`Compra nº ${numeroCompra(c.numero, c.fazenda_id)} · ${doBanco(c.data)}`}
+      linhas={[um(c.pessoa)?.nome ?? 'Fornecedor não informado', c.tipo === 'despesa' ? `Despesa: ${um(c.tipo_desp)?.nome ?? 'sem estoque'}` : null, c.numero_documento ? `${c.tipo === 'despesa' ? 'Doc.' : 'Nota'} ${c.numero_documento}` : null, c.situacao === 'a_completar' ? 'Entrada rápida: a completar' : null, nomeUnidade(c.fazenda_id, fazendas)]}
       direita={Number(c.valor_total) ? formatarMoeda(Number(c.valor_total)) : undefined}
       onPress={() => navegacao.navigate('CompraDetalhe', { id: c.id })}
     />
@@ -105,7 +116,7 @@ function Notas() {
   return (
     <>
       <Escolha rotulo="De qual unidade" opcoes={opcoesFiltroUnidade(fazendas)} valor={unidade} aoMudar={setUnidade} />
-      <Busca valor={busca} aoMudar={(t) => { setBusca(t); if (t) setRelacao(null); }} dica="Nº da compra, nº da nota ou fornecedor" />
+      <Busca valor={busca} aoMudar={(t) => { setBusca(t); if (t) setRelacao(null); }} dica="Nº da compra (125 ou FG 125), nº da nota ou fornecedor" />
       {erro && <Aviso tipo="erro" texto={erro} />}
       {termo ? (
         achados === null ? (

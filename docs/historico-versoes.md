@@ -4336,3 +4336,10 @@ Banco: nada a rodar nesta versão.
 - Sem IA e sem custo. Sem sinal o guia funciona e guarda no celular; a voz depende do aparelho.
 - Aviso de animal doente pode ir só com a manga, sem brinco e sem lote.
 - Banco: `V305-banco.sql`.
+
+## V306 · Letras da fazenda no nº da compra e compra excluída que continuava na lista
+- "Compra nº FG 125" em todas as telas, listas, relatórios, impressões e avisos (as letras são a sigla do cadastro da fazenda).
+- A busca aceita 125 ou FG 125 e acha a compra em qualquer fazenda, sem precisar escolher a unidade antes. A lista mostra sempre o nome da fazenda.
+- Corrigido: depois de excluir, a compra continuava aparecendo na lista da busca e, ao tocar nela, dava erro. Agora a lista se refaz ao voltar (Compras, Contas a pagar e a receber, Vendas, Imobilizado e Reprodução).
+- Registro já excluído: o aviso diz isso, em vez do erro em inglês.
+- Banco: `V306-banco.sql`.

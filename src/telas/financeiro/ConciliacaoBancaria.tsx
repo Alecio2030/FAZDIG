@@ -20,6 +20,7 @@ import { escolherImagem } from '../../lib/fotos';
 import { listaTiposTitulo, tiposLancamento } from '../../lib/classificacao';
 import { arquivoEmBase64, lerExtratoIA, lerOfx, sugerirTipo, textoDeBase64, type ExtratoLido } from '../../lib/conciliacao';
 import { cores, tam } from '../../tema';
+import { comSigla } from '../../lib/numeroCompra';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -412,7 +413,7 @@ function LinhaPendente({ l, aberta, aoAbrir, sistema, fazendas, rodar }: { l: Li
       .sort((a, b) => Math.abs(a.saldo - alvo) - Math.abs(b.saldo - alvo) || (a.t.data_vencimento < b.t.data_vencimento ? -1 : 1))
       .map(({ t, saldo }) => ({
         id: t.id,
-        titulo: `${Math.abs(saldo - alvo) < 0.01 ? '✓ ' : ''}Nº ${t.numero} · ${t.descricao ?? ''}`,
+        titulo: `${Math.abs(saldo - alvo) < 0.01 ? '✓ ' : ''}Nº ${t.numero} · ${comSigla(t.descricao, { id: t.fazenda_id }) ?? ''}`,
         detalhe: [um(t.pessoa)?.nome, `saldo ${formatarMoeda(saldo)}`, t.data_vencimento ? `vence ${doBanco(t.data_vencimento)}` : null, nomeUnidade(t.fazenda_id, fazendas)].filter(Boolean).join(' · '),
       }));
   }, [entrada, l.valor, fazendas]);
@@ -421,7 +422,7 @@ function LinhaPendente({ l, aberta, aoAbrir, sistema, fazendas, rodar }: { l: Li
       sistema
         .slice()
         .sort((a, b) => Math.abs(Math.abs(a.valor) - Math.abs(l.valor)) - Math.abs(Math.abs(b.valor) - Math.abs(l.valor)))
-        .map((m) => ({ id: m.id, titulo: `${doBanco(m.data)} · ${formatarMoeda(m.valor)}`, detalhe: [m.numero ? `Título nº ${m.numero}` : null, m.descricao, m.pessoa].filter(Boolean).join(' · ') })),
+        .map((m) => ({ id: m.id, titulo: `${doBanco(m.data)} · ${formatarMoeda(m.valor)}`, detalhe: [m.numero ? `Título nº ${m.numero}` : null, comSigla(m.descricao, { nome: m.fazenda }), m.pessoa].filter(Boolean).join(' · ') })),
     [sistema, l.valor],
   );
   const carregarTipos = useCallback(() => listaTiposTitulo(entrada ? 'receber' : 'pagar'), [entrada]);
@@ -549,7 +550,7 @@ function MovSistema({ m, rodar }: { m: Mov; rodar: Rodar }) {
         <View style={{ flex: 1 }}>
           <Text style={estilos.itemTitulo}>
             {doBanco(m.data)} · {m.numero ? `Título nº ${m.numero} · ` : ''}
-            {m.descricao ?? ''}
+            {comSigla(m.descricao, { nome: m.fazenda }) ?? ''}
           </Text>
           <Text style={estilos.nota}>{[m.pessoa, m.fazenda, m.documento ? `Doc. ${m.documento}` : null].filter(Boolean).join(' · ')}</Text>
         </View>

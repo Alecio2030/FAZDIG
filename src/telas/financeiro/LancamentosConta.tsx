@@ -12,6 +12,7 @@ import { dataValida, doBanco, paraBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { historicoComSigla } from '../../lib/numeroCompra';
 
 type Grupo = { chave: string; rotulo: string; valor: number; qtde: number };
 
@@ -155,7 +156,7 @@ export default function LancamentosConta() {
                       <Text style={estilos.movTitulo}>
                         {doBanco(m.data)} · {m.documento ?? ''}
                       </Text>
-                      {m.historico ? <Text style={estilos.movTexto}>{m.historico}</Text> : null}
+                      {m.historico ? <Text style={estilos.movTexto}>{historicoComSigla(m.historico, m.documento)}</Text> : null}
                       {m.pessoa ? <Text style={estilos.nota}>{m.pessoa}</Text> : null}
                       {m.centro ? <Text style={estilos.nota}>{m.centro}</Text> : null}
                       <Text style={estilos.nota}>

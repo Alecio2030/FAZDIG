@@ -17,6 +17,7 @@ import { cotacaoReferencia, lerCotacoes, type Cotacao } from '../../lib/cotacoes
 import { ROTULO_SITUACAO_CONTRATO, ROTULO_TIPO_CONTRATO, aCompensar, diasParaEntrega, lerContratos, saldoSacas, textoPrazo, textoPreco, type ContratoCafe } from '../../lib/contratosCafe';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 /**
  * Contratos de café (aba do Armazém): venda futura e troca por insumos.
@@ -70,7 +71,7 @@ export default function ContratosCafeAba({ abas }: { abas: React.ReactNode }) {
         linhas={[
           `${ROTULO_TIPO_CONTRATO[c.tipo]} · ${textoSacas(c.sacas)} · ${textoPreco(c)}`,
           c.situacao === 'aberto' ? `Faltam ${textoSacas(saldoSacas(c))} · entrega até ${doBanco(c.data_entrega)} (${textoPrazo(c)})` : `${ROTULO_SITUACAO_CONTRATO[c.situacao]} · entregue ${textoSacas(c.entregue)}`,
-          c.situacao === 'aberto' && comp > 0 ? (c.tipo === 'troca' ? `Compra nº ${c.compra_numero ?? ''}: ${formatarMoeda(comp)} a quitar em café` : `Adiantamento a compensar: ${formatarMoeda(comp)}`) : null,
+          c.situacao === 'aberto' && comp > 0 ? (c.tipo === 'troca' ? `Compra nº ${numeroCompra(c.compra_numero, fid)}: ${formatarMoeda(comp)} a quitar em café` : `Adiantamento a compensar: ${formatarMoeda(comp)}`) : null,
         ]}
         onPress={() => navegacao.navigate('ContratoCafeDetalhe', { id: c.id })}
       />

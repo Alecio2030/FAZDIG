@@ -35,6 +35,7 @@ import { acharUnidade, unidadesDe } from '../../lib/assistente';
 import { eDono } from '../../lib/acessos';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 type Rateio = { chave: string; centroId: string | null; perc: string };
 type Parcela = { chave: string; venc: string; valor: string };
@@ -235,9 +236,9 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
     if (cb) {
       const [{ data: jaT }, { data: jaC }] = await Promise.all([
         supabase.from('lancamentos').select('numero').eq('codigo_barras', cb).limit(1),
-        supabase.from('compras').select('numero').eq('codigo_barras', cb).limit(1),
+        supabase.from('compras').select('numero, fazenda_id').eq('codigo_barras', cb).limit(1),
       ]);
-      if (jaC?.length) return setErro(`Este documento (mesmo código de barras) já foi lançado na compra nº ${jaC[0].numero}.`);
+      if (jaC?.length) return setErro(`Este documento (mesmo código de barras) já foi lançado na compra nº ${numeroCompra(jaC[0].numero, jaC[0].fazenda_id)}.`);
       if (jaT?.length) return setErro(`Este boleto/documento já está no título nº ${jaT[0].numero} do contas a pagar.`);
     }
     if (d.tipo_documento === 'cte') {
@@ -408,7 +409,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
       );
       if (c.tipo !== 'despesa') {
         setCarregando(false);
-        return setErro(`A compra nº ${c.numero} é de produtos: toque em "Produtos (estoque)" para alterar.`);
+        return setErro(`A compra nº ${numeroCompra(c.numero, c.fazenda_id)} é de produtos: toque em "Produtos (estoque)" para alterar.`);
       }
       semMemoria.current = true;
       const tipoNome = (await tiposLancamento()).find((t) => t.chave === c.tipo_despesa)?.nome;
@@ -567,14 +568,14 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
           ? `${res.parcelas} parcelas lançadas no contas a pagar.`
           : `Lançada no contas a pagar, vence ${primeiro}.`;
     const aprendeu = particular ? null : await aprenderRateio(idUnidade(unidade), tipoDesp, p.rateio as unknown as ItemRateio[], guardarPadrao.length > 0);
-    setAviso(`Despesa gravada na compra nº ${res.numero}: ${formatarMoeda(res.total)}. ${destino}${aprendeu ? ` ${aprendeu}` : ''}`);
+    setAviso(`Despesa gravada na compra nº ${numeroCompra(res.numero, idUnidade(unidade))}: ${formatarMoeda(res.total)}. ${destino}${aprendeu ? ` ${aprendeu}` : ''}`);
     limpar();
     aoFechar?.('gravou');
     recarregarTopo();
   }
 
   function excluir() {
-    Alert.alert('Excluir despesa', `Excluir a compra nº ${numero}? Sai da despesa, do contas a pagar${pago ? ' e o pagamento volta para o caixa/banco' : ''}.`, [
+    Alert.alert('Excluir despesa', `Excluir a compra nº ${numeroCompra(numero, idUnidade(unidade))}? Sai da despesa, do contas a pagar${pago ? ' e o pagamento volta para o caixa/banco' : ''}.`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Excluir',
@@ -582,7 +583,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
         onPress: async () => {
           const { erro: error } = await excluirComEstorno(() => supabase.rpc('excluir_compra', { p_id: id }), 'compra_id', String(id));
           if (error) return setErro(traduzirErro(error));
-          setAviso(`Compra nº ${numero} excluída.`);
+          setAviso(`Compra nº ${numeroCompra(numero, idUnidade(unidade))} excluída.`);
           limpar();
           aoFechar?.('excluiu');
           recarregarTopo();
@@ -601,7 +602,7 @@ export default function DespesaForm({ abrirId, aoFechar, paraProdutos }: Props) 
       <View style={estilos.linha}>
         <View style={estilos.numero}>
           <Text style={estilos.numeroRotulo}>Compra nº</Text>
-          <Text style={estilos.numeroValor}>{id ? numero : proximo ?? '…'}</Text>
+          <Text style={estilos.numeroValor}>{proximo == null && !id ? '…' : numeroCompra(id ? numero : proximo, idUnidade(unidade))}</Text>
         </View>
         <View style={{ flex: 1 }}>
           <CampoData rotulo="Data *" valor={data} aoMudar={setData} erro={erros.data} />

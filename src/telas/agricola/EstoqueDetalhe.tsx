@@ -17,6 +17,7 @@ import { ROTULO_CATEGORIA_INSUMO, custosDe, saldoDe, textoSaldo, textoUnidades }
 import { linhaCompraDoProduto, ultimasComprasDosProdutos } from '../../lib/ultimasCompras';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { comSigla } from '../../lib/numeroCompra';
 
 /** De onde veio o movimento (pelo lançamento de origem gravado nele). */
 function origem(m: any): string {
@@ -140,7 +141,7 @@ export default function EstoqueDetalhe() {
               <Linha
                 key={m.id}
                 titulo={`${doBanco(m.data)} · ${origem(m)}${todas ? ` · ${nomeUnidade(m.fazenda_id, fazendas ?? [])}` : ''}`}
-                linhas={[Number(m.valor_unitario) > 0 ? `${formatarMoeda(Number(m.valor_unitario))} por ${insumo.unidade}` : null, m.observacoes]}
+                linhas={[Number(m.valor_unitario) > 0 ? `${formatarMoeda(Number(m.valor_unitario))} por ${insumo.unidade}` : null, comSigla(m.observacoes, { id: m.fazenda_id })]}
                 direita={`${sinal} ${formatarQtd(Math.abs(q))} ${insumo.unidade}`}
                 onPress={() => {}}
               />

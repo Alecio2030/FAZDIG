@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import Busca from '../../componentes/Busca';
 import Botao from '../../componentes/Botao';
 import Linha from '../../componentes/Linha';
@@ -38,8 +38,10 @@ export default function ConsultaReproducao() {
   const [relacao, setRelacao] = useState<Relacao | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const termo = limparBusca(busca);
+  const focado = useIsFocused(); // V306: refaz a busca ao voltar para a tela
 
   useEffect(() => {
+    if (!focado) return;
     if (!fid || !termo) return setAchados(null);
     const t = setTimeout(async () => {
       try {
@@ -56,7 +58,7 @@ export default function ConsultaReproducao() {
       }
     }, 350);
     return () => clearTimeout(t);
-  }, [fid, termo]);
+  }, [fid, termo, focado]);
 
   return (
     <>

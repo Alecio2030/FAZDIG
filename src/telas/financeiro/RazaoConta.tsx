@@ -12,6 +12,7 @@ import { dataValida, doBanco, hojeBanco, paraBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import type { PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { historicoComSigla } from '../../lib/numeroCompra';
 
 const LOTE = 200;
 
@@ -201,7 +202,7 @@ export default function RazaoConta() {
                       <Text style={estilos.movTitulo}>
                         {doBanco(l.data)} · {l.documento ?? ''}
                       </Text>
-                      {l.historico ? <Text style={estilos.movTexto}>{l.historico}</Text> : null}
+                      {l.historico ? <Text style={estilos.movTexto}>{historicoComSigla(l.historico, l.documento)}</Text> : null}
                       {l.pessoa ? <Text style={estilos.nota}>{l.pessoa}</Text> : null}
                       {l.conta_codigo !== params.codigo ? (
                         <Text style={estilos.nota}>

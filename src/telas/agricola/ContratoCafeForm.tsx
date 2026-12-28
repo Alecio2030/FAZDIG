@@ -21,6 +21,7 @@ import { cotacaoReferencia, lerCotacoes, type Cotacao } from '../../lib/cotacoes
 import { TIPOS_CONTRATO, lerContratos, type TipoContrato } from '../../lib/contratosCafe';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 const n = (t: string) => lerNumero(t);
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -124,7 +125,7 @@ export default function ContratoCafeForm() {
   const carregarCompras = useCallback(async (): Promise<ItemLista[]> => {
     const l = await lerCompras();
     setCompras(l);
-    return l.map((c) => ({ id: c.id, titulo: `Compra nº ${c.numero} · ${c.fornecedor}`, detalhe: `${doBanco(c.data)} · ${formatarMoeda(c.aberto)} em aberto no contas a pagar` }));
+    return l.map((c) => ({ id: c.id, titulo: `Compra nº ${numeroCompra(c.numero, fid)} · ${c.fornecedor}`, detalhe: `${doBanco(c.data)} · ${formatarMoeda(c.aberto)} em aberto no contas a pagar` }));
   }, [lerCompras]);
 
   function escolherCompra(cid: string | null) {

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import Busca from '../../componentes/Busca';
 import Botao from '../../componentes/Botao';
 import Linha from '../../componentes/Linha';
@@ -22,6 +22,7 @@ import { CAMPOS_TITULO, ROTULO_BAIXA, filtrarBancos, type FiltroBancos, limitesM
 import { lerTitulosAbertos } from '../../lib/titulosDados';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { comSigla, lerNumeroCompra } from '../../lib/numeroCompra';
 
 type Relacao = 'abertos' | 'pagos' | 'continuas' | 'saldos';
 
@@ -54,6 +55,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   const abertos = useMemo(() => (todosAbertos ? filtrarBancos(todosAbertos, fb) : null), [todosAbertos, fb]);
   const sufixo = fb === 'com' ? '' : fb === 'sem' ? ' · sem os bancos' : ' · só os bancos';
   const termo = limparBusca(busca);
+  const focado = useIsFocused(); // V306: refaz a busca ao voltar para a tela
   // V272: a partir de 2 letras aparecem os fornecedores (ou clientes) com títulos; escolhido um, só os títulos dele.
   const [pessoaSel, setPessoaSel] = useState<{ id: string; nome: string } | null>(null);
   const [sugestoes, setSugestoes] = useState<{ id: string; nome: string; detalhe: string | null }[]>([]);
@@ -72,6 +74,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
   );
 
   useEffect(() => {
+    if (!focado) return;
     if (!fid || !termo) return setAchados(null);
     const t = setTimeout(async () => {
       try {
@@ -82,6 +85,12 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
         const pessoas = await consulta<any[]>(supabase.from('pessoas').select('id').or(`nome.ilike.*${termo}*,nome_fantasia.ilike.*${termo}*`).limit(30));
         const partes = [`descricao.ilike.*${termo}*`, `documento.ilike.*${termo}*`];
         if (/^\d+$/.test(termo)) partes.unshift(`numero.eq.${termo}`);
+        // V306: "FG 125" acha os títulos da compra 125
+        const nc = lerNumeroCompra(termo);
+        if (nc?.comLetras) {
+          const c = await consulta<any[]>(supabase.from('compras').select('id').eq('numero', nc.numero).limit(1));
+          if (c.length) partes.unshift(`compra_id.eq.${c[0].id}`);
+        }
         if (pessoas.length) partes.push(`pessoa_id.in.(${pessoas.map((p) => p.id).join(',')})`);
         setAchados(await consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).or(partes.join(',')), und).order('data_vencimento', { ascending: false }).limit(500)));
       } catch (e) {
@@ -89,7 +98,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
       }
     }, 350);
     return () => clearTimeout(t);
-  }, [fid, termo, tipo, und, pessoaSel]);
+  }, [fid, termo, tipo, und, pessoaSel, focado]);
 
   // V272: lista de fornecedores/clientes ao digitar as primeiras letras (só quem tem título deste tipo)
   useEffect(() => {
@@ -239,8 +248,8 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
                 return (
                   <Linha
                     key={b.id}
-                    titulo={um(l.pessoa)?.nome ?? l.descricao ?? 'Título'}
-                    linhas={[`${doBanco(b.data)} · Nº ${l.numero}${um(l.pessoa)?.nome && l.descricao ? ` · ${l.descricao}` : ''}`, um(b.banco)?.nome, nomeUnidade(b.fazenda_id, fazendas), b.situacao === 'pendente' ? ROTULO_BAIXA.pendente : null]}
+                    titulo={um(l.pessoa)?.nome ?? comSigla(l.descricao, { id: b.fazenda_id }) ?? 'Título'}
+                    linhas={[`${doBanco(b.data)} · Nº ${l.numero}${um(l.pessoa)?.nome && l.descricao ? ` · ${comSigla(l.descricao, { id: b.fazenda_id })}` : ''}`, um(b.banco)?.nome, nomeUnidade(b.fazenda_id, fazendas), b.situacao === 'pendente' ? ROTULO_BAIXA.pendente : null]}
                     direita={formatarMoeda(Number(b.valor_pago))}
                     onPress={() => navegacao.navigate('TituloDetalhe', { id: l.id })}
                   />

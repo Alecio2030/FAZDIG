@@ -37,6 +37,7 @@ import { outraUnidade } from '../../lib/assistente';
 import { eDono } from '../../lib/acessos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 const n = (t: string) => lerNumero(t);
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -406,8 +407,8 @@ export default function AbastecimentoForm() {
           ? ' O pagamento ficou aguardando a aprovação do Produtor.'
           : ' Já saiu do caixa/banco.'
         : pagto[0] === 'cartao'
-          ? ` Lançado no contas a pagar do cartão, vencimento ${vencimento} (compra nº ${res.compra_numero}).${avisoCartao}`
-          : ` Lançado no contas a pagar (compra nº ${res.compra_numero}).${avisoCartao}`
+          ? ` Lançado no contas a pagar do cartão, vencimento ${vencimento} (compra nº ${numeroCompra(res.compra_numero, fid)}).${avisoCartao}`
+          : ` Lançado no contas a pagar (compra nº ${numeroCompra(res.compra_numero, fid)}).${avisoCartao}`
       : res.sem_custo
         ? ' Saiu do estoque, mas o produto ainda não tem custo (falta a compra com valor).'
         : ' Saiu do estoque do tanque.';

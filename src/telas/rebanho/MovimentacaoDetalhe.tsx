@@ -20,6 +20,7 @@ import { useSigla } from '../../lib/useSigla';
 import { ENTRADAS, ROTULO_MOV } from '../../lib/movimentacoes';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const MOSTRAR = 100;
@@ -53,7 +54,7 @@ export default function MovimentacaoDetalhe() {
         .select(
           '*, origem:lotes!movimentacoes_lote_origem_id_fkey ( numero, descricao ), destino:lotes!movimentacoes_lote_destino_id_fkey ( numero, descricao ),' +
             ' manga_origem:areas!movimentacoes_manga_origem_id_fkey ( nome ), manga_destino:areas!movimentacoes_manga_destino_id_fkey ( nome ),' +
-            ' pessoa:pessoas ( nome ), pesagem:pesagens ( id, numero ), compra:compras ( id, numero, valor_total ), venda:vendas ( id, numero, valor_total ), itens:movimentacao_itens ( id, quantidade, peso_kg, animal:animais ( id, numero_interno, brinco, nome, categoria, situacao ) )',
+            ' pessoa:pessoas ( nome ), pesagem:pesagens ( id, numero ), compra:compras ( id, numero, fazenda_id, valor_total ), venda:vendas ( id, numero, valor_total ), itens:movimentacao_itens ( id, quantidade, peso_kg, animal:animais ( id, numero_interno, brinco, nome, categoria, situacao ) )',
         )
         .eq('id', params.id)
         .single(),
@@ -78,7 +79,7 @@ export default function MovimentacaoDetalhe() {
       .eq('parceria_id', pc.id)
       .order('data_vencimento');
     if (mov.tipo === 'saida_parceria') {
-      const { data: la } = await supabase.from('parceria_acertos').select('*, compra:compras ( id, numero )').eq('mov_saida_id', mov.id).limit(1);
+      const { data: la } = await supabase.from('parceria_acertos').select('*, compra:compras ( id, numero, fazenda_id )').eq('mov_saida_id', mov.id).limit(1);
       const a: any = la?.[0] ?? null;
       setAcerto(a);
       setTitulos((tl ?? []).filter((t: any) => a && t.parceria_acerto_id === a.id));
@@ -262,7 +263,7 @@ export default function MovimentacaoDetalhe() {
                 </View>
               ))}
               {um(acerto.compra) && (
-                <Botao titulo={`Ver a compra nº ${um(acerto.compra).numero} (cabeças no estoque)`} tipo="secundario" onPress={() => navegacao.navigate('CompraDetalhe', { id: um(acerto.compra).id })} />
+                <Botao titulo={`Ver a compra nº ${numeroCompra(um(acerto.compra).numero, um(acerto.compra).fazenda_id)} (cabeças no estoque)`} tipo="secundario" onPress={() => navegacao.navigate('CompraDetalhe', { id: um(acerto.compra).id })} />
               )}
             </View>
           )}
@@ -300,7 +301,7 @@ export default function MovimentacaoDetalhe() {
       )}
 
       {um(m.compra) && (
-        <Botao titulo={`Ver a compra nº ${um(m.compra).numero} (${formatarMoeda(Number(um(m.compra).valor_total))})`} tipo="secundario" onPress={() => navegacao.navigate('CompraDetalhe', { id: um(m.compra).id })} />
+        <Botao titulo={`Ver a compra nº ${numeroCompra(um(m.compra).numero, um(m.compra).fazenda_id)} (${formatarMoeda(Number(um(m.compra).valor_total))})`} tipo="secundario" onPress={() => navegacao.navigate('CompraDetalhe', { id: um(m.compra).id })} />
       )}
       {um(m.venda) && (
         <>

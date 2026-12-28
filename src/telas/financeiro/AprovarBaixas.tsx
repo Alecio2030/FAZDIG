@@ -16,6 +16,7 @@ import { textosTitulo, um, type TipoTitulo } from '../../lib/titulos';
 import { TODAS, filtrarUnidade, nomeUnidade, opcoesFiltroUnidade } from '../../lib/unidades';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { comSigla } from '../../lib/numeroCompra';
 
 /** V294 · Aba Aprovar: o que já foi pago (ou recebido) e espera a aprovação do Produtor; marca vários e aprova de uma vez. */
 export default function AprovarBaixas({ tipo, aoMudar }: { tipo: TipoTitulo; aoMudar?: () => void }) {
@@ -102,9 +103,9 @@ export default function AprovarBaixas({ tipo, aoMudar }: { tipo: TipoTitulo; aoM
               const p = um(l.pessoa)?.nome;
               return {
                 id: b.id,
-                titulo: p ?? l.descricao ?? 'Título',
+                titulo: p ?? comSigla(l.descricao, { id: b.fazenda_id }) ?? 'Título',
                 linhas: [
-                  `Nº ${l.numero}${p && l.descricao ? ` · ${l.descricao}` : ''}`,
+                  `Nº ${l.numero}${p && l.descricao ? ` · ${comSigla(l.descricao, { id: b.fazenda_id })}` : ''}`,
                   `${tx.Pago} em ${doBanco(b.data)}${um(b.banco)?.nome ? ` · ${um(b.banco).nome}` : ''}`,
                   nomeUnidade(b.fazenda_id, fazendas),
                 ],

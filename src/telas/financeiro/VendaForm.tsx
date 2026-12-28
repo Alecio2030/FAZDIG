@@ -44,6 +44,7 @@ import { cotacaoReferencia, lerCotacoes, type Cotacao } from '../../lib/cotacoes
 import { aCompensar, lerContratos, rotuloContrato, saldoSacas, textoPreco, type ContratoCafe } from '../../lib/contratosCafe';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 type Item = { chave: string; tipo: 'outro' | 'insumo'; insumoId: string | null; unidade: string; descricao: string; qtd: string; unit: string; total: string; /** V198: custo médio do estoque (por unidade de estoque) */ custo?: number | null };
 type Rateio = { chave: string; centroId: string | null; perc: string };
@@ -889,7 +890,7 @@ export default function VendaForm() {
               {contrato && (
                 <Aviso
                   tipo="info"
-                  texto={`${contrato.tipo === 'troca' ? `Troca por insumos (compra nº ${contrato.compra_numero ?? ''})` : 'Venda futura'}: ${textoPreco(contrato)}, faltam ${textoSacas(faltaContrato)}, entrega até ${doBanco(contrato.data_entrega)}.${
+                  texto={`${contrato.tipo === 'troca' ? `Troca por insumos (compra nº ${numeroCompra(contrato.compra_numero, fid)})` : 'Venda futura'}: ${textoPreco(contrato)}, faltam ${textoSacas(faltaContrato)}, entrega até ${doBanco(contrato.data_entrega)}.${
                     aCompensar(contrato) > 0
                       ? contrato.tipo === 'troca'
                         ? ` A compra tem ${formatarMoeda(aCompensar(contrato))} em aberto: esta venda quita a compra sem movimentar dinheiro.`
@@ -1096,7 +1097,7 @@ export default function VendaForm() {
       {compensar > 0 && contratoAtivo && (
         <Aviso
           tipo="info"
-          texto={`Desta venda, ${formatarMoeda(compensar)} ${contratoAtivo.tipo === 'troca' ? `quitam a compra nº ${contratoAtivo.compra_numero ?? ''}` : 'são abatidos do adiantamento'} sem movimentar dinheiro${liquido - compensar > 0.004 ? ` e ${formatarMoeda(liquido - compensar)} ficam a receber` : '; não sobra nada a receber'}. Lance o recebimento à vista: o sistema baixa a parte compensada sozinho.`}
+          texto={`Desta venda, ${formatarMoeda(compensar)} ${contratoAtivo.tipo === 'troca' ? `quitam a compra nº ${numeroCompra(contratoAtivo.compra_numero, fid)}` : 'são abatidos do adiantamento'} sem movimentar dinheiro${liquido - compensar > 0.004 ? ` e ${formatarMoeda(liquido - compensar)} ficam a receber` : '; não sobra nada a receber'}. Lance o recebimento à vista: o sistema baixa a parte compensada sozinho.`}
         />
       )}
 

@@ -6,6 +6,7 @@ import { Alert } from './alerta';
 import { doBanco, hojeBanco } from './datas';
 import { formatarMoeda } from './formatos';
 import { origemTitulo, saldoTitulo, um, type TipoTitulo, type Titulo } from './titulos';
+import { comSigla } from './numeroCompra';
 
 const esc = (s: unknown) =>
   String(s ?? '')
@@ -93,7 +94,7 @@ export function imprimirTitulos(titulo: string, titulos: Titulo[], tipo: TipoTit
     linhas: titulos.map((t) => [
       um(t.pessoa)?.nome ?? '—',
       t.numero,
-      [t.descricao, t.documento ? `Doc. ${t.documento}` : null].filter(Boolean).join(' · '),
+      [comSigla(t.descricao, { id: t.fazenda_id }), t.documento ? `Doc. ${t.documento}` : null].filter(Boolean).join(' · '),
       origemTitulo(t),
       doBanco(t.data_vencimento),
       formatarMoeda(Number(t.valor)),

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import Busca from '../../componentes/Busca';
 import Botao from '../../componentes/Botao';
 import Linha from '../../componentes/Linha';
@@ -22,6 +22,7 @@ import { CAMPOS_TITULO, cabecalhoTitulo, saldoTitulo, textosTitulo, type TipoTit
 import { lerTitulosAbertos } from '../../lib/titulosDados';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { lerNumeroCompra } from '../../lib/numeroCompra';
 
 /** Aba Pagar: o que vence hoje e nos próximos 7 dias (V293; o resto por vencimento ou credor), e a busca. O que espera aprovação fica na aba Aprovar (V294). Tocando, abre a baixa. */
 export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) {
@@ -39,6 +40,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   const [ver, setVer] = useState<string[]>(['semana']);
   const [erro, setErro] = useState<string | null>(null);
   const termo = limparBusca(busca);
+  const focado = useIsFocused(); // V306: refaz a busca ao voltar para a tela
   const hoje = hojeBanco();
 
   useFocusEffect(
@@ -60,12 +62,19 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
   );
 
   useEffect(() => {
+    if (!focado) return;
     if (!fid || !termo) return setAchados(null);
     const t = setTimeout(async () => {
       try {
         const pessoas = await consulta<any[]>(supabase.from('pessoas').select('id').ilike('nome', `%${termo}%`).limit(30));
         const partes = [`descricao.ilike.*${termo}*`, `documento.ilike.*${termo}*`];
         if (/^\d+$/.test(termo)) partes.unshift(`numero.eq.${termo}`);
+        // V306: "FG 125" acha os títulos da compra 125
+        const nc = lerNumeroCompra(termo);
+        if (nc?.comLetras) {
+          const c = await consulta<any[]>(supabase.from('compras').select('id').eq('numero', nc.numero).limit(1));
+          if (c.length) partes.unshift(`compra_id.eq.${c[0].id}`);
+        }
         if (pessoas.length) partes.push(`pessoa_id.in.(${pessoas.map((p) => p.id).join(',')})`);
         setAchados(await consulta<Titulo[]>(filtrarUnidade(supabase.from('lancamentos').select(CAMPOS_TITULO).eq('tipo', tipo).or(partes.join(',')), und).order('data_vencimento', { ascending: false }).limit(500)));
       } catch (e) {
@@ -73,7 +82,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
       }
     }, 350);
     return () => clearTimeout(t);
-  }, [fid, termo, tipo, und]);
+  }, [fid, termo, tipo, und, focado]);
 
   const linha = (t: Titulo) => (
     <Linha key={t.id} titulo={cabecalhoTitulo(t).titulo} linhas={[...cabecalhoTitulo(t).linhas, nomeUnidade(t.fazenda_id, fazendas), aut?.exige && t.situacao !== 'pago' ? (aut.autorizados.has(t.id) ? '✓ Autorizado' : 'Falta autorizar') : null]} direita={formatarMoeda(t.situacao === 'pago' ? Number(t.valor) : saldoTitulo(t))} onPress={() => (tipo === 'pagar' && t.situacao !== 'pago' ? navegacao.navigate('PagamentoBanco', { id: t.id }) : navegacao.navigate('TituloBaixa', { id: t.id }))} />

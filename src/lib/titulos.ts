@@ -2,6 +2,7 @@
 import { doBanco, hojeBanco } from './datas';
 import { formatarMoeda } from './formatos';
 import { diasEntre } from './reproducao';
+import { comSigla } from './numeroCompra';
 
 export const CAMPOS_TITULO =
   'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, sanidade_id, trato_cobranca_id, competencia, abertura, fazenda_id, financiamento_id, pessoa_id, pessoa:pessoas ( nome, tipos ), conta:plano_contas!lancamentos_conta_contabil_id_fkey ( nome )';
@@ -182,7 +183,7 @@ export function cabecalhoTitulo(t: Titulo): { titulo: string; linhas: (string | 
   const l = linhasTitulo(t);
   const pessoa = um(t.pessoa)?.nome as string | undefined;
   return {
-    titulo: pessoa ?? t.descricao ?? 'Título',
-    linhas: [[`Nº ${t.numero}`, pessoa ? t.descricao : null, t.documento ? `Doc. ${t.documento}` : null].filter(Boolean).join(' · '), l[1], l[2]],
+    titulo: pessoa ?? comSigla(t.descricao, { id: t.fazenda_id }) ?? 'Título',
+    linhas: [[`Nº ${t.numero}`, pessoa ? comSigla(t.descricao, { id: t.fazenda_id }) : null, t.documento ? `Doc. ${t.documento}` : null].filter(Boolean).join(' · '), l[1], l[2]],
   };
 }

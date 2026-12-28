@@ -19,6 +19,7 @@ import { perguntar } from '../../lib/perguntar';
 import { escolherXmls, importarXmls } from '../../lib/importarXml';
 import type { NavPilha } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 // V223: Notas recebidas — NF-e e CT-e emitidas para o CPF/CNPJ da fazenda, buscadas sozinhas na Sefaz (de hora em hora).
 // Conferir e lançar a compra (abre Compras já preenchida pelo XML), marcar como conferida ou ignorar,
@@ -42,7 +43,7 @@ type Doc = {
   manifestacao: string | null;
   manifestacao_erro: string | null;
   situacao: 'nova' | 'lancada' | 'conferida' | 'ignorada';
-  compra: { numero: number } | { numero: number }[] | null;
+  compra: { numero: number; fazenda_id: string | null } | { numero: number; fazenda_id: string | null }[] | null;
   observacao: string | null;
 };
 type Controle = { tipo: string; ultimo_em: string | null; proxima_em: string | null; ultimo_cstat: string | null; ultimo_motivo: string | null };
@@ -183,7 +184,7 @@ export default function NotasRecebidas() {
       setDocs(null);
       let q = supabase
         .from('dfe_documentos')
-        .select('id, documento, tipo, chave, fazenda_id, natureza, numero, serie, emitente_doc, emitente_nome, data_emissao, valor, situacao_sefaz, completo, manifestacao, manifestacao_erro, situacao, observacao, compra:compras ( numero )')
+        .select('id, documento, tipo, chave, fazenda_id, natureza, numero, serie, emitente_doc, emitente_nome, data_emissao, valor, situacao_sefaz, completo, manifestacao, manifestacao_erro, situacao, observacao, compra:compras ( numero, fazenda_id )')
         .order('data_emissao', { ascending: false })
         .gte('data_emissao', paraBanco(de)!)
         .lt('data_emissao', diaSeguinte(paraBanco(ate)!))
@@ -468,7 +469,7 @@ export default function NotasRecebidas() {
                   `${dia(d.data_emissao)} · ${NATUREZA[d.natureza] ?? d.natureza}`,
                   cancelada ? '🛑 CANCELADA pelo emitente' : d.situacao_sefaz === 'denegada' ? '🛑 Denegada' : null,
                   !d.completo && d.tipo === 'nfe' ? 'Só o resumo por enquanto: o XML completo vem na próxima busca, depois da Ciência da Operação.' : null,
-                  d.situacao === 'lancada' ? `Lançada${compra ? ` na compra nº ${compra.numero}` : ''}` : null,
+                  d.situacao === 'lancada' ? `Lançada${compra ? ` na compra nº ${numeroCompra(compra.numero, compra.fazenda_id)}` : ''}` : null,
                   d.manifestacao ? `Receita: ${MANIFESTACAO[d.manifestacao] ?? d.manifestacao}` : d.manifestacao_erro ? `Receita recusou a Ciência: ${d.manifestacao_erro}` : null,
                   !d.fazenda_id ? '⚠️ Escolha de qual fazenda é (mesmo CPF/CNPJ em mais de uma)' : null,
                 ]}

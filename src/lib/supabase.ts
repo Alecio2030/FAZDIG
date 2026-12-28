@@ -66,6 +66,9 @@ export function traduzirErro(erro: unknown): string {
         : '';
   const m = msg.toLowerCase();
 
+  // V306: a tela pediu um registro que já foi excluído (ex.: compra aberta por uma lista antiga)
+  if (m.includes('cannot coerce the result to a single json object') || m.includes('multiple (or no) rows returned'))
+    return 'Este registro não existe mais: ele já foi excluído. Volte e faça a busca de novo.';
   if (m.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
   if (m.includes('email not confirmed'))
     return 'Este e-mail ainda não foi confirmado. Abra o e-mail de confirmação e toque no link, depois tente entrar de novo.';

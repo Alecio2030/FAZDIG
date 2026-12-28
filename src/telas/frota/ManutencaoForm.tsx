@@ -29,6 +29,7 @@ import {
 } from '../../lib/frota';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 type Peca = { chave: string; insumoId: string | null; qtd: string };
 let cont = 0;
@@ -260,7 +261,7 @@ export default function ManutencaoForm() {
           ? res.baixa === 'pendente'
             ? `Serviço de ${formatarMoeda(res.servico)}: pagamento aguardando a aprovação do Produtor.`
             : `Serviço de ${formatarMoeda(res.servico)} pago.`
-          : `Serviço de ${formatarMoeda(res.servico)} no contas a pagar${pagto[0] === 'cartao' ? ` do cartão, vencimento ${vencimento}` : ''} (compra nº ${res.compra_numero}).${avisoCartao}`,
+          : `Serviço de ${formatarMoeda(res.servico)} no contas a pagar${pagto[0] === 'cartao' ? ` do cartão, vencimento ${vencimento}` : ''} (compra nº ${numeroCompra(res.compra_numero, fid)}).${avisoCartao}`,
       );
     setAviso(partes.join(' '));
     limpar();

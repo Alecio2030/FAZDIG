@@ -13,6 +13,7 @@ import { dataValida, doBanco, hojeBanco, paraBanco } from '../../lib/datas';
 import { formatarMoeda } from '../../lib/formatos';
 import { somarMeses } from '../../lib/financiamentos';
 import { cores, tam } from '../../tema';
+import { comSigla } from '../../lib/numeroCompra';
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -164,7 +165,7 @@ function Extrato() {
                 <View key={m.id} style={estilos.mov}>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={estilos.movTitulo}>
-                      {doBanco(m.data)} · {m.descricao ?? (m.tipo === 'receber' ? 'Recebimento' : 'Pagamento')}
+                      {doBanco(m.data)} · {comSigla(m.descricao, { nome: m.fazenda }) ?? (m.tipo === 'receber' ? 'Recebimento' : 'Pagamento')}
                       {m.total_parcelas && m.total_parcelas > 1 && !/parcela/i.test(m.descricao ?? '') ? ` (${m.parcela}/${m.total_parcelas})` : ''}
                     </Text>
                     <Text style={estilos.nota}>{[m.pessoa, m.numero ? `título nº ${m.numero}` : null, m.documento ? `doc. ${m.documento}` : null, m.fazenda, contaId === TODAS ? m.conta : null].filter(Boolean).join(' · ')}</Text>
@@ -304,7 +305,7 @@ function Fluxo() {
                       <View key={t.id} style={estilos.tit}>
                         <View style={{ flex: 1, gap: 2 }}>
                           <Text style={estilos.titNome}>
-                            {doBanco(t.data_vencimento)} · {t.descricao ?? 'Título'}
+                            {doBanco(t.data_vencimento)} · {comSigla(t.descricao, { id: t.fazenda_id }) ?? 'Título'}
                           </Text>
                           <Text style={estilos.nota}>{[um(t.pessoa)?.nome, `título nº ${t.numero}`, t.previsto ? 'valor previsto' : null, todas ? nomeFazenda(t.fazenda_id) : null].filter(Boolean).join(' · ')}</Text>
                         </View>

@@ -15,6 +15,7 @@ import { nomeUnidade } from '../../lib/unidades';
 import { lerTitulosSemana, type ResumoTitulos, type TituloPainel } from '../../lib/painel';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { cores, tam } from '../../tema';
+import { comSigla } from '../../lib/numeroCompra';
 
 /** Aberta pelo painel: títulos a pagar ou a receber vencidos, de hoje e dos próximos 7 dias, cada grupo com o seu total. */
 export default function TitulosSemana() {
@@ -41,7 +42,7 @@ export default function TitulosSemana() {
   const linha = (t: TituloPainel) => (
     <Linha
       key={t.id}
-      titulo={`Nº ${t.numero} · ${t.descricao ?? 'Título'}`}
+      titulo={`Nº ${t.numero} · ${comSigla(t.descricao, { id: t.fazenda_id }) ?? 'Título'}`}
       linhas={[...linhasTitulo({ ...t, tipo: params.tipo } as any), nomeUnidade(t.fazenda_id, fazendas)]}
       direita={formatarMoeda(t.saldo)}
       onPress={() => navegacao.navigate('TituloDetalhe', { id: t.id })}

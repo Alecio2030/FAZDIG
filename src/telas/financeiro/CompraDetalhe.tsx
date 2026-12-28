@@ -14,6 +14,7 @@ import { nomeUnidade } from '../../lib/insumos';
 import type { NavPilha, PilhaParams } from '../../navegacao/rotas';
 import { codigoEstoque, contaDoTitulo, contasPorCodigo, somarContas, textoConta, type Conta } from '../../lib/contasFato';
 import { cores, tam } from '../../tema';
+import { numeroCompra } from '../../lib/numeroCompra';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const VAZIO = '–';
@@ -33,7 +34,7 @@ export default function CompraDetalhe() {
   const [contasEstoque, setContasEstoque] = useState<Conta[]>([]);
 
   useLayoutEffect(() => {
-    navegacao.setOptions({ title: c ? `Compra nº ${c.numero}` : 'Compra' });
+    navegacao.setOptions({ title: c ? `Compra nº ${numeroCompra(c.numero, c.fazenda_id)}` : 'Compra' });
   }, [navegacao, c]);
 
   useFocusEffect(
@@ -63,7 +64,7 @@ export default function CompraDetalhe() {
             consulta<any[]>(supabase.from('compra_fretes').select('frete_compra_id, valor_rateado').eq('compra_id', params.id)),
           ]);
           const ids = [...lig.map((x) => x.compra_id), ...rec.map((x) => x.frete_compra_id)];
-          const cs = ids.length ? await consulta<any[]>(supabase.from('compras').select('id, numero, data, numero_documento, pessoa:pessoas ( nome )').in('id', ids)) : [];
+          const cs = ids.length ? await consulta<any[]>(supabase.from('compras').select('id, numero, fazenda_id, data, numero_documento, pessoa:pessoas ( nome )').in('id', ids)) : [];
           const com = (cid: string, valor: any) => ({ ...(cs.find((x) => x.id === cid) ?? { id: cid }), valor: Number(valor) });
           setTransportadas(lig.map((x) => com(x.compra_id, x.valor_rateado)).sort((a, b) => (a.numero ?? 0) - (b.numero ?? 0)));
           setFretes(rec.map((x) => com(x.frete_compra_id, x.valor_rateado)).sort((a, b) => (a.numero ?? 0) - (b.numero ?? 0)));
@@ -90,7 +91,7 @@ export default function CompraDetalhe() {
     <Pressable key={x.id} onPress={() => navegacao.push('CompraDetalhe', { id: x.id })} style={({ pressed }) => [estilos.item, pressed && { opacity: 0.8 }]} accessibilityRole="button">
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
         <Text style={estilos.itemNome}>
-          Compra nº {x.numero ?? '?'}
+          Compra nº {numeroCompra(x.numero, x.fazenda_id)}
           {x.data ? ` · ${doBanco(x.data)}` : ''}
         </Text>
         <Text style={estilos.itemValor}>{formatarMoeda(x.valor)}</Text>
@@ -105,7 +106,7 @@ export default function CompraDetalhe() {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <View>
             <Text style={estilos.rotulo}>Compra nº</Text>
-            <Text style={estilos.codigo}>{c.numero}</Text>
+            <Text style={estilos.codigo}>{numeroCompra(c.numero, c.fazenda_id)}</Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={estilos.rotulo}>Data</Text>

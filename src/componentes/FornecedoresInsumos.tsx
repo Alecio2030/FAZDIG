@@ -15,6 +15,7 @@ import { nomeUnidade } from '../lib/unidades';
 import { textoPreco, textoQuantidade } from '../lib/ultimasCompras';
 import type { NavPilha } from '../navegacao/rotas';
 import { cores, tam } from '../tema';
+import { numeroCompra } from '../lib/numeroCompra';
 
 const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const PAGINA = 1000;
@@ -174,7 +175,7 @@ export default function FornecedoresInsumos({ inicio = 'fornecedor', categorias,
                               style={({ pressed }) => [estilos.compra, pressed && estilos.tocado]}
                             >
                               <Text style={estilos.compraTitulo}>
-                                {doBanco(c.data)} · <Text style={abreCompra && estilos.link}>Compra nº {c.numero ?? '?'}</Text>
+                                {doBanco(c.data)} · <Text style={abreCompra && estilos.link}>Compra nº {numeroCompra(c.numero, c.fazendaId)}</Text>
                                 {(fazendas ?? []).length > 1 ? ` · ${nomeUnidade(c.fazendaId, fazendas ?? [])}` : ''}
                               </Text>
                               <Text style={estilos.nota}>{c.texto}</Text>

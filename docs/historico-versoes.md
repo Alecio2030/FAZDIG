@@ -4376,3 +4376,7 @@ Banco: nada a rodar nesta versão.
 - Pagar uma conta, Receber e as outras telas do Grupo abriam em "Todas (Grupo)" mesmo com a fazenda marcada. Agora abrem já filtradas nela; dá para trocar no filtro da própria tela.
 - Entrando pelo menu Financeiro, continuam abrindo em Todas.
 - Sem mudança no banco.
+
+## V313 · Pagar em dinheiro, pelo caixa
+- Contas a pagar › Pagar: nova forma "Dinheiro (caixa)". O caixa já vem marcado quando só há um; depois é conferir a data e o valor e tocar em Pago.
+- Sem mudança no banco.

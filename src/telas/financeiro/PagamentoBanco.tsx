@@ -40,11 +40,13 @@ const FORMAS = [
   { valor: 'pix', rotulo: 'Pix' },
   { valor: 'boleto', rotulo: 'Boleto (normal)' },
   { valor: 'debito', rotulo: 'Débito em conta' },
+  { valor: 'dinheiro', rotulo: 'Dinheiro (caixa)' },
   { valor: 'cartao', rotulo: 'Cartão de crédito' },
 ];
 const CARTAO_VAZIO = { nome: '', bandeira: [] as string[], final: '', fech: '', venc: '', conta: null as string | null };
 
 /**
+ * V313 – Dinheiro: sai do Caixa (conta do tipo caixa) e vai direto para a baixa.
  * V210 – Formas: Pix, boleto, débito em conta e cartão de crédito (qual cartão).
  * Cartão: o título vai para o vencimento da fatura e é baixado quando a fatura é paga (o dinheiro só sai do banco nesse dia).
  *
@@ -64,6 +66,7 @@ export default function PagamentoBanco() {
   const [codigo, setCodigo] = useState('');
   const [contas, setContas] = useState<any[]>([]);
   const [bancoId, setBancoId] = useState<string | null>(null);
+  const [caixaSel, setCaixaSel] = useState<string[]>([]); // V313: de qual caixa saiu o dinheiro
   const [pj, setPj] = useState<string[]>(['pf']);
   const [aberto, setAberto] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -92,6 +95,8 @@ export default function PagamentoBanco() {
       setT(tit);
       setAut(await buscarAutorizacao());
       setContas(cs);
+      const cxs = cs.filter((c) => c.tipo === 'caixa');
+      setCaixaSel((s) => (s.length ? s : cxs.some((c) => c.id === tit.conta_bancaria_id) ? [tit.conta_bancaria_id] : cxs.length === 1 ? [cxs[0].id] : []));
       // cartões (tabela da V210: se o banco ainda não foi atualizado, só fica sem cartões)
       const { data: crt } = await supabase.from('cartoes_credito').select('*').eq('ativo', true).order('nome');
       const lista = (crt as Cartao[] | null) ?? [];
@@ -113,7 +118,7 @@ export default function PagamentoBanco() {
       // forma e código: o que o título já tem; senão a chave Pix do fornecedor
       setForma((f) => {
         if (f.length) return f;
-        if (tit.forma_pagamento === 'debito' || tit.forma_pagamento === 'cartao') return [tit.forma_pagamento];
+        if (tit.forma_pagamento === 'debito' || tit.forma_pagamento === 'cartao' || tit.forma_pagamento === 'dinheiro') return [tit.forma_pagamento];
         if (tit.pix_copia_cola) return ['pix'];
         if (tit.linha_digitavel || tit.codigo_barras) return ['boleto'];
         if (um(tit.pessoa)?.pix) return ['pix'];
@@ -151,6 +156,7 @@ export default function PagamentoBanco() {
   const aPagar = r2(saldo + enc.multa + enc.juros);
   const conta = contas.find((c) => c.id === bancoId) ?? null;
   const banco = bancoDaConta(conta);
+  const caixas = contas.filter((c) => c.tipo === 'caixa');
   const plat = plataforma();
   const pago = t.situacao === 'pago' || t.situacao === 'cancelado';
 
@@ -225,6 +231,17 @@ export default function PagamentoBanco() {
     setTrabalhando(true);
     await supabase.from('lancamentos').update({ conta_bancaria_id: bancoId, forma_pagamento: 'debito' }).eq('id', t.id);
     setTrabalhando(false);
+    navegacao.navigate('TituloBaixa', { id: t.id });
+  }
+
+  /** V313 – Dinheiro: guarda a forma e o caixa e vai para a baixa. */
+  async function pagoEmDinheiro() {
+    setErro(null);
+    if (!caixaSel[0]) return setErro('Escolha de qual caixa saiu o dinheiro.');
+    setTrabalhando(true);
+    const { error } = await supabase.from('lancamentos').update({ conta_bancaria_id: caixaSel[0], forma_pagamento: 'dinheiro' }).eq('id', t.id);
+    setTrabalhando(false);
+    if (error) return setErro(traduzirErro(error));
     navegacao.navigate('TituloBaixa', { id: t.id });
   }
 
@@ -388,6 +405,16 @@ export default function PagamentoBanco() {
               <Botao titulo="Já foi debitado: lançar a baixa" onPress={jaDebitado} carregando={trabalhando} />
             </>
           )}
+          {forma[0] === 'dinheiro' &&
+            (caixas.length === 0 ? (
+              <Aviso tipo="info" texto="Nenhum caixa cadastrado. Cadastre em Financeiro › Bancos e caixa, com o tipo Caixa (dinheiro)." />
+            ) : (
+              <>
+                <Escolha rotulo="De qual caixa saiu *" opcoes={caixas.map((c) => ({ valor: c.id, rotulo: c.nome }))} valor={caixaSel} aoMudar={(v) => v.length && setCaixaSel(v)} />
+                <Text style={estilos.nota}>Na tela seguinte, confira a data e o valor (com multa e juros, se houver) e toque em Pago. O valor sai do saldo do caixa.</Text>
+                <Botao titulo="Pago em dinheiro: lançar a baixa" onPress={pagoEmDinheiro} carregando={trabalhando} />
+              </>
+            ))}
           {forma[0] === 'cartao' && (
             <>
               {cartoes.length > 0 && (

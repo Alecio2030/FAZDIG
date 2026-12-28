@@ -163,7 +163,7 @@ export default function PagarTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo }) 
           )}
           <Text style={estilos.nota}>
             {tipo === 'pagar'
-              ? 'Toque no título para pagar: Pix, boleto, débito em conta ou cartão de crédito. No Pix e no boleto o sistema copia o código e abre o app do banco; no cartão, o título vai para a fatura. Depois, a baixa com o comprovante.'
+              ? 'Toque no título para pagar: Pix, boleto, débito em conta, dinheiro ou cartão de crédito. No Pix e no boleto o sistema copia o código e abre o app do banco; no cartão, o título vai para a fatura. Depois, a baixa com o comprovante.'
               : `Toque no título para ${tx.pagar} (dar baixa).`}{' '}
             Para estornar um {tx.pagamento}, busque o título pelo número.
           </Text>

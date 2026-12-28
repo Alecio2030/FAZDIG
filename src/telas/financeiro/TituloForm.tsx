@@ -423,12 +423,29 @@ export default function TituloForm() {
     const e: Record<string, string> = {};
     if (!travado && !pessoaId) e.pessoa = tipo === 'receber' ? 'Informe o cliente (quem paga).' : 'Informe o fornecedor.'; // V297
     if (!descricao.trim()) e.descricao = 'Informe a descrição (o que é a conta).';
-    if (!dataValida(emissao)) e.emissao = 'Informe a data de emissão.';
+    // V310: conta lançada depois de vencida (imposto em atraso, guia reemitida): a emissão abre com a data de hoje e barrava o lançamento
+    let emi = emissao;
+    if (!travado && dataValida(emi)) {
+      const vencs = [primeiro, ...(!id && !continua ? [...parcelas, ...interm].map((x) => x.venc) : [])].filter((v) => dataValida(v)).map((v) => paraBanco(v)!).sort();
+      if (vencs.length && vencs[0] < paraBanco(emi)!) {
+        const v = doBanco(vencs[0]);
+        const usar = await perguntar(
+          'Conta já vencida',
+          `O vencimento ${v} é antes da data de emissão (${emi}).\n\nSe a conta é atrasada, posso usar ${v} como data de emissão. É essa data que diz em que mês a ${tipo === 'receber' ? 'receita' : 'despesa'} entra no resultado: se quiser outra, toque em Corrigir e mude a emissão.`,
+          `Usar ${v}`,
+          'Corrigir',
+        );
+        if (!usar) return setErros({ emissao: `Informe a emissão do documento, até ${v}.` });
+        emi = v;
+        setEmissao(v);
+      }
+    }
+    if (!dataValida(emi)) e.emissao = 'Informe a data de emissão.';
     if (total <= 0) e.valor = 'Informe o valor.';
     if (!dataValida(primeiro)) e.venc = id ? 'Informe o vencimento.' : continua ? 'Informe o primeiro vencimento.' : 'Informe o vencimento (o primeiro, se for parcelado).';
-    else if (dataValida(emissao) && paraBanco(primeiro)! < paraBanco(emissao)!) e.venc = `O vencimento ${primeiro} é antes da emissão (${emissao}). Confira o dia e o ano.`;
-    if (!id && !continua && dataValida(emissao) && parcelas.some((p) => dataValida(p.venc) && paraBanco(p.venc)! < paraBanco(emissao)!))
-      e.parcelas = `Há vencimento antes da emissão (${emissao}). Confira o dia e o ano.`;
+    else if (dataValida(emi) && paraBanco(primeiro)! < paraBanco(emi)!) e.venc = `O vencimento ${primeiro} é antes da emissão (${emi}). Confira o dia e o ano.`;
+    if (!id && !continua && dataValida(emi) && parcelas.some((p) => dataValida(p.venc) && paraBanco(p.venc)! < paraBanco(emi)!))
+      e.parcelas = `Há vencimento antes da emissão (${emi}). Confira o dia e o ano.`;
     if (!id && !continua && !e.venc && !e.valor) {
       const eInt = erroIntermediarias(interm);
       if (eInt) e.parcelas = eInt;
@@ -465,7 +482,7 @@ export default function TituloForm() {
       documento,
       conta_contabil_id: contaId,
       conta_bancaria_id: bancoId,
-      data_emissao: paraBanco(emissao),
+      data_emissao: paraBanco(emi),
       valor: total,
       data_vencimento: paraBanco(primeiro),
       codigo_barras: cb ?? '',

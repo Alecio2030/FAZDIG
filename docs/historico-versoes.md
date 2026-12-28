@@ -4361,3 +4361,7 @@ Banco: nada a rodar nesta versão.
 - Tipos de despesa: a lista de contas também aparece inteira.
 - Novo tipo "PIS e COFINS" em "O que é esta conta" (conta 4.NN.02.023, a da fazenda do lançamento).
 - Sem mudança no banco.
+
+## V310 · Lançar conta já vencida
+- Contas a pagar e a receber: quando o vencimento é antes da data de emissão (que abre com a data de hoje), a tela pergunta "Conta já vencida": usar o vencimento como emissão ou corrigir a data. Antes recusava o lançamento.
+- Sem mudança no banco.

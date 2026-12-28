@@ -160,7 +160,8 @@ const P = {
   CAMPO: 'app_de_campo do_campo veio_do_campo',
   EXTRATO: 'extrato* concili*',
   BANCO: 'banco bancos sicoob cresol',
-  FINANCIAMENTO: 'financi* emprestimo* pronaf pronamp custeio',
+  EMPRESTIMO: 'emprestimo*',
+  FINANCIAMENTO: 'financi* pronaf pronamp custeio',
   CHUVA: 'chuv* choveu pluviometr* milimetro*',
   VISTORIAR: 'vistori* cerca cercas aguada bebedouro capim olhei_o_pasto',
   CIO: 'cio no_cio',
@@ -182,7 +183,7 @@ export function conceitosDe(frase: string): Set<string> {
   const s = new Set<string>();
   for (const [k, r] of Object.entries(REGEX)) if (r.test(frase)) s.add(k);
   // "emprestei a camionete" não é empréstimo; "empréstimo do banco" não é emprestar
-  if (s.has('EMPRESTAR') && s.has('FINANCIAMENTO')) s.delete('EMPRESTAR');
+  if (s.has('EMPRESTAR') && (s.has('FINANCIAMENTO') || s.has('EMPRESTIMO'))) s.delete('EMPRESTAR');
   // "transferência de embrião" não muda gado de lugar
   if (/transferencia de embria/.test(frase)) s.delete('MUDAR'), s.delete('TRANSFERIR');
   // "troca de óleo", "troquei o pneu" é manutenção

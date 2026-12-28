@@ -55,7 +55,7 @@ const TITULOS: Record<Secao, string> = {
   despesas: 'Custos e despesas pagos',
   estoque: 'Compras para estoque (insumos e animais)',
   investimentos: 'Investimentos (bens)',
-  financiamentos: 'Financiamentos',
+  financiamentos: 'Financiamentos e empréstimos',
   abertura: 'Saldos de abertura (Patrimônio Líquido)',
   socios: 'Particular dos sócios e retiradas (Patrimônio Líquido)',
   outros: 'Outros movimentos',

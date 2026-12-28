@@ -48,7 +48,7 @@ export default function TituloDetalhe() {
             consulta<any>(
               supabase
                 .from('lancamentos')
-                .select('*, pessoa:pessoas ( nome ), compra:compras ( id, numero, fazenda_id, conta:plano_contas ( codigo, nome ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), venda:vendas ( id, numero, rateio:venda_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), centro_unico:centros_custo!centro_custo_id ( codigo, nome ), conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ), banco:contas_bancarias ( nome ), rateio:lancamento_rateios ( percentual, centro:centros_custo ( codigo, nome ) )')
+                .select('*, financiamento:financiamentos!lancamentos_financiamento_id_fkey ( tipo ), pessoa:pessoas ( nome ), compra:compras ( id, numero, fazenda_id, conta:plano_contas ( codigo, nome ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), venda:vendas ( id, numero, rateio:venda_rateios ( percentual, centro:centros_custo ( codigo, nome ) ) ), centro_unico:centros_custo!centro_custo_id ( codigo, nome ), conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ), banco:contas_bancarias ( nome ), rateio:lancamento_rateios ( percentual, centro:centros_custo ( codigo, nome ) )')
                 .eq('id', params.id)
                 .single(),
             ),
@@ -163,7 +163,7 @@ export default function TituloDetalhe() {
       </View>
 
       <Dado rotulo="Descrição" valor={comSigla(t.descricao, { id: t.fazenda_id })} />
-      <Dado rotulo="De qual unidade" valor={t.financiamento_id && !t.fazenda_id ? 'Fazenda da despesa a informar no financiamento' : nomeUnidade(t.fazenda_id, fazendas)} />
+      <Dado rotulo="De qual unidade" valor={t.financiamento_id && !t.fazenda_id ? 'Fazenda da despesa a informar no contrato' : nomeUnidade(t.fazenda_id, fazendas)} />
       <Dado rotulo={tx.pessoa} valor={um(t.pessoa)?.nome} />
       <Dado rotulo="Nº do documento" valor={t.documento} />
       <Dado rotulo="Data de emissão" valor={doBanco(t.data_emissao)} />
@@ -254,7 +254,7 @@ export default function TituloDetalhe() {
       {avulso && grupo > 1 && <Botao titulo={`Excluir as ${grupo} parcelas deste lançamento`} tipo="perigo" onPress={excluirGrupo} carregando={excluindo} />}
       {um(t.venda) ? <Botao titulo={`✏️  Ver a venda nº ${um(t.venda).numero} (excluir para lançar de novo)`} tipo="secundario" onPress={() => navegacao.push('VendaDetalhe', { id: um(t.venda).id })} /> : null}
       {um(t.compra) ? <Botao titulo={`✏️  Alterar ou excluir pela compra nº ${numeroCompra(um(t.compra).numero, um(t.compra).fazenda_id)}`} tipo="secundario" onPress={() => navegacao.push('CompraForm', { abrirId: um(t.compra).id })} /> : null}
-      {t.financiamento_id ? <Botao titulo="✏️  Ver o financiamento (alterar ou excluir)" tipo="secundario" onPress={() => navegacao.push('FinanciamentoForm', { abrirId: t.financiamento_id })} /> : null}
+      {t.financiamento_id ? <Botao titulo={`✏️  Ver o ${um(t.financiamento)?.tipo === 'emprestimo' ? 'empréstimo' : 'financiamento'} (alterar ou excluir)`} tipo="secundario" onPress={() => navegacao.push('FinanciamentoForm', { abrirId: t.financiamento_id })} /> : null}
       {t.frete_id ? <Text style={estilos.nota}>Título de frete: altere ou exclua em Frota › Fretes.</Text> : null}
     </Tela>
   );

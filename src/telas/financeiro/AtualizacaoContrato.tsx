@@ -349,7 +349,7 @@ export default function AtualizacaoContrato({ f, principal, ultimaPaga, primeira
       {res && (
         <View style={estilos.resultado}>
           <Text style={estilos.resTitulo}>Cálculo até {doBanco(res.ate)}</Text>
-          <Text style={estilos.nota}>Juros e correção devidos: o sistema calcula. A pagar: informe o que o banco cobra; vai para a parcela. Principal e mora também podem ser corrigidos à mão.</Text>
+          <Text style={estilos.nota}>Juros e correção devidos: o sistema calcula. A pagar: informe o que o {f.tipo === 'emprestimo' ? 'credor' : 'banco'} cobra; vai para a parcela. Principal e mora também podem ser corrigidos à mão.</Text>
           <CampoMoeda rotulo={ROTULO_CHAVE.principal} valor={valores.principal} aoMudar={(t) => muda('principal', t)} ajuda="Principal em aberto no contrato." />
           {(res.cotas > 0 || valores.cotas !== '') && <CampoMoeda rotulo={ROTULO_CHAVE.cotas} valor={valores.cotas} aoMudar={(t) => muda('cotas', t)} />}
           <View style={estilos.parLinha}>
@@ -359,7 +359,7 @@ export default function AtualizacaoContrato({ f, principal, ultimaPaga, primeira
               <Text style={estilos.nota}>{res.dias > 0 ? `${formatarNumero(res.dias)} dias, de ${doBanco(res.jurosDesde)} a ${doBanco(res.ate)} · ${formatarNumero(Number(f.taxa_anual), 4)}% a.a.` : 'Sem dias a contar até esta data.'}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <CampoMoeda rotulo={ROTULO_CHAVE.jurosPagar} valor={valores.jurosPagar} aoMudar={(t) => { muda('jurosPagar', t); setGravado(null); }} placeholder="o que o banco cobra" />
+              <CampoMoeda rotulo={ROTULO_CHAVE.jurosPagar} valor={valores.jurosPagar} aoMudar={(t) => { muda('jurosPagar', t); setGravado(null); }} placeholder={f.tipo === 'emprestimo' ? 'o que o credor cobra' : 'o que o banco cobra'} />
             </View>
           </View>
           <View style={estilos.parLinha}>
@@ -369,7 +369,7 @@ export default function AtualizacaoContrato({ f, principal, ultimaPaga, primeira
               <Text style={estilos.nota}>{res.indice ? `${res.manual ? `variação informada, desde ${doBanco(res.cmDesde)}` : res.acumulado?.descricao ?? ''} · ${formatarNumero(r2((principal + res.cotas > 0 ? res.cm / (principal + res.cotas) : 0) * 100), 2)}%` : 'Contrato sem indexador.'}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <CampoMoeda rotulo={ROTULO_CHAVE.cmPagar} valor={valores.cmPagar} aoMudar={(t) => { muda('cmPagar', t); setGravado(null); }} placeholder="o que o banco cobra" />
+              <CampoMoeda rotulo={ROTULO_CHAVE.cmPagar} valor={valores.cmPagar} aoMudar={(t) => { muda('cmPagar', t); setGravado(null); }} placeholder={f.tipo === 'emprestimo' ? 'o que o credor cobra' : 'o que o banco cobra'} />
             </View>
           </View>
           {res.acumulado?.aviso ? <Text style={estilos.erro}>{res.acumulado.aviso}</Text> : null}
@@ -459,7 +459,7 @@ export default function AtualizacaoContrato({ f, principal, ultimaPaga, primeira
               Pela outra forma ({res.ordem === 'corrigido' ? 'correção e juros separados' : 'juros sobre o saldo corrigido'}) o total sem mora seria {formatarMoeda(res.totalOutro)}: diferença de {formatarMoeda(Math.abs(r2(res.total - res.totalOutro)))}.
             </Text>
           )}
-          <Text style={estilos.nota}>Só informação: nada é gravado nas parcelas. Para quitar, vale o valor que o banco informar.</Text>
+          <Text style={estilos.nota}>Só informação: nada é gravado nas parcelas. Para quitar, vale o valor que o {f.tipo === 'emprestimo' ? 'credor' : 'banco'} informar.</Text>
         </View>
       )}
       {guardado && <Text style={estilos.ok}>{guardado}</Text>}

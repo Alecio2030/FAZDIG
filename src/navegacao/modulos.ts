@@ -78,7 +78,7 @@ export const MODULOS: Record<ChaveModulo, { titulo: string; funcoes: Funcao[] }>
     funcoes: [
       { chave: 'pagar', titulo: 'Contas a pagar', descricao: 'Lançar, pagar (dar baixa) e consultar: vencimentos, contas contínuas e saldos', icone: 'arrow-up-circle-outline', tela: { rota: 'TituloForm', params: {} } },
       { chave: 'receber', titulo: 'Contas a receber', descricao: 'Lançar, receber (dar baixa) e consultar: vendas a prazo, arrendamentos e outros', icone: 'arrow-down-circle-outline', tela: { rota: 'TituloForm', params: { tipo: 'receber' } } },
-      { chave: 'financiamentos', titulo: 'Financiamentos', descricao: 'Contratos, tabela de parcelas, juros e saldo devedor', icone: 'cash-outline', tela: { rota: 'FinanciamentoForm', params: {} } },
+      { chave: 'financiamentos', titulo: 'FINANCIAMENTOS E EMPRÉSTIMOS', descricao: 'Financiamentos de banco e empréstimos particulares: parcelas, juros e saldo devedor', icone: 'cash-outline', tela: { rota: 'FinanciamentosMenu', params: {} } },
       { chave: 'conciliacao', titulo: 'Conciliação bancária', descricao: 'Extrato do banco (OFX, PDF, Excel ou foto) x sistema: casa sozinho e mostra o que não bateu para baixar, lançar ou parear', icone: 'git-compare-outline', tela: { rota: 'ConciliacaoBancaria' } },
       { chave: 'rel_caixa', titulo: 'Extrato e fluxo de caixa', descricao: 'Extrato de caixa e bancos por período e o previsto a pagar e a receber, mês a mês', icone: 'stats-chart-outline', tela: { rota: 'RelatorioCaixa' } },
       { chave: 'rel_resultado', titulo: 'Resultado da atividade', descricao: 'Receitas e despesas do período pela estrutura do plano, por fazenda ou de todas', icone: 'trending-up-outline', tela: { rota: 'RelatorioResultado' } },

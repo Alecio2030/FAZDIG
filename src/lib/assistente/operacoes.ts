@@ -91,7 +91,7 @@ const OPERACOES_1: OperacaoGuia[] = [
   {
     id: 'pagar', titulo: 'Pagar uma conta já lançada', resultado: 'Dá baixa no contas a pagar e tira o dinheiro do caixa ou do banco.',
     aba: 'financeiro', chave: 'pagar', rota: 'TituloForm', params: { tipo: 'pagar', aba: 'pagar' }, onde: TODAS,
-    regras: ['PAGAR CONTA', 'PAGAR', 'BAIXA CONTA', 'BAIXA', 'PAGAR FINANCIAMENTO CONTA', 'PAGAR FINANCIAMENTO'], nao: ['RECEBER', 'SALDO'],
+    regras: ['PAGAR CONTA', 'PAGAR', 'BAIXA CONTA', 'BAIXA', 'PAGAR FINANCIAMENTO CONTA', 'PAGAR FINANCIAMENTO', 'PAGAR EMPRESTIMO CONTA', 'PAGAR EMPRESTIMO'], nao: ['RECEBER', 'SALDO'],
     passos: [
       'Aparecem as contas de “Hoje e mais 7 dias”. Para achar outra, digite o nome do fornecedor.',
       'Toque na conta e confira o valor pago, os juros e a multa.',
@@ -461,10 +461,16 @@ const OPERACOES_1: OperacaoGuia[] = [
     passos: ['Escolha a conta e traga o extrato (arquivo do banco, PDF, Excel ou foto).', 'Confira o que o sistema casou sozinho.', 'No que sobrou, dê a baixa ou lance como despesa ou receita.'],
   },
   {
-    id: 'financiamento', titulo: 'Financiamento ou empréstimo', resultado: 'Cria as parcelas do contrato no contas a pagar.',
-    aba: 'financeiro', chave: 'financiamentos', rota: 'FinanciamentoForm', onde: ['fazenda', 'adm'],
-    regras: ['FINANCIAMENTO', 'LANCAR FINANCIAMENTO'], nao: ['PAGAR'],
+    id: 'financiamento', titulo: 'Financiamento de banco', resultado: 'Cria as parcelas do contrato no contas a pagar.',
+    aba: 'financeiro', chave: 'financiamentos', rota: 'FinanciamentoForm', params: { tipo: 'financiamento' }, onde: ['fazenda', 'adm'],
+    regras: ['FINANCIAMENTO', 'LANCAR FINANCIAMENTO', 'EMPRESTIMO BANCO'], nao: ['PAGAR'],
     passos: ['Informe o nº do contrato, o titular, o banco e o valor.', 'Escolha o sistema de cálculo, os juros e a quantidade de parcelas.', 'Confira o vencimento e o valor da primeira parcela com o contrato e grave.'],
+  },
+  {
+    id: 'emprestimo', titulo: 'Empréstimo particular', resultado: 'Cria as parcelas do empréstimo no contas a pagar.',
+    aba: 'financeiro', chave: 'financiamentos', rota: 'FinanciamentoForm', params: { tipo: 'emprestimo' }, onde: ['fazenda', 'adm'],
+    regras: ['EMPRESTIMO', 'LANCAR EMPRESTIMO'], nao: ['PAGAR', 'BANCO'],
+    passos: ['Informe o credor, para que é, a data e o valor.', 'Escolha como os juros são calculados, a taxa e quando vencem.', 'Confira a tabela de parcelas com o combinado e grave.'],
   },
 ];
 
@@ -536,7 +542,7 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['PAGAR'], nao: ['DIESEL', 'COMPRAR', 'VENDER', 'RECEBER', 'COLHER', 'CONSERTAR', 'PARCERIA', 'SALARIO', 'VALE', 'ABASTECER', 'HORA', 'RECIBO', 'VERPAGAR', 'CADASTRAR', 'FINANCIAMENTO', 'SECAR', 'PILAR', 'TIPO', 'FRETE'], pergunta: 'Essa conta já estava lançada no sistema?',
+    se: ['PAGAR'], nao: ['DIESEL', 'COMPRAR', 'VENDER', 'RECEBER', 'COLHER', 'CONSERTAR', 'PARCERIA', 'SALARIO', 'VALE', 'ABASTECER', 'HORA', 'RECIBO', 'VERPAGAR', 'CADASTRAR', 'FINANCIAMENTO', 'EMPRESTIMO', 'SECAR', 'PILAR', 'TIPO', 'FRETE'], pergunta: 'Essa conta já estava lançada no sistema?',
     opcoes: [
       { texto: 'Sim, já está no contas a pagar', op: 'pagar' },
       { texto: 'Não: é despesa ou serviço', op: 'despesa' },
@@ -608,7 +614,7 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
-    se: ['VEICULO'], nao: ['COMPRAR', 'ABASTECER', 'DIESEL', 'CONSERTAR', 'USAR', 'SAIR', 'CHEGAR', 'PARTICULAR', 'EMPRESTAR', 'MUDAR', 'VENDER', 'TERCEIRO', 'HORA', 'PAGAR', 'FRETE', 'PECA', 'CADASTRAR', 'LAVOURA', 'DESPESA', 'FINANCIAMENTO', 'NOVO', 'SALDO', 'PLANO', 'KM', 'HORIMETRO', 'GASTO', 'CONSUMO', 'VENCIDO', 'FROTA'], pergunta: 'O que você quer lançar do veículo ou da máquina?',
+    se: ['VEICULO'], nao: ['COMPRAR', 'ABASTECER', 'DIESEL', 'CONSERTAR', 'USAR', 'SAIR', 'CHEGAR', 'PARTICULAR', 'EMPRESTAR', 'MUDAR', 'VENDER', 'TERCEIRO', 'HORA', 'PAGAR', 'FRETE', 'PECA', 'CADASTRAR', 'LAVOURA', 'DESPESA', 'FINANCIAMENTO', 'EMPRESTIMO', 'NOVO', 'SALDO', 'PLANO', 'KM', 'HORIMETRO', 'GASTO', 'CONSUMO', 'VENCIDO', 'FROTA'], pergunta: 'O que você quer lançar do veículo ou da máquina?',
     opcoes: [
       { texto: 'Abastecimento', op: 'abastecer-posto' },
       { texto: 'Conserto ou manutenção', op: 'manutencao' },

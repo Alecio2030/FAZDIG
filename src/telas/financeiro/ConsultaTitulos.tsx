@@ -159,7 +159,7 @@ export default function ConsultaTitulos({ tipo = 'pagar' }: { tipo?: TipoTitulo 
               filtrarUnidade(
                 supabase
                   .from('baixas')
-                  .select('id, data, valor_pago, situacao, fazenda_id, banco:contas_bancarias ( nome ), lancamento:lancamentos ( id, numero, tipo, descricao, financiamento_id, pessoa:pessoas ( nome, tipos ) )'),
+                  .select('id, data, valor_pago, situacao, fazenda_id, banco:contas_bancarias ( nome ), lancamento:lancamentos ( id, numero, tipo, descricao, financiamento_id, financiamento:financiamentos!lancamentos_financiamento_id_fkey ( tipo ), pessoa:pessoas ( nome, tipos ) )'),
                 und,
               )
                 .in('situacao', ['confirmada', 'pendente'])

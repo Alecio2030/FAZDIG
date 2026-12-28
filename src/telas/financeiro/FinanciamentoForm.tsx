@@ -17,6 +17,7 @@ import Interruptor from '../../componentes/Interruptor';
 import SeletorLista, { type ItemLista } from '../../componentes/SeletorLista';
 import CampoSugestao from '../../componentes/CampoSugestao';
 import CampoBanco from '../../componentes/CampoBanco';
+import CampoPessoaBusca from '../../componentes/CampoPessoaBusca';
 import Busca from '../../componentes/Busca';
 import AbasCadastro, { type Aba } from '../../componentes/AbasCadastro';
 import { useSessao } from '../../contexto/SessaoContext';
@@ -32,6 +33,8 @@ import {
   ROTULO_FINALIDADE,
   ROTULO_SISTEMA,
   SISTEMAS,
+  MES_CHEIO,
+  anualDaMensal,
   gerarParcelas,
   r2,
   taxaDiaria,
@@ -41,6 +44,7 @@ import {
   type JurosTipo,
   type Periodicidade,
   type Sistema,
+  type TipoContrato,
 } from '../../lib/financiamentos';
 import { INDICES, OPCOES_ORDEM, ROTULO_INDICE } from '../../lib/indices';
 import AtualizacaoContrato from './AtualizacaoContrato';
@@ -67,17 +71,26 @@ function maisUsados(valores: (string | null | undefined)[]): string[] {
   return [...conta.values()].sort((a, b) => b.vezes - a.vezes).map((x) => x.texto);
 }
 
-/** Financeiro › Financiamentos: Cadastrar (contrato e tabela de parcelas) | Consultar (saldo devedor, parcelas e ajustes). */
+/** Financeiro › Financiamentos e empréstimos (V317: um ícone para cada): Cadastrar (contrato e tabela de parcelas) | Consultar (saldo devedor, parcelas e ajustes). */
 export default function FinanciamentoForm() {
   const { params } = useRoute<RouteProp<PilhaParams, 'FinanciamentoForm'>>();
   // V149: aberto pelo título do contas a pagar ("Ver o financiamento"): vai direto à ficha do contrato
   const [aba, setAba] = useState<Aba>(params?.abrirId ? 'consultar' : params?.aba ?? 'cadastrar');
   const [editarId, setEditarId] = useState<string | null>(null);
+  // V317: a mesma tela serve ao financiamento (banco) e ao empréstimo particular; vindo de um título, o tipo é o do contrato
+  const [tipo, setTipo] = useState<TipoContrato | null>(params?.tipo ?? (params?.abrirId ? null : 'financiamento'));
+  useEffect(() => {
+    if (tipo || !params?.abrirId) return;
+    supabase.from('financiamentos').select('tipo').eq('id', params.abrirId).maybeSingle().then(({ data }) => setTipo(data?.tipo === 'emprestimo' ? 'emprestimo' : 'financiamento'), () => setTipo('financiamento'));
+  }, [tipo, params?.abrirId]);
+  if (!tipo) return <Tela rolar={false}><ActivityIndicator size="large" color={cores.primaria} style={{ marginTop: 40 }} /></Tela>;
+  const emp = tipo === 'emprestimo';
   return (
     <Tela>
       <AbasCadastro aba={aba} aoMudar={setAba} />
       {aba === 'consultar' ? (
         <Consulta
+          emp={emp}
           abrirId={params?.abrirId}
           aoAlterar={(id) => {
             setEditarId(id);
@@ -85,7 +98,7 @@ export default function FinanciamentoForm() {
           }}
         />
       ) : (
-        <Cadastro editarId={editarId} aoSair={() => setEditarId(null)} />
+        <Cadastro emp={emp} editarId={editarId} aoSair={() => setEditarId(null)} />
       )}
     </Tela>
   );
@@ -94,7 +107,7 @@ export default function FinanciamentoForm() {
 // =====================================================================================================
 // CADASTRAR
 // =====================================================================================================
-function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () => void }) {
+function Cadastro({ emp, editarId, aoSair }: { emp: boolean; editarId: string | null; aoSair: () => void }) {
   const navegacao = useNavigation<NavPilha>();
   const { fazendaAtiva, fazendas } = useSessao();
   const fid = fazendaAtiva?.id;
@@ -103,6 +116,13 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
 
   const [id, setId] = useState<string | null>(null);
   const [numero, setNumero] = useState<number | null>(null);
+  const NOME = emp ? 'Empréstimo' : 'Financiamento';
+  const nome = NOME.toLowerCase();
+  const tipoC: TipoContrato = emp ? 'emprestimo' : 'financiamento';
+  // V317 (empréstimo): quem emprestou, taxa ao mês ou ao ano e, no pagamento único, de quanto em quanto tempo vencem os juros
+  const [credorId, setCredorId] = useState<string | null>(null);
+  const [taxaPor, setTaxaPor] = useState<string[]>(['mes']);
+  const [jurosVenc, setJurosVenc] = useState<string[]>(['final']);
   const [proximo, setProximo] = useState<number | null>(null);
   const [contrato, setContrato] = useState('');
   const [titular, setTitular] = useState('');
@@ -171,14 +191,14 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
   const [verTodas, setVerTodas] = useState(false);
 
   useLayoutEffect(() => {
-    navegacao.setOptions({ title: id ? `Financiamento nº ${numero}` : 'Financiamentos' });
-  }, [navegacao, id, numero]);
+    navegacao.setOptions({ title: id ? `${NOME} nº ${numero}` : `${NOME}s` });
+  }, [navegacao, id, numero, NOME]);
 
   const recarregarTopo = useCallback(async () => {
     if (!fid) return;
-    const { data: u } = await supabase.from('financiamentos').select('numero').order('numero', { ascending: false }).limit(1);
+    const { data: u } = await supabase.from('financiamentos').select('numero').eq('tipo', tipoC).order('numero', { ascending: false }).limit(1);
     setProximo(((u?.[0]?.numero as number) ?? 0) + 1);
-  }, [fid]);
+  }, [fid, tipoC]);
   useEffect(() => {
     recarregarTopo();
   }, [recarregarTopo]);
@@ -214,11 +234,15 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
   const jaPrincipal = antigo ? n(pagoPrincipal) ?? 0 : 0;
   const emAndamento = antigo; // ligada a chave, os juros da próxima parcela contam de um período antes dela
   const saldo = r2(vLiberado - jaPrincipal);
-  const taxaAnual = n(taxa) ?? 0;
   const tipoJ = jurosTipo[0] as JurosTipo;
+  const taxaAnual = emp && taxaPor[0] === 'mes' ? anualDaMensal(n(taxa) ?? 0, tipoJ) : n(taxa) ?? 0;
   const base = Number(baseDias[0]);
-  const sis = sistema[0] as Sistema;
-  const per = period[0] as Periodicidade;
+  const sisTela = sistema[0] as Sistema;
+  // principal no final com os juros vencendo antes (todo mês, todo ano...): é um SAC de 1 parcela com os juros pagos a cada período
+  const jurosAntes = emp && sisTela === 'unico' && jurosVenc[0] !== 'final';
+  const sis: Sistema = jurosAntes ? 'sac' : sisTela;
+  const per = (jurosAntes ? jurosVenc[0] : period[0]) as Periodicidade;
+  const qtdCalc = jurosAntes ? 1 : Number(qtd) || 0;
   const primeiroIso = dataValida(primeiro) ? paraBanco(primeiro) : null;
   const liberacaoIso = dataValida(liberacao) ? paraBanco(liberacao) : null;
   const contratoAntigo = !!inicioSistema && !!liberacaoIso && liberacaoIso < inicioSistema;
@@ -229,21 +253,21 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
   // contrato já em andamento: os juros da próxima parcela contam de um período antes dela
   const inicioIso = useMemo(() => {
     if (!primeiroIso || !liberacaoIso) return null;
-    if (!emAndamento) return liberacaoIso;
+    if (!emAndamento || jurosAntes) return liberacaoIso;
     return umPeriodoAntes(primeiroIso, per, diasPer); // pelo calendário (um ano antes, um mês antes...), como o banco conta
-  }, [primeiroIso, liberacaoIso, emAndamento, per, diasPer]);
+  }, [primeiroIso, liberacaoIso, emAndamento, per, diasPer, jurosAntes]);
   const fixaInformada = sis === 'price' ? n(parcelaFixa) ?? 0 : 0;
-  const modoCarencia = sis === 'sac' ? jurosCarencia[0] : sis === 'price' ? 'capitalizados' : 'pagos';
+  const modoCarencia = jurosAntes ? 'pagos' : sis === 'sac' ? jurosCarencia[0] : sis === 'price' ? 'capitalizados' : 'pagos';
   const cotaInformada = modoCarencia === 'fixos' ? n(carenciaCota) ?? 0 : 0;
   const dadosCalc = useMemo(
-    () => ({ saldo, sistema: sis, parcelas: Number(qtd) || 0, periodicidade: per, periodicidadeDias: diasPer, primeiro: primeiroIso ?? '', inicio: inicioIso ?? '', taxaAnual, jurosTipo: tipoJ, baseDias: base, jurosCarencia: jurosCarencia[0] as 'capitalizados' | 'pagos' | 'primeira' | 'fixos', carenciaCota: cotaInformada, parcelaFixa: fixaInformada, hoje: paraBanco(hojeBR()) ?? undefined }),
-    [saldo, sis, qtd, per, diasPer, primeiroIso, inicioIso, taxaAnual, tipoJ, base, jurosCarencia, fixaInformada, cotaInformada],
+    () => ({ saldo, sistema: sis, parcelas: qtdCalc, periodicidade: per, periodicidadeDias: diasPer, primeiro: primeiroIso ?? '', inicio: inicioIso ?? '', taxaAnual, jurosTipo: tipoJ, baseDias: emp && base === 360 ? MES_CHEIO : base, jurosCarencia: (jurosAntes ? 'pagos' : jurosCarencia[0]) as 'capitalizados' | 'pagos' | 'primeira' | 'fixos', carenciaCota: cotaInformada, parcelaFixa: fixaInformada, hoje: paraBanco(hojeBR()) ?? undefined }),
+    [emp, saldo, sis, qtdCalc, jurosAntes, per, diasPer, primeiroIso, inicioIso, taxaAnual, tipoJ, base, jurosCarencia, fixaInformada, cotaInformada],
   );
   // a parcela que o sistema calcularia sozinho, para comparar com a do contrato
   const parcelaDoSistema = useMemo(() => (sis === 'price' ? gerarParcelas({ ...dadosCalc, parcelaFixa: undefined }).find((x) => !x.soJuros)?.valor ?? null : null), [dadosCalc, sis]);
   const carencia = !!primeiroIso && !!inicioIso && temCarencia(dadosCalc);
-  // parcelas iguais: sem o valor da parcela do contrato não há tabela
-  const tabela = useMemo(() => (sis === 'price' && !(fixaInformada > 0) ? [] : gerarParcelas(dadosCalc)), [dadosCalc, sis, fixaInformada]);
+  // parcelas iguais: sem o valor da parcela do contrato não há tabela (no empréstimo particular o sistema calcula)
+  const tabela = useMemo(() => (sis === 'price' && !emp && !(fixaInformada > 0) ? [] : gerarParcelas(dadosCalc)), [dadosCalc, sis, fixaInformada, emp]);
   const soJurosCarencia = tabela.filter((p) => p.soJuros);
   const totJuros = r2(tabela.reduce((t, p) => t + p.juros, 0));
   const totGeral = r2(tabela.reduce((t, p) => t + p.valor, 0));
@@ -253,10 +277,10 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
   // ---- listas ----
   const carregarContas = useCallback(async () => {
     const d = await consulta<any[]>(supabase.from('contas_bancarias').select('id, nome, banco, agencia, conta, tipo, fazenda_id').eq('ativa', true).order('nome'));
-    const lista = d.filter((c) => c.tipo !== 'caixa');
+    const lista = emp ? d : d.filter((c) => c.tipo !== 'caixa'); // empréstimo particular pode entrar em dinheiro, no caixa
     setContas(lista);
     return lista;
-  }, []);
+  }, [emp]);
   // recarrega ao voltar para a tela (ex.: depois de cadastrar a conta em Bancos e caixa): a conta digitada já é achada
   const contaDigitada = useRef({ ag: '', num: '' });
   contaDigitada.current = { ag: contaAg, num: contaNum };
@@ -316,12 +340,12 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
     async (texto: string): Promise<any[]> => {
       const c = texto.trim();
       if (c.length < 2) return [];
-      let q = supabase.from('financiamentos').select('id, numero, contrato, titular, credor:pessoas ( nome ), fazenda:fazendas ( nome )').ilike('contrato', c.replace(/[\\%_]/g, '\\$&')).limit(5);
+      let q = supabase.from('financiamentos').select('id, numero, contrato, titular, credor:pessoas ( nome ), fazenda:fazendas ( nome )').ilike('contrato', c.replace(/[\\%_]/g, '\\$&')).eq('tipo', tipoC).limit(5);
       if (id) q = q.neq('id', id);
       const { data } = await q;
       return data ?? [];
     },
-    [id],
+    [id, tipoC],
   );
   useEffect(() => {
     setConfirmarRepetido(null);
@@ -344,9 +368,9 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
     return maisUsados([...(fs ?? []).map((x: any) => x.titular), ...(pr ?? []).map((x: any) => x.nome)]);
   }, []);
   const sugerirObjeto = useCallback(async () => {
-    const { data } = await supabase.from('financiamentos').select('objeto');
+    const { data } = await supabase.from('financiamentos').select('objeto').eq('tipo', tipoC);
     return maisUsados((data ?? []).map((x: any) => x.objeto));
-  }, []);
+  }, [tipoC]);
   const carregarCentros = useCallback(async (): Promise<ItemLista[]> => {
     const d = await centrosAtivos('id, codigo, nome, fazenda_id');
     return d.filter((c) => centroDaUnidade(c, fazDespesa || null)).map((c) => ({ id: c.id, titulo: `${c.codigo ?? ''} ${c.nome}`.trim() }));
@@ -366,7 +390,8 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
         setFazDespesa(f.fazenda_id ?? '');
         setContrato(f.contrato ?? '');
         setTitular(f.titular ?? '');
-        {
+        setCredorId(f.credor_id ?? null);
+        if (!emp) {
           // banco e agência: vêm do cadastro do banco; contrato antigo só tinha a agência escrita no contrato
           const { data: pb } = f.credor_id ? await supabase.from('pessoas').select('nome, banco_numero, agencia, agencia_local').eq('id', f.credor_id).maybeSingle() : { data: null as any };
           const escrita = String(f.agencia ?? '').trim();
@@ -397,14 +422,19 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
           setContaNum(cb?.conta ?? '');
           setContaBanco(cb?.banco ?? '');
         }
-        setTaxa(numeroParaCampo(f.taxa_anual));
+        setTaxaPor(['mes']);
+        setTaxa(numeroParaCampo(emp ? Math.round(taxaMensal(Number(f.taxa_anual), f.juros_tipo) * 1e6) / 1e6 : f.taxa_anual));
         setJurosTipo([f.juros_tipo]);
         setBaseDias([String(f.base_dias)]);
         setIndexador(f.indexador ?? '');
         setIndiceCod([f.indexador_codigo ?? (String(f.indexador ?? '').trim() ? 'outro' : 'nenhum')]);
         setIndicePerc(numeroParaCampo(f.indexador_perc ?? 100) || '100');
         setCmOrdem([f.cm_ordem ?? 'corrigido']);
-        setSistema([f.sistema]);
+        {
+          const antes = emp && f.sistema === 'sac' && Number(f.parcelas_qtd) === 1 && f.juros_carencia === 'pagos' && f.periodicidade !== 'dias';
+          setSistema([antes ? 'unico' : f.sistema]);
+          setJurosVenc([antes ? f.periodicidade : 'final']);
+        }
         setQtd(String(f.parcelas_qtd));
         setPeriod([f.periodicidade]);
         setPeriodDias(String(f.periodicidade_dias));
@@ -434,6 +464,9 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
     setContrato('');
     setTitular('');
     setBanco(BANCO_VAZIO);
+    setCredorId(null);
+    setTaxaPor(['mes']);
+    setJurosVenc(['final']);
     setRepetidos([]);
     setConfirmarRepetido(null);
     setFinalidade(['custeio']);
@@ -479,19 +512,19 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
     setErro(null);
     setAviso(null);
     const e: Record<string, string> = {};
-    if (!banco.nome.trim()) e.credor = 'Informe o nome do banco (ou de quem financiou).';
-    if (!liberacaoIso) e.liberacao = 'Informe a data da liberação.';
-    if (vLiberado <= 0) e.valor = 'Informe o valor liberado.';
-    if (!taxa.trim() || n(taxa) == null || taxaAnual < 0) e.taxa = 'Informe os juros anuais (0 se não houver).';
-    if (!primeiroIso) e.primeiro = sis === 'unico' ? 'Informe o vencimento.' : 'Informe o vencimento da primeira parcela.';
-    else if (liberacaoIso && primeiroIso <= liberacaoIso) e.primeiro = 'O vencimento precisa ser depois da liberação.';
-    if (sis !== 'unico' && !(Number(qtd) >= 1)) e.qtd = 'Informe a quantidade de parcelas.';
+    if (emp ? !credorId : !banco.nome.trim()) e.credor = emp ? 'Informe o credor (quem emprestou).' : 'Informe o nome do banco (ou de quem financiou).';
+    if (!liberacaoIso) e.liberacao = emp ? 'Informe a data do empréstimo.' : 'Informe a data da liberação.';
+    if (vLiberado <= 0) e.valor = emp ? 'Informe o valor do empréstimo.' : 'Informe o valor liberado.';
+    if (!taxa.trim() || n(taxa) == null || taxaAnual < 0) e.taxa = emp ? 'Informe a taxa de juros (0 se não houver).' : 'Informe os juros anuais (0 se não houver).';
+    if (!primeiroIso) e.primeiro = sisTela === 'unico' ? 'Informe o vencimento.' : 'Informe o vencimento da primeira parcela.';
+    else if (liberacaoIso && primeiroIso <= liberacaoIso) e.primeiro = `O vencimento precisa ser depois ${emp ? 'da data do empréstimo' : 'da liberação'}.`;
+    if (sisTela !== 'unico' && !(Number(qtd) >= 1)) e.qtd = 'Informe a quantidade de parcelas.';
     if (per === 'dias' && !(Number(periodDias) >= 1)) e.period = 'Informe de quantos em quantos dias vence.';
     if (antigo && jaPrincipal >= vLiberado && vLiberado > 0) e.pago = 'O principal já pago não pode ser igual ou maior que o valor liberado.';
-    if (lancarEf && !bancoId && !contaNum.trim()) e.banco = 'Informe a conta em que o dinheiro entrou (toque numa da relação ou digite).';
+    if (lancarEf && !bancoId && !contaNum.trim()) e.banco = emp ? 'Informe a conta ou o caixa em que o dinheiro entrou.' : 'Informe a conta em que o dinheiro entrou (toque numa da relação ou digite).';
     if (indiceCod[0] !== 'nenhum' && !((n(indicePerc) ?? 0) > 0)) e.indice = 'Informe o percentual do indexador (100 = o índice cheio).';
     if (modoCarencia === 'fixos' && !(cotaInformada > 0)) e.cota = 'Informe o valor dos juros da carência de cada parcela, como está na tabela do banco.';
-    if (sis === 'price' && !(fixaInformada > 0)) e.fixa = 'Informe o valor da parcela do contrato.';
+    if (sis === 'price' && !emp && !(fixaInformada > 0)) e.fixa = 'Informe o valor da parcela do contrato.';
     else if (fixaInformada > 0 && fixaInformada * (Number(qtd) || 1) < saldo) e.fixa = 'Com esse valor de parcela não se paga nem o principal. Confira o valor e a quantidade de parcelas.';
     if (!Object.keys(e).length && !tabela.length) e.tabela = 'Não foi possível calcular as parcelas: confira valor, datas e quantidade.';
     setErros(e);
@@ -517,19 +550,19 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
       const iguais = await buscarRepetidos(contrato).catch(() => [] as any[]);
       if (iguais.length) {
         setRepetidos(iguais);
-        return setConfirmarRepetido(`Já existe contrato com o nº ${contrato.trim()}: financiamento ${textoRepetidos(iguais)}. Se for outro contrato (de outro banco, por exemplo), confirme abaixo.`);
+        return setConfirmarRepetido(`Já existe contrato com o nº ${contrato.trim()}: ${nome} ${textoRepetidos(iguais)}. Se for outro contrato${emp ? '' : ' (de outro banco, por exemplo)'}, confirme abaixo.`);
       }
     }
     setConfirmarRepetido(null);
 
     // banco + agência: usa o cadastrado ou cadastra agora (Pessoas › Banco)
     setSalvando(true);
-    let credorId: string;
+    let idCredor = credorId ?? '';
     let bancoNovo = false;
-    try {
+    if (!emp) try {
       const lista = await carregarBancos().catch(() => bancos);
       const rb = await resolverBanco(lista, banco);
-      credorId = rb.id;
+      idCredor = rb.id;
       bancoNovo = rb.novo;
     } catch (ex) {
       setSalvando(false);
@@ -538,15 +571,16 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
 
     const p = {
       id,
+      tipo: tipoC,
       fazenda_id: fazDespesa || null,
       contrato,
       titular,
-      credor_id: credorId,
-      agencia: [banco.agencia.trim(), banco.local.trim()].filter(Boolean).join(' '),
-      finalidade: finalidade[0],
+      credor_id: idCredor,
+      agencia: emp ? '' : [banco.agencia.trim(), banco.local.trim()].filter(Boolean).join(' '),
+      finalidade: emp ? 'outro' : finalidade[0],
       objeto,
       sistema: sis,
-      parcelas_qtd: sis === 'unico' ? 1 : Number(qtd),
+      parcelas_qtd: sis === 'unico' || jurosAntes ? 1 : Number(qtd),
       periodicidade: per,
       periodicidade_dias: diasPer,
       primeiro_vencimento: primeiroIso,
@@ -579,9 +613,9 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
     const res = r as { numero: number; parcelas: number };
-    const partes = [`Financiamento nº ${res.numero} gravado: ${res.parcelas} ${res.parcelas === 1 ? 'parcela lançada' : 'parcelas lançadas'} no contas a pagar.`];
+    const partes = [`${NOME} nº ${res.numero} gravado: ${res.parcelas} ${res.parcelas === 1 ? 'parcela lançada' : 'parcelas lançadas'} no contas a pagar.`];
     if (bancoNovo) partes.push(`${rotuloBanco({ nome: banco.nome.trim(), agencia: banco.agencia.trim(), agencia_local: banco.local.trim() })} foi cadastrado em Pessoas › Banco.`);
-    if (lancarEf) partes.push(liberacaoIso! <= paraBanco(hojeBR())! ? `${formatarMoeda(vLiberado)} entraram na conta bancária.` : 'A liberação ficou em Contas a receber, para dar baixa quando o dinheiro entrar.');
+    if (lancarEf) partes.push(liberacaoIso! <= paraBanco(hojeBR())! ? `${formatarMoeda(vLiberado)} entraram ${emp ? `em ${contaEscolhida?.nome ?? 'caixa ou banco'}` : 'na conta bancária'}.` : `${emp ? 'A entrada' : 'A liberação'} ficou em Contas a receber, para dar baixa quando o dinheiro entrar.`);
     if (contratoAntigo) partes.push('Contrato anterior ao início do sistema: entrou como saldo de abertura, com a contrapartida no Patrimônio Líquido.');
     if (lancarEf && encargosTotal > 0) partes.push(encargos[0] === 'descontados' ? `IOF e despesas (${formatarMoeda(encargosTotal)}) já saíram da conta.` : `IOF e despesas (${formatarMoeda(encargosTotal)}) ficaram em Contas a pagar.`);
     setAviso(partes.join(' '));
@@ -602,15 +636,15 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
 
       <View style={estilos.linha}>
         <View style={estilos.numero}>
-          <Text style={estilos.numeroRotulo}>Financiamento nº</Text>
+          <Text style={estilos.numeroRotulo}>{NOME} nº</Text>
           <Text style={estilos.numeroValor}>{id ? numero : proximo ?? '…'}</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Campo rotulo="Nº do contrato (do banco)" value={contrato} onChangeText={setContrato} autoCapitalize="characters" />
+          <Campo rotulo={emp ? 'Nº do contrato ou da promissória (opcional)' : 'Nº do contrato (do banco)'} value={contrato} onChangeText={setContrato} autoCapitalize="characters" />
         </View>
       </View>
       <Escolha
-        rotulo="Fazenda da despesa (juros, IOF e despesas)"
+        rotulo={emp ? 'Fazenda que paga os juros' : 'Fazenda da despesa (juros, IOF e despesas)'}
         opcoes={[...fazendas.map((x) => ({ valor: x.id, rotulo: x.nome })), { valor: '', rotulo: 'A informar depois' }]}
         valor={[fazDespesa]}
         aoMudar={(v) => {
@@ -618,10 +652,10 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
           setFazDespesa(v[0]);
         }}
       />
-      <Text style={estilos.nota}>O financiamento (a dívida, as parcelas e o banco) é do Grupo. A fazenda escolhida aqui recebe a despesa: os juros, a variação monetária, o IOF e as despesas de contratação.</Text>
-      {repetidos.length > 0 && <Text style={estilos.erro}>Atenção: já existe contrato com este nº: financiamento {textoRepetidos(repetidos)}. Ao gravar, o sistema pede para confirmar.</Text>}
+      <Text style={estilos.nota}>{emp ? 'O empréstimo (a dívida e as parcelas) é do Grupo. A fazenda escolhida aqui recebe a despesa dos juros e da correção monetária.' : 'O financiamento (a dívida, as parcelas e o banco) é do Grupo. A fazenda escolhida aqui recebe a despesa: os juros, a variação monetária, o IOF e as despesas de contratação.'}</Text>
+      {repetidos.length > 0 && <Text style={estilos.erro}>Atenção: já existe contrato com este nº: {nome} {textoRepetidos(repetidos)}. Ao gravar, o sistema pede para confirmar.</Text>}
       <CampoSugestao
-        rotulo="Titular do contrato (opcional)"
+        rotulo={emp ? 'Em nome de quem está a dívida (opcional)' : 'Titular do contrato (opcional)'}
         valor={titular}
         aoMudar={setTitular}
         carregar={sugerirTitular}
@@ -629,29 +663,35 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
         versao={versaoSug}
         autoCapitalize="words"
         placeholder="Em branco = o produtor"
-        ajuda="Preencha quando o contrato está no nome de outra pessoa (filho, cônjuge, sócio...). Digitando 2 letras, aparecem os nomes já usados."
+        ajuda="Preencha quando a dívida está no nome de outra pessoa (filho, cônjuge, sócio...). Digitando 2 letras, aparecem os nomes já usados."
       />
       {id && (
         <Text style={estilos.link} onPress={limpar}>
-          Sair deste financiamento e cadastrar um novo
+          Sair deste {nome} e cadastrar um novo
         </Text>
       )}
 
-      <CampoBanco valor={banco} aoMudar={setBanco} cadastrados={bancos} erro={erros.credor} />
-      <Escolha rotulo="Finalidade" opcoes={FINALIDADES} valor={finalidade} aoMudar={setFinalidade} />
-      <CampoSugestao rotulo="Objeto financiado" valor={objeto} aoMudar={setObjeto} carregar={sugerirObjeto} minimo={2} versao={versaoSug} placeholder="Ex.: Custeio da safra 2026/27, trator, secador" />
+      {emp ? (
+        <CampoPessoaBusca rotulo="Credor (quem emprestou) *" valorId={credorId} aoMudar={setCredorId} tipoNovo="fornecedor" erro={erros.credor} />
+      ) : (
+        <>
+          <CampoBanco valor={banco} aoMudar={setBanco} cadastrados={bancos} erro={erros.credor} />
+          <Escolha rotulo="Finalidade" opcoes={FINALIDADES} valor={finalidade} aoMudar={setFinalidade} />
+        </>
+      )}
+      <CampoSugestao rotulo={emp ? 'Para que é o empréstimo' : 'Objeto financiado'} valor={objeto} aoMudar={setObjeto} carregar={sugerirObjeto} minimo={2} versao={versaoSug} placeholder={emp ? 'Ex.: compra de gado, capital de giro, reforma' : 'Ex.: Custeio da safra 2026/27, trator, secador'} />
 
       {/* ---------- liberação ---------- */}
-      <Secao titulo="Liberação" />
+      <Secao titulo={emp ? 'Valor' : 'Liberação'} />
       <View style={estilos.linha}>
         <View style={{ flex: 1 }}>
-          <CampoData rotulo="Data da liberação *" valor={liberacao} aoMudar={setLiberacao} erro={erros.liberacao} />
+          <CampoData rotulo={emp ? 'Data do empréstimo *' : 'Data da liberação *'} valor={liberacao} aoMudar={setLiberacao} erro={erros.liberacao} />
         </View>
         <View style={{ flex: 1 }}>
-          <CampoMoeda rotulo="Valor liberado (R$) *" valor={valor} aoMudar={mudarValor} erro={erros.valor} />
+          <CampoMoeda rotulo={emp ? 'Valor do empréstimo *' : 'Valor liberado (R$) *'} valor={valor} aoMudar={mudarValor} erro={erros.valor} />
         </View>
       </View>
-      <View style={estilos.linha}>
+      {!emp && <View style={estilos.linha}>
         <View style={{ width: 90 }}>
           <Campo rotulo="IOF (%)" value={iofPerc} onChangeText={mudarIofPerc} keyboardType="decimal-pad" />
         </View>
@@ -661,8 +701,8 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
         <View style={{ flex: 1 }}>
           <CampoMoeda rotulo="Despesas de contratação" valor={despesas} aoMudar={setDespesas} />
         </View>
-      </View>
-      <Text style={estilos.nota}>IOF: informe o percentual ou o valor; o outro é calculado sobre o valor liberado.</Text>
+      </View>}
+      {!emp && <Text style={estilos.nota}>IOF: informe o percentual ou o valor; o outro é calculado sobre o valor liberado.</Text>}
       {encargosTotal > 0 && (
         <>
           <Escolha
@@ -680,11 +720,21 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
         </>
       )}
       {contratoAntigo ? (
-        <Aviso tipo="info" texto={`Contrato liberado antes do início do sistema (${doBanco(inicioSistema)}): entra como saldo de abertura. A dívida fica com a contrapartida no Patrimônio Líquido e a liberação não passa pelo banco. As parcelas vão para o Contas a pagar normalmente.`} />
+        <Aviso tipo="info" texto={`Contrato de antes do início do sistema (${doBanco(inicioSistema)}): entra como saldo de abertura. A dívida fica com a contrapartida no Patrimônio Líquido e a entrada do dinheiro não passa pelo banco. As parcelas vão para o Contas a pagar normalmente.`} />
       ) : (
-        <Interruptor rotulo="Lançar a liberação no banco" descricao="Desligue para contrato antigo, cujo dinheiro entrou antes de você começar a usar o sistema." valor={lancar} aoMudar={setLancar} />
+        <Interruptor rotulo={emp ? 'Lançar a entrada do dinheiro no caixa ou banco' : 'Lançar a liberação no banco'} descricao="Desligue para contrato antigo, cujo dinheiro entrou antes de você começar a usar o sistema." valor={lancar} aoMudar={setLancar} />
       )}
-      {lancarEf && (
+      {lancarEf && emp && (
+        <SeletorLista
+          rotulo="Entrou em qual conta / caixa *"
+          valorId={bancoId}
+          aoMudar={setBancoId}
+          carregar={async () => (await carregarContas()).map((c) => ({ id: c.id, titulo: c.nome, detalhe: [c.tipo === 'caixa' ? 'Caixa (dinheiro)' : c.banco, c.agencia ? `ag. ${c.agencia}` : null, c.conta ? `conta ${c.conta}` : null].filter(Boolean).join(' · ') || null }))}
+          erro={erros.banco}
+          vazio="Nenhuma conta. Cadastre em Financeiro › Bancos e caixa."
+        />
+      )}
+      {lancarEf && !emp && (
         <>
           <Text style={estilos.numeroRotulo}>Conta em que o dinheiro entrou *</Text>
           <Campo rotulo="Banco" value={contaBanco} onChangeText={(t) => { setContaBanco(t); setBancoId(null); }} autoCapitalize="words" autoCorrect={false} placeholder={banco.nome.trim() || 'Ex.: Cresol'} />
@@ -722,11 +772,16 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
 
       {/* ---------- juros ---------- */}
       <Secao titulo="Juros" />
-      <Escolha rotulo="Sistema de cálculo dos juros e das parcelas" opcoes={SISTEMAS.map((s) => ({ valor: s.valor, rotulo: s.rotulo }))} valor={sistema} aoMudar={setSistema} />
-      <Text style={estilos.nota}>{SISTEMAS.find((s) => s.valor === sis)?.explica}</Text>
+      <Escolha rotulo="Sistema de cálculo dos juros e das parcelas" opcoes={SISTEMAS.map((s) => ({ valor: s.valor, rotulo: emp ? s.rotulo.replace(/^SP?A?C · /, '') : s.rotulo }))} valor={sistema} aoMudar={setSistema} />
+      <Text style={estilos.nota}>{jurosAntes ? 'O principal é pago de uma vez no vencimento; os juros vencem antes, a cada período.' : SISTEMAS.find((s) => s.valor === sisTela)?.explica.replace(emp ? /^S[^:]*?\((tabela Price)\): |^SAC, [^:]*: /i : /^$/, '')}</Text>
+      {emp && sisTela === 'unico' && (
+        <Escolha rotulo="Vencimento dos juros" opcoes={[{ valor: 'final', rotulo: 'No final, com o principal' }, ...PERIODICIDADES.filter((x) => x.valor !== 'dias').map((x) => ({ valor: x.valor, rotulo: x.valor === 'mensal' ? 'Todo mês' : x.valor === 'anual' ? 'Todo ano' : x.rotulo }))]} valor={jurosVenc} aoMudar={setJurosVenc} />
+      )}
+      {emp && sisTela !== 'unico' && <Text style={estilos.nota}>Vencimento dos juros: junto com cada parcela.</Text>}
+      {emp && <Escolha rotulo="Taxa informada" opcoes={[{ valor: 'mes', rotulo: 'Ao mês' }, { valor: 'ano', rotulo: 'Ao ano' }]} valor={taxaPor} aoMudar={setTaxaPor} />}
       <View style={estilos.linha}>
         <View style={{ width: 130 }}>
-          <Campo rotulo="Juros anuais (%) *" value={taxa} onChangeText={setTaxa} keyboardType="decimal-pad" erro={erros.taxa} />
+          <Campo rotulo={emp ? (taxaPor[0] === 'mes' ? 'Juros ao mês (%) *' : 'Juros ao ano (%) *') : 'Juros anuais (%) *'} value={taxa} onChangeText={setTaxa} keyboardType="decimal-pad" erro={erros.taxa} />
         </View>
         <View style={{ flex: 1 }}>
           <Escolha
@@ -741,17 +796,17 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
         </View>
       </View>
       <Escolha
-        rotulo="Base de dias do ano (juros diários)"
+        rotulo={emp ? 'Contagem dos juros' : 'Base de dias do ano (juros diários)'}
         opcoes={[
-          { valor: '360', rotulo: '360 dias' },
-          { valor: '365', rotulo: 'Ano civil (365/366)' },
+          { valor: '360', rotulo: emp ? 'Mês cheio (30 dias)' : '360 dias' },
+          { valor: '365', rotulo: emp ? 'Dias corridos (365/366)' : 'Ano civil (365/366)' },
         ]}
         valor={baseDias}
         aoMudar={setBaseDias}
       />
       {taxaAnual > 0 && (
         <Text style={estilos.calculo}>
-          Juros mensais: {formatarNumero(taxaMensal(taxaAnual, tipoJ), 4)}% · Juros diários: {formatarNumero(taxaDiaria(taxaAnual, tipoJ, base), 6)}%
+          {emp ? `Juros anuais: ${formatarNumero(taxaAnual, 4)}% · ` : ''}Juros mensais: {formatarNumero(taxaMensal(taxaAnual, tipoJ), 4)}% · Juros diários: {formatarNumero(taxaDiaria(taxaAnual, tipoJ, base), 6)}%
         </Text>
       )}
       <Escolha
@@ -775,14 +830,14 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
           <Text style={estilos.nota}>100 = o índice cheio (ex.: 100% do CDI); 120 = 120% do índice.</Text>
           <Escolha rotulo="Correção e juros" opcoes={OPCOES_ORDEM} valor={cmOrdem} aoMudar={setCmOrdem} />
           <Text style={estilos.nota}>
-            {cmOrdem[0] === 'corrigido' ? 'Primeiro corrige o saldo; os juros são calculados sobre o saldo já corrigido (o usual nos bancos).' : 'Correção e juros calculados, cada um, sobre o saldo original.'} Vale para o botão "Atualizar o contrato até uma data", na consulta{indiceCod[0] === 'outro' ? '' : `, que busca o ${ROTULO_INDICE[indiceCod[0]]} no Banco Central`}. A variação monetária cobrada pelo banco em cada parcela continua sendo informada na parcela.
+            {cmOrdem[0] === 'corrigido' ? 'Primeiro corrige o saldo; os juros são calculados sobre o saldo já corrigido (o usual).' : 'Correção e juros calculados, cada um, sobre o saldo original.'} Vale para o botão "Atualizar o contrato até uma data", na consulta{indiceCod[0] === 'outro' ? '' : `, que busca o ${ROTULO_INDICE[indiceCod[0]]} no Banco Central`}. A correção cobrada {emp ? 'pelo credor' : 'pelo banco'} em cada parcela é informada na parcela, depois de gravar.
           </Text>
         </>
       )}
 
       {/* ---------- parcelas ---------- */}
       <Secao titulo="Parcelas" />
-      <Interruptor rotulo="Contrato já em andamento" descricao="Para financiamento que já tinha parcelas pagas antes de entrar no sistema." valor={antigo} aoMudar={setAntigo} />
+      <Interruptor rotulo="Contrato já em andamento" descricao="Para contrato que já tinha parcelas pagas antes de entrar no sistema." valor={antigo} aoMudar={setAntigo} />
       {antigo && (
         <>
           <View style={estilos.linha}>
@@ -797,7 +852,7 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
           <Text style={estilos.nota}>As parcelas são calculadas sobre o que falta do principal ({formatarMoeda(Math.max(0, saldo))}). Informe abaixo só as parcelas que faltam e o vencimento da próxima a pagar (não o da primeira do contrato).</Text>
         </>
       )}
-      {sis !== 'unico' && (
+      {sisTela !== 'unico' && (
         <>
           <Escolha rotulo="Periodicidade" opcoes={PERIODICIDADES.map((p) => ({ valor: p.valor, rotulo: p.rotulo }))} valor={period} aoMudar={setPeriod} erro={erros.period} />
           <View style={estilos.linha}>
@@ -812,18 +867,21 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
           </View>
         </>
       )}
-      <CampoData rotulo={sis === 'unico' ? 'Vencimento *' : antigo ? 'Vencimento da próxima parcela a pagar *' : 'Vencimento da primeira parcela *'} valor={primeiro} aoMudar={setPrimeiro} erro={erros.primeiro} />
+      <CampoData rotulo={sisTela === 'unico' ? 'Vencimento *' : antigo ? 'Vencimento da próxima parcela a pagar *' : 'Vencimento da primeira parcela *'} valor={primeiro} aoMudar={setPrimeiro} erro={erros.primeiro} />
       {antigo && primeiroIso && primeiroIso < paraBanco(hojeBR())! && <Text style={estilos.erro}>Essa data já passou. Em contrato em andamento, informe o vencimento da próxima parcela a pagar, e não o da primeira parcela do contrato.</Text>}
       {sis === 'price' && (
         <CampoMoeda
-          rotulo="Valor da parcela do contrato *"
+          rotulo={emp ? 'Valor da parcela combinado (opcional)' : 'Valor da parcela do contrato *'}
           valor={parcelaFixa}
           aoMudar={setParcelaFixa}
           erro={erros.fixa}
-          ajuda={`Obrigatório. Copie do contrato o valor fixo da parcela: o sistema usa esse valor e calcula quanto é principal e quanto é juros em cada uma.${parcelaDoSistema != null && !(fixaInformada > 0) ? ` Pelo cálculo do sistema ficaria perto de ${formatarMoeda(parcelaDoSistema)}.` : ''}`}
+          ajuda={emp ? `Em branco, o sistema calcula${parcelaDoSistema != null ? `: ${formatarMoeda(parcelaDoSistema)}` : ''}. Se combinaram um valor fixo, informe aqui.` : `Obrigatório. Copie do contrato o valor fixo da parcela: o sistema usa esse valor e calcula quanto é principal e quanto é juros em cada uma.${parcelaDoSistema != null && !(fixaInformada > 0) ? ` Pelo cálculo do sistema ficaria perto de ${formatarMoeda(parcelaDoSistema)}.` : ''}`}
         />
       )}
-      {(carencia || antigo) && sis === 'sac' && (
+      {jurosAntes && tabela.length > 0 && (
+        <Text style={estilos.nota}>{soJurosCarencia.length ? `Só de juros: ${soJurosCarencia.length} ${soJurosCarencia.length === 1 ? 'pagamento' : 'pagamentos'} antes do vencimento final. ` : ''}Juros que já venceram antes de hoje não entram: o sistema considera que foram pagos.</Text>
+      )}
+      {(carencia || antigo) && sisTela === 'sac' && (
         <>
           <Escolha
             rotulo="Juros do tempo de carência"
@@ -831,7 +889,7 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
               { valor: 'pagos', rotulo: 'Pagos a cada período' },
               { valor: 'primeira', rotulo: 'Pagos na 1ª parcela' },
               { valor: 'capitalizados', rotulo: 'Somam ao saldo' },
-              { valor: 'fixos', rotulo: 'Divididos nas parcelas' },
+              ...(emp ? [] : [{ valor: 'fixos', rotulo: 'Divididos nas parcelas' }]),
             ]}
             valor={jurosCarencia}
             aoMudar={setJurosCarencia}
@@ -862,7 +920,7 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
       {/* ---------- tabela calculada ---------- */}
       {tabela.length > 0 && (
         <View style={estilos.tabela}>
-          <Text style={estilos.tabelaTitulo}>Tabela calculada: confira com a do banco</Text>
+          <Text style={estilos.tabelaTitulo}>{emp ? 'Tabela calculada: confira com o combinado' : 'Tabela calculada: confira com a do banco'}</Text>
           {sis === 'price' && !tabela.some((p) => p.soJuros) && <Text style={estilos.calculo}>Valor das parcelas fixas: {formatarMoeda(tabela[tabela.length - 1].valor)}{fixaInformada > 0 ? ' (informado do contrato)' : ''}</Text>}
           {fixaInformada > 0 && parcelaDoSistema != null && Math.abs(parcelaDoSistema - fixaInformada) > 0.005 && (
             <Text style={estilos.nota}>
@@ -915,7 +973,7 @@ function Cadastro({ editarId, aoSair }: { editarId: string | null; aoSair: () =>
           <Botao titulo="É outro contrato: gravar mesmo assim" tipo="secundario" onPress={() => salvar(true)} carregando={salvando} />
         </>
       )}
-      <Botao titulo={id ? 'Salvar financiamento' : 'Gravar financiamento'} onPress={() => salvar()} carregando={salvando} />
+      <Botao titulo={`${id ? 'Salvar' : 'Gravar'} ${nome}`} onPress={() => salvar()} carregando={salvando} />
     </>
   );
 }
@@ -940,9 +998,11 @@ function resumoDe(f: any) {
   return { ps, pagas, abertas, pagoPrincipal, pagoJuros, pagoVm, saldo, curto, longo: r2(saldo - curto), proxima };
 }
 
-function Consulta({ aoAlterar, abrirId }: { aoAlterar: (id: string) => void; abrirId?: string }) {
+function Consulta({ emp, aoAlterar, abrirId }: { emp: boolean; aoAlterar: (id: string) => void; abrirId?: string }) {
   const { fazendaAtiva, fazendas } = useSessao();
   const fid = fazendaAtiva?.id;
+  const nome = emp ? 'empréstimo' : 'financiamento';
+  const semCredor = emp ? 'Credor não informado' : 'Banco não informado';
   const [lista, setLista] = useState<any[] | null>(null);
   const [verId, setVerId] = useState<string | null>(abrirId ?? null);
   const [erro, setErro] = useState<string | null>(null);
@@ -957,11 +1017,12 @@ function Consulta({ aoAlterar, abrirId }: { aoAlterar: (id: string) => void; abr
       supabase
         .from('financiamentos')
         .select('id, fazenda_id, numero, contrato, titular, objeto, finalidade, agencia, valor_liberado, pago_principal, pago_juros, pago_vm, credor_id, credor:pessoas ( nome, agencia, agencia_local ), parcelas:financiamento_parcelas ( numero, vencimento, principal, juros, vm, titulo:lancamentos ( numero, situacao, valor, valor_pago, data_vencimento ) )')
+        .eq('tipo', emp ? 'emprestimo' : 'financiamento')
         .order('numero', { ascending: false }),
     )
       .then(setLista)
       .catch((e) => setErro(traduzirErro(e)));
-  }, [fid]);
+  }, [fid, emp]);
   useFocusEffect(carregar);
 
   if (verId) {
@@ -978,13 +1039,13 @@ function Consulta({ aoAlterar, abrirId }: { aoAlterar: (id: string) => void; abr
   }
   if (erro) return <Aviso tipo="erro" texto={erro} />;
   if (lista === null) return <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />;
-  if (!lista.length) return <Text style={estilos.vazio}>Nenhum financiamento cadastrado no Grupo.</Text>;
+  if (!lista.length) return <Text style={estilos.vazio}>Nenhum {nome} cadastrado no Grupo.</Text>;
 
   const res = lista.map((f) => ({ f, r: resumoDe(f) }));
   const todosAtivos = res.filter((x) => x.r.saldo > 0.005);
   const cartao = (
     <View style={estilos.cartao}>
-      <Text style={estilos.rotuloCartao}>Saldo devedor (principal) dos financiamentos do Grupo</Text>
+      <Text style={estilos.rotuloCartao}>Saldo devedor (principal) dos {nome}s do Grupo</Text>
       <Text style={estilos.totalCartao}>{formatarMoeda(todosAtivos.reduce((t, x) => t + x.r.saldo, 0))}</Text>
       <Text style={estilos.nota}>
         Vence em até 12 meses: {formatarMoeda(todosAtivos.reduce((t, x) => t + x.r.curto, 0))} · Depois: {formatarMoeda(todosAtivos.reduce((t, x) => t + x.r.longo, 0))}
@@ -1020,7 +1081,7 @@ function Consulta({ aoAlterar, abrirId }: { aoAlterar: (id: string) => void; abr
         return { f, p, total: r.ps.length, vencimento: (t?.data_vencimento ?? p.vencimento) as string, valor, pago, falta: r2(valor - pago), tituloNumero: t?.numero as number | undefined };
       }),
     );
-    const credores = [...new Map<string, { id: string; nome: string; ag: string }>(titulos.map((x): [string, { id: string; nome: string; ag: string }] => [x.f.credor_id ?? '', { id: (x.f.credor_id ?? '') as string, nome: (um(x.f.credor)?.nome ?? 'Banco não informado') as string, ag: [um(x.f.credor)?.agencia, um(x.f.credor)?.agencia_local].filter(Boolean).join(' ') }])).values()]
+    const credores = [...new Map<string, { id: string; nome: string; ag: string }>(titulos.map((x): [string, { id: string; nome: string; ag: string }] => [x.f.credor_id ?? '', { id: (x.f.credor_id ?? '') as string, nome: (um(x.f.credor)?.nome ?? semCredor) as string, ag: [um(x.f.credor)?.agencia, um(x.f.credor)?.agencia_local].filter(Boolean).join(' ') }])).values()]
       .map((c) => ({ ...c, total: r2(titulos.filter((x) => (x.f.credor_id ?? '') === c.id).reduce((t, x) => t + x.falta, 0)), qtd: titulos.filter((x) => (x.f.credor_id ?? '') === c.id).length }))
       .sort((a, b) => b.total - a.total);
     const sel = credores.find((c) => c.id === credorSel) ?? (credores.length === 1 ? credores[0] : null);
@@ -1030,7 +1091,7 @@ function Consulta({ aoAlterar, abrirId }: { aoAlterar: (id: string) => void; abr
       <>
         {cartao}
         {seletor}
-        {!credores.length && <Text style={estilos.vazio}>Nenhum título de financiamento em aberto.</Text>}
+        {!credores.length && <Text style={estilos.vazio}>Nenhum título de {nome} em aberto.</Text>}
         {credores.length > 0 && (
           <Lista>
             {credores.map((c) => (
@@ -1089,9 +1150,9 @@ function Consulta({ aoAlterar, abrirId }: { aoAlterar: (id: string) => void; abr
   const linha = ({ f, r }: { f: any; r: ReturnType<typeof resumoDe> }) => (
     <Linha
       key={f.id}
-      titulo={`Nº ${f.numero} · ${um(f.credor)?.nome ?? 'Banco não informado'}`}
+      titulo={`Nº ${f.numero} · ${um(f.credor)?.nome ?? semCredor}`}
       linhas={[
-        [ROTULO_FINALIDADE[f.finalidade], f.objeto, f.contrato ? `contrato ${f.contrato}` : null, f.titular ? `titular ${f.titular}` : null].filter(Boolean).join(' · '),
+        [emp ? null : ROTULO_FINALIDADE[f.finalidade], f.objeto, f.contrato ? `contrato ${f.contrato}` : null, f.titular ? `titular ${f.titular}` : null].filter(Boolean).join(' · '),
         f.fazenda_id ? `Despesa: ${fazendas.find((x) => x.id === f.fazenda_id)?.nome ?? 'outra fazenda'}` : 'Fazenda da despesa: a informar',
         r.proxima ? `Próxima: ${doBanco(r.proxima.vencimento)} · ${formatarMoeda(Number(um(r.proxima.titulo)?.valor ?? Number(r.proxima.principal) + Number(r.proxima.juros)))}` : 'Quitado',
       ]}
@@ -1103,7 +1164,7 @@ function Consulta({ aoAlterar, abrirId }: { aoAlterar: (id: string) => void; abr
     <>
       {cartao}
       {seletor}
-      <Busca valor={busca} aoMudar={setBusca} dica="Banco, titular, nº do contrato ou objeto" />
+      <Busca valor={busca} aoMudar={setBusca} dica={emp ? 'Credor, para que é ou nº do contrato' : 'Banco, titular, nº do contrato ou objeto'} />
       {termo && !filtrados.length ? <Text style={estilos.vazio}>Nenhum contrato encontrado com essa busca.</Text> : null}
       {termo && filtrados.length > 0 ? (
         <Text style={estilos.nota}>
@@ -1158,6 +1219,8 @@ function Detalhe({ id, aoVoltar, aoAlterar }: { id: string; aoVoltar: () => void
   if (erro && !f) return <Aviso tipo="erro" texto={erro} />;
   if (!f) return <ActivityIndicator color={cores.primaria} style={{ marginTop: 16 }} />;
   const r = resumoDe(f);
+  const emp = f.tipo === 'emprestimo';
+  const NOME = emp ? 'Empréstimo' : 'Financiamento';
   const temPagamento = r.ps.some((p) => Number(um(p.titulo)?.valor_pago ?? 0) > 0);
 
   // Parcelas iguais: refaz principal e juros das parcelas ainda não pagas, pelo valor fixo da parcela do contrato.
@@ -1227,7 +1290,7 @@ function Detalhe({ id, aoVoltar, aoAlterar }: { id: string; aoVoltar: () => void
     carregar();
   }
   function excluir() {
-    Alert.alert('Excluir financiamento', `Excluir o financiamento nº ${f.numero}? Saem as parcelas do contas a pagar e a liberação do banco.`, [
+    Alert.alert(`Excluir ${NOME.toLowerCase()}`, `Excluir o ${NOME.toLowerCase()} nº ${f.numero}? Saem as parcelas do contas a pagar e a entrada do dinheiro no banco ou caixa.`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Excluir',
@@ -1250,7 +1313,7 @@ function Detalhe({ id, aoVoltar, aoAlterar }: { id: string; aoVoltar: () => void
       {erro && <Aviso tipo="erro" texto={erro} />}
       <View style={estilos.cartao}>
         <Text style={estilos.rotuloCartao}>
-          Financiamento nº {f.numero} · {um(f.credor)?.nome ?? 'Banco não informado'}
+          {NOME} nº {f.numero} · {um(f.credor)?.nome ?? (emp ? 'Credor não informado' : 'Banco não informado')}
         </Text>
         <Text style={estilos.totalCartao}>{formatarMoeda(Math.max(0, r.saldo))}</Text>
         <Text style={estilos.nota}>Saldo devedor (principal){r.saldo <= 0.005 ? ' · quitado' : ''}</Text>
@@ -1271,7 +1334,7 @@ function Detalhe({ id, aoVoltar, aoAlterar }: { id: string; aoVoltar: () => void
       ) : (
         <View style={estilos.ajuste}>
           <Escolha rotulo="Qual fazenda paga os juros deste contrato" opcoes={[...fazendas.map((x) => ({ valor: x.id, rotulo: x.nome })), { valor: '', rotulo: 'A informar depois' }]} valor={trocarFaz} aoMudar={setTrocarFaz} />
-          <Text style={estilos.nota}>Vale para o contrato inteiro: as parcelas (pagas e em aberto), a liberação e o IOF passam para essa fazenda nos relatórios.</Text>
+          <Text style={estilos.nota}>Vale para o contrato inteiro: as parcelas (pagas e em aberto), a entrada do dinheiro{emp ? '' : ' e o IOF'} passam para essa fazenda nos relatórios.</Text>
           <Botao
             titulo="Gravar"
             carregando={salvando}
@@ -1289,22 +1352,22 @@ function Detalhe({ id, aoVoltar, aoAlterar }: { id: string; aoVoltar: () => void
           <Botao titulo="Cancelar" tipo="texto" onPress={() => setTrocarFaz(null)} />
         </View>
       )}
-      <Dado rotulo="Finalidade" valor={[ROTULO_FINALIDADE[f.finalidade], f.objeto].filter(Boolean).join(' · ')} />
-      <Dado rotulo="Liberação" valor={`${doBanco(f.data_liberacao)} · ${formatarMoeda(Number(f.valor_liberado))}`} />
-      <Dado rotulo="IOF e despesas" valor={Number(f.iof_valor) + Number(f.despesas_contratacao) > 0 ? `${formatarMoeda(Number(f.iof_valor))}${Number(f.iof_perc) ? ` (${formatarNumero(Number(f.iof_perc), 4)}%)` : ''} + ${formatarMoeda(Number(f.despesas_contratacao))} · ${f.encargos_descontados ? 'descontados do liberado' : 'pagos à parte'}` : null} />
-      <Dado rotulo="Conta bancária" valor={f.lancar_liberacao ? um(f.banco)?.nome : 'Liberação não lançada (contrato antigo)'} />
-      <Dado rotulo="Juros" valor={`${formatarNumero(Number(f.taxa_anual), 4)}% ao ano, ${f.juros_tipo === 'composto' ? 'compostos' : 'simples'} · ${formatarNumero(taxaMensal(Number(f.taxa_anual), f.juros_tipo), 4)}% ao mês · ano de ${f.base_dias} dias`} />
+      <Dado rotulo={emp ? 'Para que é' : 'Finalidade'} valor={[emp ? null : ROTULO_FINALIDADE[f.finalidade], f.objeto].filter(Boolean).join(' · ')} />
+      <Dado rotulo={emp ? 'Data e valor' : 'Liberação'} valor={`${doBanco(f.data_liberacao)} · ${formatarMoeda(Number(f.valor_liberado))}`} />
+      {!emp && <Dado rotulo="IOF e despesas" valor={Number(f.iof_valor) + Number(f.despesas_contratacao) > 0 ? `${formatarMoeda(Number(f.iof_valor))}${Number(f.iof_perc) ? ` (${formatarNumero(Number(f.iof_perc), 4)}%)` : ''} + ${formatarMoeda(Number(f.despesas_contratacao))} · ${f.encargos_descontados ? 'descontados do liberado' : 'pagos à parte'}` : null} />}
+      <Dado rotulo={emp ? 'Entrou em' : 'Conta bancária'} valor={f.lancar_liberacao ? um(f.banco)?.nome : `${emp ? 'Entrada' : 'Liberação'} não lançada (contrato antigo)`} />
+      <Dado rotulo="Juros" valor={`${formatarNumero(Number(f.taxa_anual), 4)}% ao ano, ${f.juros_tipo === 'composto' ? 'compostos' : 'simples'} · ${formatarNumero(taxaMensal(Number(f.taxa_anual), f.juros_tipo), 4)}% ao mês · ${emp && Number(f.base_dias) === 360 ? 'mês cheio' : `ano de ${f.base_dias} dias`}`} />
       <Dado rotulo="Juros da carência" valor={f.juros_carencia === 'fixos' && Number(f.carencia_cota) ? `${formatarMoeda(Number(f.carencia_cota))} em cada parcela` : null} />
       <Dado rotulo="Indexador" valor={f.indexador ? `${f.indexador}${Number(f.indexador_perc ?? 100) !== 100 ? ` · ${formatarNumero(Number(f.indexador_perc), Number.isInteger(Number(f.indexador_perc)) ? 0 : 2)}% do índice` : ''} · ${f.cm_ordem === 'separado' ? 'correção e juros separados' : 'juros sobre o saldo corrigido'}` : null} />
       <Dado rotulo="Parcela do contrato" valor={Number(f.parcela_fixa) ? `${formatarMoeda(Number(f.parcela_fixa))} (valor fixo informado)` : null} />
-      <Dado rotulo="Sistema de cálculo" valor={`${ROTULO_SISTEMA[f.sistema]}${f.sistema === 'unico' ? '' : ` · ${f.parcelas_qtd} parcelas · ${PERIODICIDADES.find((p) => p.valor === f.periodicidade)?.rotulo.toLowerCase() ?? ''}${f.periodicidade === 'dias' ? `: ${f.periodicidade_dias} dias` : ''}`}`} />
+      <Dado rotulo="Sistema de cálculo" valor={emp && f.sistema === 'sac' && Number(f.parcelas_qtd) === 1 && f.juros_carencia === 'pagos' ? `Pagamento único · juros: ${PERIODICIDADES.find((p) => p.valor === f.periodicidade)?.rotulo.toLowerCase() ?? ''}` : `${ROTULO_SISTEMA[f.sistema]}${f.sistema === 'unico' ? '' : ` · ${f.parcelas_qtd} parcelas · ${PERIODICIDADES.find((p) => p.valor === f.periodicidade)?.rotulo.toLowerCase() ?? ''}${f.periodicidade === 'dias' ? `: ${f.periodicidade_dias} dias` : ''}`}`} />
       <Dado rotulo="Prazo" valor={f.prazo_dias != null ? `${formatarNumero(Number(f.prazo_dias))} dias` : null} />
       <Dado rotulo="Centro de custo" valor={um(f.centro) ? `${um(f.centro).codigo ?? ''} ${um(f.centro).nome}`.trim() : null} />
 
       {r.saldo > 0.005 &&
         (atualizar ? (
           <AtualizacaoContrato
-            f={f}
+            f={emp && Number(f.base_dias) === 360 ? { ...f, base_dias: MES_CHEIO } : f}
             principal={Math.max(0, r.saldo)}
             ultimaPaga={r.pagas.length ? (r.pagas.map((p) => (um(p.titulo)?.data_vencimento ?? p.vencimento) as string).sort().pop() ?? null) : null}
             primeiraAberta={r.abertas.length ? (r.abertas.map((p) => (um(p.titulo)?.data_vencimento ?? p.vencimento) as string).sort()[0] ?? null) : null}
@@ -1387,7 +1450,7 @@ function Detalhe({ id, aoVoltar, aoAlterar }: { id: string; aoVoltar: () => void
 
       <Dado rotulo="Observações" valor={f.observacoes} />
       {!temPagamento && <Botao titulo="Alterar o contrato (refaz as parcelas)" tipo="secundario" onPress={() => aoAlterar(id)} />}
-      <Botao titulo="Excluir financiamento" tipo="perigo" onPress={excluir} />
+      <Botao titulo={`Excluir ${NOME.toLowerCase()}`} tipo="perigo" onPress={excluir} />
     </>
   );
 }

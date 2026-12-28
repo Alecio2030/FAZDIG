@@ -4399,3 +4399,10 @@ Banco: nada a rodar nesta versão.
 - Só o Produtor e o Administrador podem, inclusive no pagamento que ainda espera aprovação (o banco confere).
 - Pede o motivo. O título volta a ficar em aberto, o saldo da conta é acertado e o registro fica guardado como estornado.
 - Banco: V316-banco.sql (já rodado). Não apaga nem altera dados.
+
+## V317 · Financiamentos e Empréstimos
+
+- Financeiro › FINANCIAMENTOS E EMPRÉSTIMOS: dentro, um ícone para Financiamentos (bancos) e outro para Empréstimos (particulares).
+- Empréstimo: credor, para que é, data, valor, conta ou caixa em que entrou, forma de calcular, taxa ao mês ou ao ano, vencimento dos juros, correção monetária, nº de parcelas e vencimentos. Sem IOF e o que é de banco.
+- As parcelas vão para o Contas a pagar; a dívida, para Empréstimos Particulares (2.01.04.050) e, a que vence depois de 12 meses, para 2.02.01.050.
+- Banco: V317-banco.sql (já rodado). Não apaga nem altera dados.

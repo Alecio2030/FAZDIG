@@ -5,7 +5,7 @@ import { diasEntre } from './reproducao';
 import { comSigla } from './numeroCompra';
 
 export const CAMPOS_TITULO =
-  'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, sanidade_id, trato_cobranca_id, competencia, abertura, fazenda_id, financiamento_id, pessoa_id, pessoa:pessoas ( nome, tipos ), conta:plano_contas!lancamentos_conta_contabil_id_fkey ( nome )';
+  'id, numero, tipo, descricao, documento, valor, valor_pago, situacao, data_emissao, data_vencimento, vencimento_original, previsto, agendado_para, parcela, total_parcelas, intermediaria, compra_id, venda_id, colheita_id, fech_colheita_id, vale_colheita_id, cafe_secagem_id, cafe_pilagem_id, cafe_movimento_id, recorrencia_id, sanidade_id, trato_cobranca_id, competencia, abertura, fazenda_id, financiamento_id, pessoa_id, financiamento:financiamentos!lancamentos_financiamento_id_fkey ( tipo ), pessoa:pessoas ( nome, tipos ), conta:plano_contas!lancamentos_conta_contabil_id_fkey ( nome )';
 
 export type Titulo = {
   id: string;
@@ -45,6 +45,8 @@ export type Titulo = {
   pessoa_id?: string | null;
   conta?: any;
   financiamento_id?: string | null;
+  /** V317: o contrato é financiamento de banco ou empréstimo particular */
+  financiamento?: any;
   /** unidade de origem: a fazenda ou, em branco, a Administração (sede) */
   fazenda_id?: string | null;
 };
@@ -52,10 +54,12 @@ export type Titulo = {
 export const um = (v: any) => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 export const r2 = (x: number) => Math.round(x * 100) / 100;
 
+/** V317: parcela de empréstimo particular (não é de banco). */
+export const eEmprestimo = (t: { financiamento?: any }) => um(t.financiamento)?.tipo === 'emprestimo';
 /** V298: dívida com banco: parcela de financiamento ou credor cadastrado como Banco. */
-export const tituloDeBanco = (t: { financiamento_id?: string | null; pessoa?: any }) => !!t.financiamento_id || ((um(t.pessoa)?.tipos ?? []) as string[]).includes('banco');
+export const tituloDeBanco = (t: { financiamento_id?: string | null; financiamento?: any; pessoa?: any }) => (!!t.financiamento_id && !eEmprestimo(t)) || ((um(t.pessoa)?.tipos ?? []) as string[]).includes('banco');
 export type FiltroBancos = 'com' | 'sem' | 'so';
-export const filtrarBancos = <T extends { financiamento_id?: string | null; pessoa?: any }>(l: T[], f: FiltroBancos) => (f === 'com' ? l : l.filter((t) => tituloDeBanco(t) === (f === 'so')));
+export const filtrarBancos = <T extends { financiamento_id?: string | null; financiamento?: any; pessoa?: any }>(l: T[], f: FiltroBancos) => (f === 'com' ? l : l.filter((t) => tituloDeBanco(t) === (f === 'so')));
 
 /** V315: a consulta com os títulos em aberto (abertos e pagos), sem eles (só os pagos) ou só eles. */
 export type FiltroAbertos = 'com' | 'sem' | 'so';
@@ -170,7 +174,7 @@ export const nomeMes = (iso: string) => `${MESES[Number(iso.slice(5, 7)) - 1]} d
 export function origemTitulo(t: Titulo): string {
   if (t.compra_id) return 'Compra';
   if (t.venda_id) return 'Venda';
-  if (t.financiamento_id) return 'Financiamento';
+  if (t.financiamento_id) return eEmprestimo(t) ? 'Empréstimo' : 'Financiamento';
   if (t.fech_colheita_id || t.vale_colheita_id || t.colheita_id) return 'Colheita';
   if (t.cafe_secagem_id || t.cafe_pilagem_id || t.cafe_movimento_id) return 'Café';
   if (t.sanidade_id) return 'Sanidade';

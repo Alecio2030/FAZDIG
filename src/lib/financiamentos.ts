@@ -4,6 +4,8 @@ import { diasEntre, somarDias } from './reproducao';
 export type Sistema = 'price' | 'sac' | 'unico';
 export type Periodicidade = 'mensal' | 'bimestral' | 'trimestral' | 'semestral' | 'anual' | 'dias';
 export type JurosTipo = 'simples' | 'composto';
+/** V317: financiamento (banco) ou empréstimo particular */
+export type TipoContrato = 'financiamento' | 'emprestimo';
 
 export const SISTEMAS: { valor: Sistema; rotulo: string; explica: string }[] = [
   { valor: 'price', rotulo: 'SPC · Parcelas iguais', explica: 'SPC, Sistema de Prestação Constante (tabela Price): parcelas fixas iguais, com principal e juros juntos.' },
@@ -38,9 +40,24 @@ export function somarMeses(iso: string, n: number): string {
   return alvo.toISOString().slice(0, 10);
 }
 
+/**
+ * V317: base "mês cheio", usada no empréstimo particular: 2% ao mês dá 2% em qualquer mês, de 28 ou de 31 dias;
+ * os dias que sobram contam sobre 30. No banco de dados fica gravada como 360.
+ */
+export const MES_CHEIO = 30;
+function taxaMesCheio(anualPerc: number, tipo: JurosTipo, de: string, ate: string): number {
+  const im = taxaMensalContrato(anualPerc, tipo);
+  if (!(im > 0) || ate <= de) return 0;
+  let m = 0;
+  while (somarMeses(de, m + 1) <= ate) m++;
+  const t = m + diasEntre(somarMeses(de, m), ate) / 30;
+  return tipo === 'composto' ? Math.pow(1 + im, t) - 1 : im * t;
+}
+
 /** Taxa (fração, não %) de um período de "dias", a partir da taxa anual em %. */
 export function taxaPeriodo(anualPerc: number, dias: number, tipo: JurosTipo, base: number): number {
   const a = anualPerc / 100;
+  if (base === MES_CHEIO) base = 360;
   if (dias <= 0 || a <= 0) return 0;
   return tipo === 'composto' ? Math.pow(1 + a, dias / base) - 1 : (a * dias) / base;
 }
@@ -58,6 +75,8 @@ export function taxaMensalContrato(anualPerc: number, tipo: JurosTipo): number {
 }
 /** Taxa mensal em %, a partir da anual. */
 export const taxaMensal = (anualPerc: number, tipo: JurosTipo) => taxaMensalContrato(anualPerc, tipo) * 100;
+/** V317: taxa anual em %, a partir da mensal combinada (12 meses, simples ou compostos). */
+export const anualDaMensal = (mensalPerc: number, tipo: JurosTipo) => (mensalPerc > 0 ? Math.round((tipo === 'composto' ? (Math.pow(1 + mensalPerc / 100, 12) - 1) * 100 : mensalPerc * 12) * 1e8) / 1e8 : mensalPerc);
 /** Taxa diária em %, a partir da anual e da base de dias do ano (360 ou 365). */
 export const taxaDiaria = (anualPerc: number, tipo: JurosTipo, base: number) => taxaPeriodo(anualPerc, 1, tipo, base) * 100;
 
@@ -163,6 +182,7 @@ export function gerarParcelas(d: DadosCalculo): ParcelaCalc[] {
   const taxa = (dias: number) => taxaPeriodo(d.taxaAnual, dias, d.jurosTipo, d.baseDias);
   // Juros entre duas datas. Base "ano civil" (365): um ano cheio rende exatamente a taxa anual, com ano bissexto e tudo.
   const taxaEntre = (de: string, ate: string) => {
+    if (d.baseDias === MES_CHEIO) return taxaMesCheio(d.taxaAnual, d.jurosTipo, de, ate);
     if (d.baseDias !== 365) return taxa(diasEntre(de, ate));
     const a = d.taxaAnual / 100;
     const t = fracaoAnoCivil(de, ate);
@@ -219,7 +239,7 @@ export function gerarParcelas(d: DadosCalculo): ParcelaCalc[] {
     const diasCar = Math.max(0, diasEntre(d.inicio, dataDoPeriodo(d, -1)));
     const im = taxaMensalContrato(d.taxaAnual, d.jurosTipo);
     const composto = d.jurosTipo === 'composto';
-    const aoDia = composto ? Math.round((d.baseDias === 365 ? Math.pow(1 + d.taxaAnual / 100, 1 / 365) - 1 : Math.pow(1 + im, 1 / 30) - 1) * 1e6) / 1e6 : d.taxaAnual / 100 / d.baseDias;
+    const aoDia = composto ? Math.round((d.baseDias === 365 ? Math.pow(1 + d.taxaAnual / 100, 1 / 365) - 1 : Math.pow(1 + im, 1 / 30) - 1) * 1e6) / 1e6 : d.taxaAnual / 100 / (d.baseDias === MES_CHEIO ? 360 : d.baseDias);
     const saldoBanco = composto ? d.saldo * Math.pow(1 + aoDia, diasCar) : d.saldo * (1 + aoDia * diasCar);
     const P = fixa || r2(saldoBanco / fatorPrice(i, n));
     if (P * n < d.saldo - 0.005) return []; // a parcela informada não paga nem o principal
@@ -267,6 +287,7 @@ export function gerarParcelas(d: DadosCalculo): ParcelaCalc[] {
 /** Taxa de juros (fração) entre duas datas, pela regra do contrato: 360 dias corridos ou ano civil (365/366). */
 export function taxaEntreDatas(taxaAnual: number, tipo: JurosTipo, baseDias: number, de: string, ate: string): number {
   if (!de || !ate || ate <= de) return 0;
+  if (baseDias === MES_CHEIO) return taxaMesCheio(taxaAnual, tipo, de, ate);
   if (baseDias !== 365) return taxaPeriodo(taxaAnual, diasEntre(de, ate), tipo, baseDias);
   const a = taxaAnual / 100;
   const t = fracaoAnoCivil(de, ate);

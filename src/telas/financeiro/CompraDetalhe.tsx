@@ -27,6 +27,8 @@ export default function CompraDetalhe() {
   const { fazendas } = useSessao();
   const [c, setC] = useState<any>(null);
   const [erro, setErro] = useState<string | null>(null);
+  /** V322: compra financiada – nome da credora das parcelas */
+  const [financiadora, setFinanciadora] = useState<string | null>(null);
   /** frete à parte: as compras que esta nota de frete transportou, e os fretes que esta compra recebeu */
   const [transportadas, setTransportadas] = useState<any[]>([]);
   const [fretes, setFretes] = useState<any[]>([]);
@@ -45,13 +47,15 @@ export default function CompraDetalhe() {
           .select(
             '*, pessoa:pessoas ( nome ), comprador:documentos_comprador ( nome, cpf_cnpj ), conta:plano_contas ( codigo, nome ), tipo_desp:tipos_lancamento ( nome ), banco:contas_bancarias ( nome ),' +
               ' itens:compra_itens ( *, insumo:insumos ( nome, categoria, conteudo_medida, unidade_dose ) ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ),' +
-              ' parcelas:lancamentos ( parcela, intermediaria, total_parcelas, valor, valor_pago, data_vencimento, situacao, data_pagamento, abertura, conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ) )',
+              ' parcelas:lancamentos ( parcela, pessoa_id, intermediaria, total_parcelas, valor, valor_pago, data_vencimento, situacao, data_pagamento, abertura, conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ) )',
           )
           .eq('id', params.id)
           .single(),
       )
         .then((x) => {
           setC(x);
+          setFinanciadora(null);
+          if (x.financiadora_pessoa_id) supabase.from('pessoas').select('nome').eq('id', x.financiadora_pessoa_id).maybeSingle().then(({ data }) => setFinanciadora(data?.nome ?? null));
           const cods = ((x.itens as any[]) ?? []).filter((i) => i.insumo_id).map((i) => codigoEstoque(um(i.insumo)?.categoria));
           contasPorCodigo(cods).then(setContasEstoque).catch(() => undefined);
         })
@@ -75,6 +79,7 @@ export default function CompraDetalhe() {
     }, [params.id]),
   );
 
+  const eEntrada = (p: any) => !!c?.financiadora_pessoa_id && !p.intermediaria && p.pessoa_id !== c.financiadora_pessoa_id;
   if (erro) return <Tela><Aviso tipo="erro" texto={erro} /></Tela>;
   if (!c) return <Tela rolar={false}><ActivityIndicator size="large" color={cores.primaria} style={{ marginTop: 40 }} /></Tela>;
 
@@ -236,11 +241,12 @@ export default function CompraDetalhe() {
 
       <Secao titulo="Pagamento" />
       <Dado rotulo="Conta bancária" valor={um(c.banco)?.nome} />
-      <Dado rotulo="Forma" valor={c.pago_na_hora ? 'Paga na hora' : c.forma_pagamento === 'prazo' ? (c.tipo === 'despesa' ? 'A pagar' : 'A prazo / parcelado') : c.forma_pagamento === 'avista' ? 'À vista' : null} />
+      <Dado rotulo="Forma" valor={c.pago_na_hora ? 'Paga na hora' : c.financiadora_pessoa_id ? 'Financiada' : c.forma_pagamento === 'prazo' ? (c.tipo === 'despesa' ? 'A pagar' : 'A prazo / parcelado') : c.forma_pagamento === 'avista' ? 'À vista' : null} />
+      {c.financiadora_pessoa_id ? <Dado rotulo="Financiadora" valor={financiadora} /> : null}
       {parcelas.map((p) => (
         <Dado
-          key={`${p.intermediaria ? 'i' : 'n'}${p.parcela}`}
-          rotulo={`${p.intermediaria ? `Int. ${p.parcela}/${p.total_parcelas}` : `${p.parcela}ª`} · vence ${doBanco(p.data_vencimento)}`}
+          key={`${eEntrada(p) ? 'e' : p.intermediaria ? 'i' : 'n'}${p.parcela}`}
+          rotulo={`${eEntrada(p) ? 'Entrada' : p.intermediaria ? `Int. ${p.parcela}/${p.total_parcelas}` : `${p.parcela}ª`} · vence ${doBanco(p.data_vencimento)}`}
           valor={`${formatarMoeda(Number(p.valor))} · ${p.situacao === 'pago' ? `paga ${doBanco(p.data_pagamento)}` : p.situacao === 'cancelado' ? 'cancelada' : p.situacao === 'parcial' ? `paga em parte (${formatarMoeda(Number(p.valor_pago ?? 0))})` : 'em aberto'}`}
         />
       ))}

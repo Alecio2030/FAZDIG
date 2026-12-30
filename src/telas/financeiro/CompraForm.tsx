@@ -174,6 +174,14 @@ export default function CompraForm() {
   const [bancoId, setBancoId] = useState<string | null>(null);
   const [forma, setForma] = useState<string[]>(['avista']);
   const [cartaoId, setCartaoId] = useState<string | null>(null); // V273: pago com cartão (fornecedor do cartão)
+  // V322: compra financiada: a financiadora é a credora das parcelas; a entrada é paga ao vendedor
+  const [financId, setFinancId] = useState<string | null>(null);
+  const [entrada, setEntrada] = useState('');
+  const [entradaVenc, setEntradaVenc] = useState('');
+  const financiado = forma[0] === 'financiado';
+  const aPrazo = forma[0] === 'prazo' || financiado;
+  const valorEntrada = financiado ? n(entrada) ?? 0 : 0;
+  const vencEntrada = entradaVenc || data;
   const [nParc, setNParc] = useState('2');
   const [primeiro, setPrimeiro] = useState('');
   const [intervalo, setIntervalo] = useState('30');
@@ -292,9 +300,12 @@ export default function CompraForm() {
   const [lavouraPronta, setLavouraPronta] = useState<string[]>(['plantio']);
   const emFormacao = ehLavoura && lavouraPronta[0] === 'plantio';
   // V170: intermediárias só no a prazo
-  const somaInterm = forma[0] === 'prazo' ? somaLinhas(interm) : 0;
-  const valorFixo = forma[0] === 'prazo' && interm.length ? n(fixo) ?? 0 : 0;
-  const somaParcelas = r2(parcelas.reduce((s, x) => s + (n(x.valor) ?? 0), 0) + somaInterm);
+  const somaInterm = aPrazo ? somaLinhas(interm) : 0;
+  const valorFixo = financiado || (forma[0] === 'prazo' && interm.length) ? n(fixo) ?? 0 : 0;
+  const somaParcelas = r2(parcelas.reduce((s, x) => s + (n(x.valor) ?? 0), 0) + somaInterm + valorEntrada);
+  // V322: o que as parcelas do financiamento passam do valor financiado são os juros (entram pelo acréscimo financeiro)
+  const difFinanc = financiado && parcelas.length ? r2(somaParcelas - total) : 0;
+  const acrescimoCerto = r2((n(acrescimo) ?? 0) + difFinanc);
 
   // Parcelas: geradas pelo nº, 1º vencimento e intervalo (a prazo). À vista: uma, na data da compra.
   const gerarParcelas = useCallback(() => {
@@ -315,13 +326,13 @@ export default function CompraForm() {
     const base = paraBanco(primeiro) ?? (paraBanco(data) ? somarDias(paraBanco(data)!, Number(intervalo) || 30) : null);
     if (!base) return;
     // V170: as normais dividem o que sobra depois das intermediárias (ou têm o valor fixo informado)
-    const restante = r2(total - somaInterm);
+    const restante = r2(total - valorEntrada - somaInterm);
     if (restante <= 0 && valorFixo <= 0) return setParcelas([]);
     setParcelas(gerarSerie(q, base, Number(intervalo) || 30, restante, valorFixo));
-  }, [forma, nParc, primeiro, intervalo, data, total, somaInterm, valorFixo]);
+  }, [forma, nParc, primeiro, intervalo, data, total, somaInterm, valorFixo, valorEntrada]);
   useEffect(() => {
-    setInterm((l) => ajustarIntermediarias(l, forma[0] === 'prazo' ? nInterm : '0'));
-  }, [nInterm, forma[0]]);
+    setInterm((l) => ajustarIntermediarias(l, aPrazo ? nInterm : '0'));
+  }, [nInterm, aPrazo]);
   const manterParcelas = useRef(false); // compra aberta: mantém as parcelas gravadas até a pessoa mexer
   useEffect(() => {
     if (carregando) return;
@@ -331,7 +342,7 @@ export default function CompraForm() {
     }
     gerarParcelas();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [forma[0], nParc, primeiro, intervalo, total, forma[0] === 'avista' ? data : '', carregando, somaInterm, valorFixo]);
+  }, [forma[0], nParc, primeiro, intervalo, total, forma[0] === 'avista' ? data : '', carregando, somaInterm, valorFixo, valorEntrada]);
 
   // ---- listas ----
   const buscarProdutos = useCallback(
@@ -822,7 +833,7 @@ export default function CompraForm() {
       const c = await consulta<any>(
         supabase
           .from('compras')
-          .select('*, itens:compra_itens ( *, insumo:insumos ( categoria, unidade, unidade_dose, conteudo_por_unidade, conteudo_qtd, conteudo_medida, estoque_minimo ) ), rateio:compra_rateios ( centro_custo_id, percentual ), parcelas:lancamentos ( valor, data_vencimento, parcela, intermediaria )')
+          .select('*, itens:compra_itens ( *, insumo:insumos ( categoria, unidade, unidade_dose, conteudo_por_unidade, conteudo_qtd, conteudo_medida, estoque_minimo ) ), rateio:compra_rateios ( centro_custo_id, percentual ), parcelas:lancamentos ( valor, data_vencimento, parcela, intermediaria, pessoa_id )')
           .eq('id', cid)
           .single(),
       );
@@ -896,11 +907,17 @@ export default function CompraForm() {
       setRateio((c.rateio as any[]).map((x) => ({ chave: chave(), centroId: x.centro_custo_id, perc: numeroParaCampo(x.percentual) })));
       setBancoId(c.conta_bancaria_id);
       const todas = ((c.parcelas as any[]) ?? []).sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)) || a.parcela - b.parcela);
-      const ps = todas.filter((x) => !x.intermediaria);
+      const fin = (c.financiadora_pessoa_id as string | null) ?? null;
+      const ent = fin ? todas.find((x) => !x.intermediaria && x.pessoa_id !== fin) : null; // V322: a entrada é do vendedor
+      const ps = todas.filter((x) => !x.intermediaria && x !== ent);
       const pi = todas.filter((x) => x.intermediaria);
-      setForma([c.cartao_pessoa_id ? 'cartao' : c.forma_pagamento ?? (todas.length > 1 ? 'prazo' : 'avista')]);
+      setForma([c.cartao_pessoa_id ? 'cartao' : fin ? 'financiado' : c.forma_pagamento ?? (todas.length > 1 ? 'prazo' : 'avista')]);
       setCartaoId(c.cartao_pessoa_id ?? null);
-      if (ps.length > 1) setNParc(String(ps.length));
+      setFinancId(fin);
+      setEntrada(ent ? moedaParaCampo(ent.valor) : '');
+      setEntradaVenc(ent ? doBanco(ent.data_vencimento) : '');
+      setFixo(fin && ps.length && ps.every((x) => Number(x.valor) === Number(ps[0].valor)) ? moedaParaCampo(ps[0].valor) : '');
+      if (ps.length > 1 || fin) setNParc(String(ps.length || 1));
       if (ps.length) setPrimeiro(doBanco(ps[0].data_vencimento));
       setNInterm(String(pi.length));
       setInterm(pi.map((x) => ({ chave: chave(), venc: doBanco(x.data_vencimento), valor: moedaParaCampo(x.valor) })));
@@ -990,6 +1007,9 @@ export default function CompraForm() {
     setBancoId(null);
     setForma(['avista']);
     setCartaoId(null);
+    setFinancId(null);
+    setEntrada('');
+    setEntradaVenc('');
     setPrimeiro('');
     setNInterm('0');
     setInterm([]);
@@ -1042,16 +1062,21 @@ export default function CompraForm() {
       else if (new Set(rateio.map((x) => x.centroId)).size !== rateio.length) e.rateio = 'Há centro de custo repetido no rateio.';
       else if (Math.abs(somaRateio - 100) > 0.001) e.rateio = `O rateio soma ${formatarNumero(somaRateio, 2)}%: precisa fechar 100%.`;
     }
-    const eInt = forma[0] === 'prazo' ? erroIntermediarias(interm) : null;
+    const eInt = aPrazo ? erroIntermediarias(interm) : null;
+    if (financiado && !financId) e.financ = 'Informe a financiadora (a credora das parcelas).';
+    else if (financiado && financId === pessoaId) e.financ = 'A financiadora é o próprio fornecedor: nesse caso escolha "A prazo / parcelado".';
+    if (financiado && valorEntrada > 0 && !dataValida(vencEntrada)) e.entrada = 'Informe a data da entrada.';
+    else if (financiado && valorEntrada >= total && total > 0) e.entrada = 'A entrada cobre a compra toda: não sobra valor para financiar.';
     if (forma[0] === 'cartao' && !cartaoId) e.cartao = 'Escolha qual cartão (ou cadastre o cartão).';
     else if (forma[0] === 'cartao' && !dataValida(primeiro)) e.parcelas = 'Informe o vencimento da fatura.';
     else if (!parcelas.length) e.parcelas = 'Informe o pagamento.';
     else if (eInt) e.parcelas = eInt;
     else if (parcelas.some((p) => !dataValida(p.venc) || n(p.valor) == null || n(p.valor)! <= 0)) e.parcelas = 'Confira o vencimento e o valor de cada parcela.';
-    else if (Math.abs(somaParcelas - total) > 0.009) e.parcelas = `As parcelas somam ${formatarMoeda(somaParcelas)} e o total é ${formatarMoeda(total)}.`;
+    else if (difFinanc > 0.009) e.parcelas = `As parcelas passam ${formatarMoeda(difFinanc)} do valor financiado. Se são os juros, toque em "Lançar os juros"; se não, confira os valores.`;
+    else if (Math.abs(somaParcelas - total) > 0.009) e.parcelas = `${financiado ? 'A entrada e as' : 'As'} parcelas somam ${formatarMoeda(somaParcelas)} e o total é ${formatarMoeda(total)}.`;
     else if (dataValida(data)) {
       // V202: nenhum vencimento antes da data da compra
-      const antes = [...interm, ...parcelas].find((p) => dataValida(p.venc) && paraBanco(p.venc)! < paraBanco(data)!);
+      const antes = [...(valorEntrada > 0 ? [{ venc: vencEntrada }] : []), ...interm, ...parcelas].find((p) => dataValida(p.venc) && paraBanco(p.venc)! < paraBanco(data)!);
       if (antes) e.parcelas = `O vencimento ${antes.venc} é antes da data da compra (${data}). Confira o dia e o ano.`;
     }
     setErros(e);
@@ -1067,7 +1092,8 @@ export default function CompraForm() {
       // classificação automática pela categoria dos produtos; V178: bem do imobilizado vai na conta escolhida
       conta_contabil_id: contaImob,
       conta_bancaria_id: forma[0] === 'cartao' ? null : bancoId,
-      forma_pagamento: forma[0] === 'cartao' ? 'prazo' : forma[0],
+      forma_pagamento: forma[0] === 'avista' ? 'avista' : 'prazo',
+      financiadora_id: financiado ? financId : null,
       frete: n(frete) ?? 0,
       seguro: n(seguro) ?? 0,
       acrescimo_financeiro: n(acrescimo) ?? 0,
@@ -1096,7 +1122,7 @@ export default function CompraForm() {
         icms_st: n(i.st) ?? 0,
       })),
       rateio: rateio.map((x) => ({ centro_custo_id: x.centroId, percentual: n(x.perc) })),
-      parcelas: juntarParcelas(parcelas, forma[0] === 'prazo' ? interm : []),
+      parcelas: [...(valorEntrada > 0 ? [{ vencimento: paraBanco(vencEntrada), valor: valorEntrada, intermediaria: false, entrada: true }] : []), ...juntarParcelas(parcelas, aPrazo ? interm : [])],
       fretes_de: transportadas.map((x) => x.id),
     };
     // V299: o aviso de lançamento repetido vem do banco (src/lib/duplicado.ts)
@@ -1143,7 +1169,8 @@ export default function CompraForm() {
       else if (vinculos.length) extra = ' Os produtos desta nota ficaram aprendidos para a próxima.';
     }
     if (id && voltarDaConsulta(navegacao, params?.abrirId, false)) return;
-    const nInt = forma[0] === 'prazo' ? interm.length : 0;
+    const nInt = aPrazo ? interm.length : 0;
+    if (financiado) extra += ` ${valorEntrada > 0 ? 'A entrada ficou a pagar ao fornecedor e as' : 'As'} parcelas ficaram no nome da financiadora.`;
     const pagar = parcelas.length + nInt === 1 ? '1 conta a pagar lançada' : nInt ? `${nInt} intermediária${nInt > 1 ? 's' : ''} e ${parcelas.length} parcela${parcelas.length > 1 ? 's' : ''} lançadas no contas a pagar` : `${parcelas.length} parcelas lançadas no contas a pagar`;
     setAviso(
       transportadas.length
@@ -1700,6 +1727,7 @@ export default function CompraForm() {
         opcoes={[
           { valor: 'avista', rotulo: 'À vista' },
           { valor: 'prazo', rotulo: 'A prazo / parcelado' },
+          { valor: 'financiado', rotulo: 'Financiado' },
           { valor: 'cartao', rotulo: 'Cartão de crédito' },
         ]}
         valor={forma}
@@ -1708,7 +1736,29 @@ export default function CompraForm() {
       {forma[0] === 'cartao' && (
         <PagamentoCartao cartaoId={cartaoId} aoMudarCartao={setCartaoId} dataCompra={data} vencimento={primeiro} aoMudarVencimento={setPrimeiro} parcelas={nParc} aoMudarParcelas={setNParc} erroCartao={erros.cartao} />
       )}
-      {forma[0] === 'prazo' && (
+      {financiado && (
+        <>
+          <CampoPessoaBusca rotulo="Financiadora (credora das parcelas) *" valorId={financId} aoMudar={setFinancId} tipoNovo="fornecedor" erro={erros.financ} />
+          <Text style={estilos.nota2}>O fornecedor da compra continua sendo quem vendeu. As parcelas e as intermediárias ficam a pagar à financiadora.</Text>
+          <View style={estilos.linha}>
+            <View style={{ flex: 1 }}>
+              <CampoMoeda rotulo="Valor da entrada (se houver)" valor={entrada} aoMudar={setEntrada} />
+            </View>
+            {valorEntrada > 0 && (
+              <View style={{ flex: 1 }}>
+                <CampoData rotulo="Data da entrada" valor={vencEntrada} aoMudar={setEntradaVenc} />
+              </View>
+            )}
+          </View>
+          {erros.entrada && <Text style={estilos.erro}>{erros.entrada}</Text>}
+          {valorEntrada > 0 && total > 0 && (
+            <Text style={estilos.nota2}>
+              Entrada de {formatarMoeda(valorEntrada)} a pagar ao fornecedor (dê baixa no Contas a pagar) · valor financiado: {formatarMoeda(r2(total - valorEntrada))}
+            </Text>
+          )}
+        </>
+      )}
+      {aPrazo && (
         <>
           <View style={estilos.linha}>
             <View style={{ width: 80 }}>
@@ -1725,15 +1775,32 @@ export default function CompraForm() {
       <ParcelasIntermediarias
         normais={parcelas}
         setNormais={setParcelas}
-        interm={forma[0] === 'prazo' ? interm : []}
+        interm={aPrazo ? interm : []}
         setInterm={setInterm}
         fixo={fixo}
         setFixo={setFixo}
-        total={total}
-        rotuloTotal="o total da compra"
+        total={r2(total - valorEntrada)}
+        rotuloTotal={financiado ? 'o valor financiado' : 'o total da compra'}
         erro={erros.parcelas}
         mostrarUma
+        pedirFixo={financiado}
       />
+      {financiado && Math.abs(difFinanc) > 0.009 && acrescimoCerto >= 0 && (difFinanc > 0 || (n(acrescimo) ?? 0) > 0) && (
+        <View style={estilos.nota}>
+          <Text style={estilos.notaTitulo}>Juros do financiamento: {formatarMoeda(acrescimoCerto)}</Text>
+          <Text style={estilos.notaTexto}>
+            É o que as parcelas passam do valor à vista. Vai para o campo "Acréscimo financeiro" e entra no custo {contaImob ? 'do bem' : 'dos itens'}.
+          </Text>
+          <Botao
+            titulo="Lançar os juros"
+            tipo="secundario"
+            onPress={() => {
+              manterParcelas.current = true; // o total muda, as parcelas do contrato não
+              setAcrescimo(acrescimoCerto > 0 ? moedaParaCampo(acrescimoCerto) : '');
+            }}
+          />
+        </View>
+      )}
 
       <Campo rotulo="Observações" value={obs} onChangeText={setObs} multiline style={{ minHeight: 72, paddingTop: 12, textAlignVertical: 'top' }} />
 

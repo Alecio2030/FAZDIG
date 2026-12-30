@@ -86,7 +86,7 @@ export function montarNotas(todos: TituloNota[], escolhidos: Set<string>, tipo: 
         nome: [tipo === 'receber' ? 'Sem venda' : 'Sem compra', igual(t0.descricao, p.nome) ? null : comSigla(t0.descricao, { id: t0.fazenda_id })].filter(Boolean).join(' · '),
         parcelas: dentro.map((t) => ({
           id: t.id,
-          rotulo: t.intermediaria ? `Int. ${t.parcela}/${t.total_parcelas}` : Number(t.total_parcelas) > 1 ? `${t.parcela}/${t.total_parcelas}` : 'Única',
+          rotulo: t.intermediaria ? `Int. ${t.parcela}/${t.total_parcelas}` : Number(t.total_parcelas) > 1 ? `${t.parcela}/${t.total_parcelas}` : / – entrada$/.test(t.descricao ?? '') ? 'Entrada' : 'Única',
           vencimento: t.data_vencimento,
           valor: Number(t.valor),
           situacao: situacaoParcela(t, tipo),

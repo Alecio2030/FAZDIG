@@ -41,7 +41,7 @@ const OPERACOES_1: OperacaoGuia[] = [
     passos: [
       'Toque em “Foto da nota” ou em “XML (NF-e / CT-e)”: os dados entram sozinhos. Sem isso, digite o fornecedor e o nº da nota.',
       'Confira cada produto: quantidade, unidade e “R$ unitário”.',
-      'Em “Pagamento (contas a pagar)”, escolha “À vista”, “A prazo / parcelado” ou “Cartão de crédito”.',
+      'Em “Pagamento (contas a pagar)”, escolha “À vista”, “A prazo / parcelado”, “Financiado” ou “Cartão de crédito”. No financiado, informe a financiadora, a entrada e as intermediárias, se houver.',
       'Toque em “Gravar compra”.',
     ],
     cuidado: 'Se não veio nota, marque “Esta compra não tem nota”.',

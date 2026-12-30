@@ -97,13 +97,15 @@ type Props = {
   erro?: string | null;
   /** mostra a linha mesmo com uma parcela só (ex.: compra à vista) */
   mostrarUma?: boolean;
+  /** V322: compra financiada – pede o valor de cada parcela mesmo sem intermediárias */
+  pedirFixo?: boolean;
 };
 
 /**
  * Intermediárias para digitar e a relação de todas as parcelas por vencimento.
  * Sem intermediárias, mostra só as parcelas normais, como antes.
  */
-export default function ParcelasIntermediarias({ normais, setNormais, interm, setInterm, fixo, setFixo, total, rotuloTotal, erro, mostrarUma }: Props) {
+export default function ParcelasIntermediarias({ normais, setNormais, interm, setInterm, fixo, setFixo, total, rotuloTotal, erro, mostrarUma, pedirFixo }: Props) {
   const temInterm = interm.length > 0;
   const mostrar = temInterm || normais.length > 1 || (!!mostrarUma && normais.length === 1);
   const soma = r2(somaLinhas(normais) + somaLinhas(interm));
@@ -123,7 +125,7 @@ export default function ParcelasIntermediarias({ normais, setNormais, interm, se
       {temInterm && (
         <>
           <Text style={estilos.subtitulo}>Parcelas intermediárias</Text>
-          <Text style={estilos.nota}>A entrada, se houver, é a 1ª intermediária. Parcela com vencimento já passado entra em aberto: dê baixa pelo caixa ou banco normalmente.</Text>
+          <Text style={estilos.nota}>{pedirFixo ? '' : 'A entrada, se houver, é a 1ª intermediária. '}Parcela com vencimento já passado entra em aberto: dê baixa pelo caixa ou banco normalmente.</Text>
           {interm.map((x, k) => (
             <View key={x.chave} style={estilos.linha}>
               <Text style={estilos.num}>Int. {k + 1}</Text>
@@ -135,12 +137,18 @@ export default function ParcelasIntermediarias({ normais, setNormais, interm, se
               </View>
             </View>
           ))}
-          <CampoMoeda
-            rotulo="Valor de cada parcela normal (opcional)"
-            valor={fixo}
-            aoMudar={setFixo}
-            ajuda={fixo.trim() ? 'Todas as parcelas normais com este valor.' : `Em branco: o que sobra depois das intermediárias é dividido nas parcelas normais.`}
-          />
+        </>
+      )}
+      {(temInterm || pedirFixo) && (
+        <CampoMoeda
+          rotulo={pedirFixo ? 'Valor de cada parcela (como está no contrato)' : 'Valor de cada parcela normal (opcional)'}
+          valor={fixo}
+          aoMudar={setFixo}
+          ajuda={fixo.trim() ? 'Todas as parcelas normais com este valor.' : temInterm ? 'Em branco: o que sobra depois das intermediárias é dividido nas parcelas normais.' : 'Em branco: o valor financiado é dividido nas parcelas, sem juros.'}
+        />
+      )}
+      {temInterm && (
+        <>
           <Text style={estilos.subtitulo}>Relação das parcelas por vencimento</Text>
         </>
       )}

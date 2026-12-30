@@ -288,7 +288,7 @@ export default function ImobilizadoForm() {
     setErro(null);
     const m = /^0*(\d+)$/.exec((numTxt ?? compraNum).trim());
     if (!m || !fid) return setErro('Digite o número da compra.');
-    const { data: c } = await supabase.from('compras').select('id, fazenda_id, data, valor_total, pessoa_id, numero_documento, chave_nfe, arquivo_documento').eq('numero', Number(m[1])).maybeSingle();
+    const { data: c } = await supabase.from('compras').select('id, fazenda_id, data, valor_total, pessoa_id, numero_documento, chave_nfe, arquivo_documento, rateio:compra_rateios ( centro_custo_id, percentual )').eq('numero', Number(m[1])).maybeSingle();
     if (!c) return setErro(`Não há compra nº ${m[1]}.`);
     setCompraId(c.id);
     // frete cobrado à parte (CT-e) desta compra também é custo do bem
@@ -300,6 +300,9 @@ export default function ImobilizadoForm() {
     setDocumento(c.numero_documento ?? '');
     if (c.chave_nfe) setChaveNfe(c.chave_nfe);
     if (c.arquivo_documento) setArquivoDoc(c.arquivo_documento);
+    // V323: o centro de custo da depreciação informado na compra vem para o rateio mensal do bem
+    const rc = ((c.rateio as any[]) ?? []).filter((x) => x.centro_custo_id);
+    if (rc.length) setRateio((l) => (l.some((x) => x.centroId) ? l : rc.map((x) => ({ chave: chave(), centroId: x.centro_custo_id, perc: numeroParaCampo(x.percentual) }))));
     setAviso(`Dados puxados da compra nº ${numeroCompra(m[1], c.fazenda_id)}: valor${freteAparte > 0 ? ` (com ${formatarMoeda(freteAparte)} de frete à parte)` : ''}, data, fornecedor e nota. Confira o valor se a compra tinha outros itens.`);
   }
 
@@ -1034,7 +1037,7 @@ export default function ImobilizadoForm() {
 
       {!formacao && (
       <>
-      <Secao titulo="Rateio mensal por centro de custo *" />
+      <Secao titulo="Centro de custo da depreciação (rateio mensal) *" />
       {rateio.map((x) => (
         <View key={x.chave} style={estilos.linha}>
           <View style={{ flex: 1 }}>

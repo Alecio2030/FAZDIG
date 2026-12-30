@@ -59,8 +59,9 @@ export default function TituloDetalhe() {
           const { data: g } = await supabase.rpc('contar_grupo_titulo', { p_id: params.id });
           setGrupo(Number(g ?? 0));
           setJuros(null);
-          if (tit.financiamento_id) {
-            const { data: fp } = await supabase.from('financiamento_parcelas').select('principal, juros, vm').eq('lancamento_id', params.id).maybeSingle();
+          const jf = Number(tit.juros_financ ?? 0); // V323: parcela de compra financiada
+          if (tit.financiamento_id || jf > 0) {
+            const { data: fp } = jf > 0 ? { data: { principal: Number(tit.valor) - jf, juros: jf, vm: 0 } } : await supabase.from('financiamento_parcelas').select('principal, juros, vm').eq('lancamento_id', params.id).maybeSingle();
             const parte = Number(fp?.juros ?? 0) + Number(fp?.vm ?? 0);
             const todo = parte + Number(fp?.principal ?? 0);
             if (parte > 0 && todo > 0) {

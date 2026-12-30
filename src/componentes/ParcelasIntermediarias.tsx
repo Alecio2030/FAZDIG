@@ -99,17 +99,19 @@ type Props = {
   mostrarUma?: boolean;
   /** V322: compra financiada – pede o valor de cada parcela mesmo sem intermediárias */
   pedirFixo?: boolean;
+  /** V323: juros do financiamento embutidos nas parcelas (não é diferença a acertar) */
+  juros?: number;
 };
 
 /**
  * Intermediárias para digitar e a relação de todas as parcelas por vencimento.
  * Sem intermediárias, mostra só as parcelas normais, como antes.
  */
-export default function ParcelasIntermediarias({ normais, setNormais, interm, setInterm, fixo, setFixo, total, rotuloTotal, erro, mostrarUma, pedirFixo }: Props) {
+export default function ParcelasIntermediarias({ normais, setNormais, interm, setInterm, fixo, setFixo, total, rotuloTotal, erro, mostrarUma, pedirFixo, juros = 0 }: Props) {
   const temInterm = interm.length > 0;
   const mostrar = temInterm || normais.length > 1 || (!!mostrarUma && normais.length === 1);
   const soma = r2(somaLinhas(normais) + somaLinhas(interm));
-  const dif = r2(soma - total);
+  const dif = r2(soma - total - juros);
 
   // relação por vencimento (as que ainda não têm data ficam no fim)
   const rel = [
@@ -176,6 +178,7 @@ export default function ParcelasIntermediarias({ normais, setNormais, interm, se
         <Text style={[estilos.soma, Math.abs(dif) > 0.009 && { color: cores.erro }]}>
           {temInterm ? `${interm.length} intermediária${interm.length > 1 ? 's' : ''} (${formatarMoeda(somaLinhas(interm))}) + ${normais.length} parcela${normais.length > 1 ? 's' : ''} (${formatarMoeda(somaLinhas(normais))}) = ` : 'Parcelas somam '}
           {formatarMoeda(soma)}
+          {juros > 0 ? ` (com ${formatarMoeda(juros)} de juros)` : ''}
           {Math.abs(dif) > 0.009 ? ` · ${dif > 0 ? 'passa' : 'falta'} ${formatarMoeda(Math.abs(dif))} para ${rotuloTotal}` : ''}
         </Text>
       )}

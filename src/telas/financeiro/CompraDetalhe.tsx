@@ -47,7 +47,7 @@ export default function CompraDetalhe() {
           .select(
             '*, pessoa:pessoas ( nome ), comprador:documentos_comprador ( nome, cpf_cnpj ), conta:plano_contas ( codigo, nome ), tipo_desp:tipos_lancamento ( nome ), banco:contas_bancarias ( nome ),' +
               ' itens:compra_itens ( *, insumo:insumos ( nome, categoria, conteudo_medida, unidade_dose ) ), rateio:compra_rateios ( percentual, centro:centros_custo ( codigo, nome ) ),' +
-              ' parcelas:lancamentos ( parcela, pessoa_id, intermediaria, total_parcelas, valor, valor_pago, data_vencimento, situacao, data_pagamento, abertura, conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ) )',
+              ' parcelas:lancamentos ( parcela, pessoa_id, juros_financ, intermediaria, total_parcelas, valor, valor_pago, data_vencimento, situacao, data_pagamento, abertura, conta:plano_contas!conta_contabil_id ( codigo, nome ), origem_conta:plano_contas!conta_origem_id ( codigo, nome ) )',
           )
           .eq('id', params.id)
           .single(),
@@ -85,6 +85,7 @@ export default function CompraDetalhe() {
 
   const itens = c.itens as any[];
   const somaItens = itens.reduce((s, i) => s + Number(i.valor_total ?? 0), 0);
+  const jurosFinanc = ((c.parcelas as any[]) ?? []).reduce((t, p) => t + Number(p.juros_financ ?? 0), 0);
   const parcelas = ((c.parcelas as any[]) ?? []).sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)) || a.parcela - b.parcela);
   const custoNota = itens.reduce((s, i) => s + Number(i.custo_total ?? i.valor_total ?? 0), 0);
   // V283: contas de grau 4. Produto: a conta do estoque de cada um; despesa, gado e imobilizado: a conta que ficou no Contas a pagar
@@ -243,6 +244,7 @@ export default function CompraDetalhe() {
       <Dado rotulo="Conta bancária" valor={um(c.banco)?.nome} />
       <Dado rotulo="Forma" valor={c.pago_na_hora ? 'Paga na hora' : c.financiadora_pessoa_id ? 'Financiada' : c.forma_pagamento === 'prazo' ? (c.tipo === 'despesa' ? 'A pagar' : 'A prazo / parcelado') : c.forma_pagamento === 'avista' ? 'À vista' : null} />
       {c.financiadora_pessoa_id ? <Dado rotulo="Financiadora" valor={financiadora} /> : null}
+      {jurosFinanc > 0 ? <Dado rotulo="Juros do financiamento (despesa, por mês)" valor={formatarMoeda(jurosFinanc)} /> : null}
       {parcelas.map((p) => (
         <Dado
           key={`${eEntrada(p) ? 'e' : p.intermediaria ? 'i' : 'n'}${p.parcela}`}

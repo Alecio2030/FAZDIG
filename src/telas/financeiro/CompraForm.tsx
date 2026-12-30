@@ -303,9 +303,8 @@ export default function CompraForm() {
   const somaInterm = aPrazo ? somaLinhas(interm) : 0;
   const valorFixo = financiado || (forma[0] === 'prazo' && interm.length) ? n(fixo) ?? 0 : 0;
   const somaParcelas = r2(parcelas.reduce((s, x) => s + (n(x.valor) ?? 0), 0) + somaInterm + valorEntrada);
-  // V322: o que as parcelas do financiamento passam do valor financiado são os juros (entram pelo acréscimo financeiro)
-  const difFinanc = financiado && parcelas.length ? r2(somaParcelas - total) : 0;
-  const acrescimoCerto = r2((n(acrescimo) ?? 0) + difFinanc);
+  // V323: o que as parcelas do financiamento passam do valor financiado são os juros: sempre despesa, por mês (nunca custo)
+  const jurosFinanc = financiado && parcelas.length && total > 0 ? Math.max(0, r2(somaParcelas - total)) : 0;
 
   // Parcelas: geradas pelo nº, 1º vencimento e intervalo (a prazo). À vista: uma, na data da compra.
   const gerarParcelas = useCallback(() => {
@@ -1072,8 +1071,7 @@ export default function CompraForm() {
     else if (!parcelas.length) e.parcelas = 'Informe o pagamento.';
     else if (eInt) e.parcelas = eInt;
     else if (parcelas.some((p) => !dataValida(p.venc) || n(p.valor) == null || n(p.valor)! <= 0)) e.parcelas = 'Confira o vencimento e o valor de cada parcela.';
-    else if (difFinanc > 0.009) e.parcelas = `As parcelas passam ${formatarMoeda(difFinanc)} do valor financiado. Se são os juros, toque em "Lançar os juros"; se não, confira os valores.`;
-    else if (Math.abs(somaParcelas - total) > 0.009) e.parcelas = `${financiado ? 'A entrada e as' : 'As'} parcelas somam ${formatarMoeda(somaParcelas)} e o total é ${formatarMoeda(total)}.`;
+    else if (Math.abs(somaParcelas - total - jurosFinanc) > 0.009) e.parcelas = `${financiado ? 'A entrada e as' : 'As'} parcelas somam ${formatarMoeda(somaParcelas)} e o total é ${formatarMoeda(total)}.`;
     else if (dataValida(data)) {
       // V202: nenhum vencimento antes da data da compra
       const antes = [...(valorEntrada > 0 ? [{ venc: vencEntrada }] : []), ...interm, ...parcelas].find((p) => dataValida(p.venc) && paraBanco(p.venc)! < paraBanco(data)!);
@@ -1094,6 +1092,7 @@ export default function CompraForm() {
       conta_bancaria_id: forma[0] === 'cartao' ? null : bancoId,
       forma_pagamento: forma[0] === 'avista' ? 'avista' : 'prazo',
       financiadora_id: financiado ? financId : null,
+      juros_financiamento: jurosFinanc,
       frete: n(frete) ?? 0,
       seguro: n(seguro) ?? 0,
       acrescimo_financeiro: n(acrescimo) ?? 0,
@@ -1125,6 +1124,16 @@ export default function CompraForm() {
       parcelas: [...(valorEntrada > 0 ? [{ vencimento: paraBanco(vencEntrada), valor: valorEntrada, intermediaria: false, entrada: true }] : []), ...juntarParcelas(parcelas, aPrazo ? interm : [])],
       fretes_de: transportadas.map((x) => x.id),
     };
+    // V323: diferença grande pode ser erro de digitação: mostra e confirma
+    if (jurosFinanc > 0) {
+      const certo = await perguntar(
+        'Os juros estão certos?',
+        `Valor financiado: ${formatarMoeda(r2(total - valorEntrada))}\nSoma das parcelas: ${formatarMoeda(r2(somaParcelas - valorEntrada))}\nJuros: ${formatarMoeda(jurosFinanc)}\n\nOs juros vão para Despesas Financeiras, mês a mês.`,
+        'Está certo',
+        'Corrigir',
+      );
+      if (!certo) return;
+    }
     // V299: o aviso de lançamento repetido vem do banco (src/lib/duplicado.ts)
     setSalvando(true);
     // produto novo em embalagem: o conteúdo informado na compra vira o do cadastro (Saco: 50 kg, consumo em kg)
@@ -1170,7 +1179,7 @@ export default function CompraForm() {
     }
     if (id && voltarDaConsulta(navegacao, params?.abrirId, false)) return;
     const nInt = aPrazo ? interm.length : 0;
-    if (financiado) extra += ` ${valorEntrada > 0 ? 'A entrada ficou a pagar ao fornecedor e as' : 'As'} parcelas ficaram no nome da financiadora.`;
+    if (financiado) extra += ` ${valorEntrada > 0 ? 'A entrada ficou a pagar ao fornecedor e as' : 'As'} parcelas ficaram no nome da financiadora.${jurosFinanc > 0 ? ` Juros de ${formatarMoeda(jurosFinanc)} em Despesas Financeiras, mês a mês.` : ''}`;
     const pagar = parcelas.length + nInt === 1 ? '1 conta a pagar lançada' : nInt ? `${nInt} intermediária${nInt > 1 ? 's' : ''} e ${parcelas.length} parcela${parcelas.length > 1 ? 's' : ''} lançadas no contas a pagar` : `${parcelas.length} parcelas lançadas no contas a pagar`;
     setAviso(
       transportadas.length
@@ -1692,12 +1701,12 @@ export default function CompraForm() {
         <LavouraFormacao fazendaId={fid} valor={rateio[0]?.centroId ?? null} aoMudar={(c) => setRateio(c ? [{ chave: chave(), centroId: c, perc: '100' }] : [])} data={data} erro={erros.rateio} />
       ) : (
         <>
-      <Text style={estilos.nota2}>{ehImob ? 'O bem vai para o Ativo Imobilizado. O centro de custo, se quiser informar, é só o que vai receber a depreciação.' : 'A classificação é automática, pela categoria de cada produto. Aqui só se aponta o centro de custo, se quiser.'}</Text>
-      <Text style={estilos.subtitulo}>Rateio por centro de custo</Text>
+      <Text style={estilos.nota2}>{ehImob ? 'O bem vai para o Ativo Imobilizado. O que for informado aqui já vai preenchido no cadastro do bem.' : 'A classificação é automática, pela categoria de cada produto. Aqui só se aponta o centro de custo, se quiser.'}</Text>
+      <Text style={estilos.subtitulo}>{ehImob ? 'Centro de Custo da Depreciação?' : 'Rateio por centro de custo'}</Text>
       {rateio.map((x) => (
         <View key={x.chave} style={estilos.linha}>
           <View style={{ flex: 1 }}>
-            <SeletorLista rotulo="Centro de custo" valorId={x.centroId} aoMudar={(v) => setRateio((l) => l.map((y) => (y.chave === x.chave ? { ...y, centroId: v } : y)))} carregar={carregarCentros} vazio="Nenhum centro de custo. Cadastre em Financeiro › Centros de custo." />
+            <SeletorLista rotulo={ehImob ? 'Centro de Custo da Depreciação?' : 'Centro de custo'} valorId={x.centroId} aoMudar={(v) => setRateio((l) => l.map((y) => (y.chave === x.chave ? { ...y, centroId: v } : y)))} carregar={carregarCentros} vazio="Nenhum centro de custo. Cadastre em Financeiro › Centros de custo." />
           </View>
           <View style={{ width: 80 }}>
             <Campo rotulo="%" value={x.perc} onChangeText={(t) => setRateio((l) => l.map((y) => (y.chave === x.chave ? { ...y, perc: t } : y)))} keyboardType="decimal-pad" />
@@ -1709,7 +1718,7 @@ export default function CompraForm() {
       ))}
       <View style={estilos.linhaEntre}>
         <Text style={estilos.link} onPress={() => setRateio((l) => [...l, { chave: chave(), centroId: null, perc: numeroParaCampo(r2(Math.max(0, 100 - somaRateio))) }])}>
-          + Centro de custo
+          {ehImob ? '+ Centro de custo da depreciação' : '+ Centro de custo'}
         </Text>
         {rateio.length > 0 && <Text style={[estilos.soma, Math.abs(somaRateio - 100) > 0.001 && { color: cores.erro }]}>Soma {formatarNumero(somaRateio, 2)}%</Text>}
       </View>
@@ -1784,21 +1793,14 @@ export default function CompraForm() {
         erro={erros.parcelas}
         mostrarUma
         pedirFixo={financiado}
+        juros={jurosFinanc}
       />
-      {financiado && Math.abs(difFinanc) > 0.009 && acrescimoCerto >= 0 && (difFinanc > 0 || (n(acrescimo) ?? 0) > 0) && (
+      {jurosFinanc > 0 && (
         <View style={estilos.nota}>
-          <Text style={estilos.notaTitulo}>Juros do financiamento: {formatarMoeda(acrescimoCerto)}</Text>
+          <Text style={estilos.notaTitulo}>Juros do financiamento: {formatarMoeda(jurosFinanc)}</Text>
           <Text style={estilos.notaTexto}>
-            É o que as parcelas passam do valor à vista. Vai para o campo "Acréscimo financeiro" e entra no custo {contaImob ? 'do bem' : 'dos itens'}.
+            É o que as parcelas passam do valor financiado ({formatarMoeda(r2(total - valorEntrada))}). Vai para Despesas Financeiras, no mês de cada parcela; não entra no custo {contaImob ? 'do bem' : 'dos itens'}.
           </Text>
-          <Botao
-            titulo="Lançar os juros"
-            tipo="secundario"
-            onPress={() => {
-              manterParcelas.current = true; // o total muda, as parcelas do contrato não
-              setAcrescimo(acrescimoCerto > 0 ? moedaParaCampo(acrescimoCerto) : '');
-            }}
-          />
         </View>
       )}
 

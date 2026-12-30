@@ -525,7 +525,9 @@ export default function TituloForm() {
     const { data: r, error } = await supabase.rpc('salvar_titulo', { p });
     setSalvando(false);
     if (error) return setErro(traduzirErro(error));
-    const res = r as { ids: string[]; numero: number };
+    const res = r as { ids: string[]; numero: number; /** V321: parcelas irmãs sem nome que receberam o mesmo fornecedor/cliente */ completadas?: number };
+    const nComp = res.completadas ?? 0;
+    if (nComp > 0) await perguntar('Parcelas completadas', `${nComp === 1 ? 'Mais 1 parcela deste lançamento estava' : `Mais ${nComp} parcelas deste lançamento estavam`} sem ${tx.receber ? 'cliente' : 'fornecedor'} e ${nComp === 1 ? 'recebeu' : 'receberam'} o mesmo nome.`, 'Entendi', 'Fechar');
     const aprendeu = !id && tipo === 'pagar' && !particular && tipoDesp.despesa ? await aprenderRateio(idUnidade(unidade), tipoDesp.chave, p.rateio as unknown as ItemRateio[], guardarPadrao.length > 0) : null;
     if (id && params?.numero && voltarDaConsulta(navegacao, String(params.numero), false)) return;
     setAviso(
